@@ -21,7 +21,7 @@ export default function manifest(): MetadataRoute.Manifest {
       { src: "/icon.svg", sizes: "any", type: "image/svg+xml" },
     ],
     shortcuts: [
-      { name: "สแกนนิ้วลงเวลา", short_name: "ลงเวลา", url: "/checkin", icons: [{ src: "/icon-192.png", sizes: "192x192" }] },
+      { name: "ลงเวลาเข้า-ออก", short_name: "ลงเวลา", url: "/checkin", icons: [{ src: "/icon-192.png", sizes: "192x192" }] },
       { name: "ยื่นลา / OT", short_name: "ยื่นลา", url: "/requests/new", icons: [{ src: "/icon-192.png", sizes: "192x192" }] },
     ],
   };

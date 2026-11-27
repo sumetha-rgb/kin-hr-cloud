@@ -10,7 +10,7 @@ import { addDays, atBkk, bkkDateStr, bkkTimeStr } from "@/lib/time";
 import { cn } from "@/lib/util";
 import { CheckinClient } from "./checkin-client";
 
-export const metadata = { title: "สแกนนิ้วลงเวลา" };
+export const metadata = { title: "ลงเวลาเข้า-ออก" };
 
 export default async function CheckinPage() {
   const user = await requireUser();

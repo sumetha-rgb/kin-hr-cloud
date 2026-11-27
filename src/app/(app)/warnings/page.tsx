@@ -13,6 +13,7 @@ import { fullName } from "@/lib/util";
 import { isActiveWarning, WARNING_STATUS, WARNING_TONE, warningStatus, type WarningLevel } from "@/lib/warning";
 import { getWarningConfig } from "@/lib/warning-config";
 import { MyWarnings } from "./my-warnings";
+import { branchVisible } from "@/lib/staff";
 
 export const metadata = { title: "ใบเตือน" };
 
@@ -28,7 +29,7 @@ export default async function WarningsPage({
   const thisYear = Number(today.slice(0, 4));
   const year = Number(sp.year) || thisYear;
 
-  const conds: SQL[] = [gte(warnings.incidentDate, `${year}-01-01`), lte(warnings.incidentDate, `${year}-12-31`)];
+  const conds: SQL[] = [gte(warnings.incidentDate, `${year}-01-01`), lte(warnings.incidentDate, `${year}-12-31`), branchVisible];
   if (sp.level) conds.push(eq(warnings.level, sp.level as WarningLevel));
   if (sp.category) conds.push(eq(warnings.category, sp.category));
   if (sp.branch) conds.push(eq(employees.branchId, Number(sp.branch)));
@@ -44,7 +45,7 @@ export default async function WarningsPage({
       .where(and(...conds))
       .orderBy(desc(warnings.incidentDate), desc(warnings.id)),
     db.select().from(branches).orderBy(branches.code),
-    db.select().from(employees).orderBy(employees.code),
+    db.select().from(employees).where(branchVisible).orderBy(employees.code),
   ]);
   // ประเภทความผิด: ที่ตั้งไว้ทั้งหมด + ชื่อที่อยู่ในใบเก่าแต่ถูกเปลี่ยนชื่อไปแล้ว
   const wcfg = await getWarningConfig();
@@ -101,7 +102,7 @@ export default async function WarningsPage({
           <StepNav label={`ปี ${year + 543}`} prev={`?year=${year - 1}`} next={year < thisYear ? `?year=${year + 1}` : null} />
           <FilterSelect param="level" value={sp.level ?? ""} label="ระดับ" options={wcfg.levels.map((l) => ({ value: l.level, label: l.name }))} className="min-w-40 flex-1 sm:max-w-56" />
           <FilterSelect param="category" value={sp.category ?? ""} label="ประเภทความผิด" options={catNames.map((c) => ({ value: c, label: c }))} className="min-w-44 flex-1 sm:max-w-64" />
-          <FilterSelect param="branch" value={sp.branch ?? ""} label="สาขา" options={br.map((b) => ({ value: b.id, label: b.name }))} className="min-w-40 flex-1 sm:max-w-56" />
+          <FilterSelect param="branch" value={sp.branch ?? ""} label="สาขา" options={br.filter((b) => b.active).map((b) => ({ value: b.id, label: b.name }))} className="min-w-40 flex-1 sm:max-w-56" />
           <FilterSelect param="status" value={sp.status ?? ""} label="สถานะ" options={Object.entries(WARNING_STATUS).map(([value, v]) => ({ value, label: v.label }))} className="min-w-40 flex-1 sm:max-w-56" />
         </FilterBar>
       )}

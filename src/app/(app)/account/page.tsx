@@ -1,10 +1,9 @@
 import { and, asc, desc, eq, isNull, ne } from "drizzle-orm";
-import { alias } from "drizzle-orm/pg-core";
 import Link from "next/link";
 import { db } from "@/db";
 import { branches, departments, employeeLicenses, employees, employmentContracts, positions, shifts, users, warnings, webauthnCredentials } from "@/db/schema";
 import { EmployeePicker } from "@/components/employee-picker";
-import { teamOf } from "@/lib/approval";
+import { headOf, teamOf } from "@/lib/approval";
 import { licenseStatus } from "@/lib/license";
 import { Avatar } from "@/components/avatar";
 import { PhotoUploader } from "@/components/photo-uploader";
@@ -18,25 +17,24 @@ import { fullName, ROLE_LABEL, STATUS_LABEL } from "@/lib/util";
 import { WARNING_STATUS, warningStatus } from "@/lib/warning";
 import { getWarningConfig } from "@/lib/warning-config";
 import { changePassword, saveMyProfile, setActingApprover } from "./actions";
+import { activeStaff } from "@/lib/scope";
 
 export const metadata = { title: "โปรไฟล์ของฉัน" };
 
 export default async function AccountPage({ searchParams }: { searchParams: Promise<{ ok?: string; error?: string }> }) {
   const u = await requireUser();
   const sp = await searchParams;
-  const mgr = alias(employees, "mgr");
   const [settings, creds, [row], myWarnings] = await Promise.all([
     getSettings(),
     db.select().from(webauthnCredentials).where(eq(webauthnCredentials.userId, u.id)),
     u.employeeId
       ? db
-          .select({ e: employees, branch: branches.name, dept: departments.name, pos: positions.name, shift: shifts.name, mgr })
+          .select({ e: employees, branch: branches.name, dept: departments.name, pos: positions.name, shift: shifts.name })
           .from(employees)
           .leftJoin(branches, eq(employees.branchId, branches.id))
           .leftJoin(departments, eq(employees.departmentId, departments.id))
           .leftJoin(positions, eq(employees.positionId, positions.id))
           .leftJoin(shifts, eq(employees.shiftId, shifts.id))
-          .leftJoin(mgr, eq(employees.managerId, mgr.id))
           .where(eq(employees.id, u.employeeId))
       : Promise.resolve([]),
     u.employeeId
@@ -48,11 +46,15 @@ export default async function AccountPage({ searchParams }: { searchParams: Prom
       : Promise.resolve([]),
   ]);
   const e = row?.e;
-  const [wcfg, team, licenses, myContracts] = await Promise.all([
+  const [wcfg, team, licenses, myContracts, head] = await Promise.all([
     getWarningConfig(),
     u.employeeId ? teamOf(u.employeeId) : Promise.resolve([]),
     u.employeeId ? db.select().from(employeeLicenses).where(eq(employeeLicenses.employeeId, u.employeeId)).orderBy(asc(employeeLicenses.expiresAt)) : Promise.resolve([]),
     u.employeeId ? db.select().from(employmentContracts).where(eq(employmentContracts.employeeId, u.employeeId)).orderBy(desc(employmentContracts.contractDate)) : Promise.resolve([]),
+    // หัวหน้าที่อนุมัติคำขอจริง (รายคน หรือหัวหน้าแผนก) — ใช้หลักเดียวกับตอนส่งคำขอ
+    u.employeeId
+      ? headOf(u.employeeId).then((id) => (id ? db.select().from(employees).where(eq(employees.id, id)).then((r) => r[0]) : undefined))
+      : Promise.resolve(undefined),
   ]);
   // คนที่เลือกเป็นผู้อนุมัติแทนได้: หัวหน้างาน / HR / ผู้ดูแลระบบ (ต้องเห็นเมนูอนุมัติ)
   const actingOptions = team.length
@@ -60,7 +62,7 @@ export default async function AccountPage({ searchParams }: { searchParams: Prom
         .select({ e: employees })
         .from(users)
         .innerJoin(employees, eq(users.employeeId, employees.id))
-        .where(and(ne(users.role, "employee"), ne(employees.id, u.employeeId!), ne(employees.status, "resigned")))
+        .where(and(ne(users.role, "employee"), ne(employees.id, u.employeeId!), activeStaff))
         .orderBy(asc(employees.code))
     : [];
   const today = bkkDateStr();
@@ -101,7 +103,7 @@ export default async function AccountPage({ searchParams }: { searchParams: Prom
       <div className="grid gap-5 lg:grid-cols-[1.4fr_1fr]">
         <div className="space-y-5">
           {e ? (
-            <Card title="ข้อมูลส่วนตัว" subtitle={canEdit ? "ข้อมูลส่วนนี้คุณแก้ไขได้เอง" : "ฝ่ายบุคคลปิดการแก้ไขด้วยตนเอง — หากต้องการเปลี่ยน กรุณาติดต่อ HR"}>
+            <Card title="ข้อมูลส่วนตัว" subtitle={canEdit ? "ข้อมูลส่วนนี้คุณแก้ไขได้เอง" : "ฝ่ายบุคคลปิดการแก้ไขด้วยตนเอง — หากต้องการเปลี่ยน ให้ติดต่อฝ่ายบุคคล"}>
               <form action={saveMyProfile}>
                 <fieldset disabled={!canEdit} className="grid gap-4 sm:grid-cols-2">
                   <Field label="ชื่อเล่น">
@@ -149,7 +151,7 @@ export default async function AccountPage({ searchParams }: { searchParams: Prom
                 <InfoRow label="แผนก" value={row?.dept} />
                 <InfoRow label="สาขา" value={row?.branch} />
                 <InfoRow label="กะการทำงาน" value={row?.shift ?? "08:00-17:00"} />
-                <InfoRow label="หัวหน้างาน" value={row?.mgr ? fullName(row.mgr) : "ฝ่ายบุคคล"} />
+                <InfoRow label="หัวหน้างาน (อนุมัติคำขอขั้นแรก)" value={head ? fullName(head) : "ไม่มี — คำขอส่งตรงถึงฝ่ายบุคคล"} />
                 <InfoRow label="วันเริ่มงาน" value={fmtDate(e.startDate)} />
               </dl>
             </Card>
@@ -170,7 +172,7 @@ export default async function AccountPage({ searchParams }: { searchParams: Prom
                 <Field label="ถึงวันที่">
                   <Input name="actingUntil" type="date" min={today} defaultValue={actingActive ? (e?.actingUntil ?? "") : ""} />
                 </Field>
-                <SubmitButton>บันทึก</SubmitButton>
+                <SubmitButton>บันทึกผู้อนุมัติแทน</SubmitButton>
               </form>
               {actingActive && <p className="mt-2 text-sm text-emerald-700">กำลังมีผล ถึง {fmtDate(e!.actingUntil)}</p>}
             </Card>
@@ -266,7 +268,7 @@ export default async function AccountPage({ searchParams }: { searchParams: Prom
           </Card>
 
           {u.employeeId && (
-            <Card title="อุปกรณ์สแกนนิ้ว / Face ID">
+            <Card title="มือถือที่ใช้ลงเวลา">
               {creds.length === 0 ? (
                 <div className="rounded-2xl border border-dashed border-brand-300 bg-brand-50/60 p-4 text-center text-sm text-brand-800">
                   ยังไม่ได้ลงทะเบียนมือถือ
@@ -287,7 +289,7 @@ export default async function AccountPage({ searchParams }: { searchParams: Prom
                   ))}
                 </ul>
               )}
-              <p className="mt-3 text-xs text-stone-500">ลงทะเบียนได้ 1 เครื่อง หากเปลี่ยนมือถือ กรุณาแจ้ง HR เพื่อรีเซ็ตก่อน</p>
+              <p className="mt-3 text-xs text-stone-500">ลงทะเบียนได้ 1 เครื่อง หากเปลี่ยนมือถือ ให้แจ้งฝ่ายบุคคลรีเซ็ตก่อน</p>
             </Card>
           )}
         </div>

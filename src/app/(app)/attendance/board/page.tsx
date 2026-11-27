@@ -38,7 +38,7 @@ export default async function BoardPage({ searchParams }: { searchParams: Promis
           label={r.label}
           sublabel={r.single ? (r.from === r.today ? "วันนี้" : undefined) : `${r.days} วัน`}
         />
-        <FilterSelect param="branch" value={sp.branch ?? ""} label="สาขา" options={br.map((b) => ({ value: b.id, label: b.name }))} className="min-w-44 flex-1 sm:flex-none" />
+        <FilterSelect param="branch" value={sp.branch ?? ""} label="สาขา" options={br.filter((b) => b.active).map((b) => ({ value: b.id, label: b.name }))} className="min-w-44 flex-1 sm:flex-none" />
         <span className="ml-auto hidden px-3 text-sm text-stone-500 md:inline">{rows.length} คน</span>
       </FilterBar>
 

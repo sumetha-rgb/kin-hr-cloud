@@ -7,6 +7,7 @@ import { SubmitButton } from "@/components/submit-button";
 import { fullName } from "@/lib/util";
 import { Card, Field, Flash, Input, Select, Table, btn } from "@/components/ui";
 import { deleteDepartment, deletePosition, saveDepartment, savePosition } from "../actions";
+import { activeStaff } from "@/lib/scope";
 
 export const metadata = { title: "แผนกและตำแหน่ง" };
 
@@ -19,7 +20,7 @@ export default async function DepartmentsPage({
   const [depts, pos, emps] = await Promise.all([
     db.select().from(departments).orderBy(asc(departments.name)),
     db.select().from(positions).orderBy(asc(positions.name)),
-    db.select().from(employees).where(ne(employees.status, "resigned")).orderBy(asc(employees.code)),
+    db.select().from(employees).where(activeStaff).orderBy(asc(employees.code)),
   ]);
   const deptName = new Map(depts.map((d) => [d.id, d.name]));
   const empName = new Map(emps.map((e) => [e.id, fullName(e)]));

@@ -8,13 +8,17 @@ export default async function AttendanceLayout({ children }: { children: React.R
   const hr = u.role === "admin" || u.role === "hr";
   return (
     <>
-      <PageHeader title="เวลาทำงาน" subtitle="ดูการเข้า-ออกงาน มาสาย ขาด ลา ของพนักงาน" />
+      {mgr ? (
+        <PageHeader title="เวลาทำงาน" subtitle={hr ? "ดูการเข้า-ออกงาน มาสาย ขาด ลา ของพนักงาน" : "ดูการเข้า-ออกงาน มาสาย ขาด ลา ของลูกทีม"} />
+      ) : (
+        <PageHeader title="เวลาทำงานของฉัน" subtitle="เข้า-ออก สาย ลา รายเดือน" />
+      )}
       {mgr && (
         <RouteTabs
           items={[
             { href: "/attendance/board", label: "สรุปการมาทำงาน" },
-            ...(hr ? [{ href: "/attendance/logs", label: "รายการสแกนเข้า-ออก" }] : []),
-            { href: "/attendance/me", label: "ปฏิทินรายเดือนรายคน" },
+            ...(hr ? [{ href: "/attendance/logs", label: "รายการลงเวลา" }] : []),
+            { href: "/attendance/me", label: "รายคน" },
           ]}
         />
       )}

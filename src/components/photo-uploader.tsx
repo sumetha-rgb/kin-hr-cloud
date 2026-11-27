@@ -4,6 +4,7 @@
 import { useRef, useState } from "react";
 import { savePhoto } from "@/app/(app)/account/actions";
 import { Avatar } from "./avatar";
+import { ConfirmDialog } from "./confirm-dialog";
 
 const SIZE = 480; // px สี่เหลี่ยมจัตุรัส — คมพอสำหรับจอ retina และไฟล์เล็ก (~40-70KB)
 
@@ -46,6 +47,8 @@ export function PhotoUploader({
   const [preview, setPreview] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
+  const [askRemove, setAskRemove] = useState(false);
+  const removeRef = useRef<HTMLButtonElement>(null);
 
   async function onPick(f: File | undefined) {
     if (!f) return;
@@ -99,17 +102,34 @@ export function PhotoUploader({
               {version ? "เปลี่ยนรูป" : "เพิ่มรูปโปรไฟล์"}
             </button>
             {version && (
-              <button
-                name="remove"
-                value="1"
-                disabled={busy}
-                onClick={(e) => {
-                  if (!confirm("ลบรูปโปรไฟล์?")) e.preventDefault();
-                }}
-                className="rounded-full px-3 py-1.5 text-sm text-stone-500 hover:bg-rose-50 hover:text-rose-700"
-              >
-                ลบรูป
-              </button>
+              <>
+                <button
+                  ref={removeRef}
+                  name="remove"
+                  value="1"
+                  disabled={busy}
+                  onClick={(e) => {
+                    e.preventDefault();
+                    setAskRemove(true);
+                  }}
+                  className="rounded-full px-3 py-1.5 text-sm text-stone-500 hover:bg-rose-50 hover:text-rose-700"
+                >
+                  ลบรูป
+                </button>
+                <ConfirmDialog
+                  open={askRemove}
+                  title="ลบรูปโปรไฟล์?"
+                  detail="จะกลับไปแสดงเป็นตัวอักษรย่อของชื่อแทน"
+                  okLabel="ลบรูป"
+                  danger
+                  onCancel={() => setAskRemove(false)}
+                  onOk={() => {
+                    setAskRemove(false);
+                    const b = removeRef.current;
+                    b?.form?.requestSubmit(b);
+                  }}
+                />
+              </>
             )}
           </>
         )}

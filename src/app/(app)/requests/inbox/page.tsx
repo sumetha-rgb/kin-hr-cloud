@@ -90,7 +90,7 @@ export default async function Inbox({ searchParams }: { searchParams: Promise<{ 
                     <div className="mt-1 text-xs text-stone-400">ยื่นเมื่อ {fmtDateTime(r.createdAt)}</div>
                   </div>
                   <Badge tone={stage === "head" ? "amber" : "blue"}>
-                    {stage === "head" ? (finalAtHead ? "หัวหน้าแผนกอนุมัติ (ขั้นเดียว)" : "ขั้นที่ 1: หัวหน้าแผนก") : "ขั้นสุดท้าย: HR"}
+                    {stage === "head" ? (finalAtHead ? "หัวหน้าอนุมัติ (ขั้นเดียว)" : "ขั้นที่ 1: หัวหน้า") : "ขั้นสุดท้าย: ฝ่ายบุคคล"}
                   </Badge>
                 </div>
 
@@ -106,19 +106,19 @@ export default async function Inbox({ searchParams }: { searchParams: Promise<{ 
                       : stage === "head"
                         ? u.employeeId !== headId && u.employeeId === actingId
                           ? `รอคุณอนุมัติแทน ${headName.get(headId!) ?? "หัวหน้า"} (หัวหน้าลาอยู่)`
-                          : "รอคุณอนุมัติในฐานะหัวหน้าแผนก"
-                        : "ไม่มีหัวหน้าแผนก — ส่งตรงถึง HR"}
+                          : "รอคุณอนุมัติในฐานะหัวหน้า"
+                        : "ไม่มีหัวหน้า — ส่งตรงถึงฝ่ายบุคคล"}
                   </li>
                   {!finalAtHead && (
                     <>
                       <Icon name="chevronRight" className="size-3.5 text-stone-400" />
-                      <li className={stage === "hr" ? "font-medium text-brand-900" : ""}>HR อนุมัติขั้นสุดท้าย</li>
+                      <li className={stage === "hr" ? "font-medium text-brand-900" : ""}>ฝ่ายบุคคลอนุมัติขั้นสุดท้าย</li>
                     </>
                   )}
                   {finalAtHead && (
                     <>
                       <Icon name="chevronRight" className="size-3.5 text-stone-400" />
-                      <li>แจ้ง HR ให้ทราบ</li>
+                      <li>แจ้งฝ่ายบุคคลให้ทราบ</li>
                     </>
                   )}
                 </ol>
@@ -127,9 +127,9 @@ export default async function Inbox({ searchParams }: { searchParams: Promise<{ 
                   <input type="hidden" name="id" value={r.id} />
                   <Input name="note" placeholder="หมายเหตุ (ถ้ามี)" className="max-w-xs min-w-48 flex-1" />
                   <SubmitButton name="decision" value="approved" variant="success">
-                    {stage === "head" && !finalAtHead ? "อนุมัติ ส่งต่อ HR" : "อนุมัติ"}
+                    {stage === "head" && !finalAtHead ? "อนุมัติ ส่งต่อฝ่ายบุคคล" : "อนุมัติ"}
                   </SubmitButton>
-                  <SubmitButton name="decision" value="rejected" variant="secondary" confirm="ยืนยันไม่อนุมัติ?">
+                  <SubmitButton name="decision" value="rejected" variant="secondary" confirm="ไม่อนุมัติคำขอนี้? ผู้ยื่นจะได้รับแจ้งทันที พร้อมหมายเหตุที่กรอกไว้">
                     ไม่อนุมัติ
                   </SubmitButton>
                 </form>
@@ -140,7 +140,7 @@ export default async function Inbox({ searchParams }: { searchParams: Promise<{ 
       )}
 
       {waitingHead.length > 0 && (
-        <Card title={`รอหัวหน้าแผนกอนุมัติ ${waitingHead.length} รายการ`} subtitle="HR ดูได้อย่างเดียว — เมื่อหัวหน้าอนุมัติแล้ว คำขอจะย้ายมาให้ HR อนุมัติขั้นสุดท้าย" className="mt-6">
+        <Card title={`รอหัวหน้าอนุมัติ ${waitingHead.length} รายการ`} subtitle="ฝ่ายบุคคลดูได้อย่างเดียว — เมื่อหัวหน้าอนุมัติแล้ว คำขอจะย้ายขึ้นไปส่วนบนให้อนุมัติขั้นสุดท้าย" className="mt-6">
           <ul className="divide-y divide-brand-100">
             {waitingHead.map(({ r, e, leaveName, headId }) => (
               <li key={r.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 py-2.5 text-sm">

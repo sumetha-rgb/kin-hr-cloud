@@ -38,7 +38,7 @@ export default async function RunPage({ params, searchParams }: { params: Promis
         actions={
           <>
             <a href={`/api/reports/payroll?runId=${run.id}`} className={btn.secondary}>
-              Excel (CSV)
+              ไฟล์ Excel
             </a>
             <a href={`/api/reports/bank?runId=${run.id}`} className={btn.secondary}>
               ไฟล์โอนธนาคาร

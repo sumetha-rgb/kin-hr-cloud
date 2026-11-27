@@ -20,13 +20,17 @@ function distance(a: Pos, b: Branch) {
 
 function getPosition(): Promise<Pos> {
   return new Promise((resolve, reject) => {
-    if (!navigator.geolocation) return reject(new Error("อุปกรณ์นี้ไม่รองรับ GPS"));
+    if (!navigator.geolocation) return reject(new Error("มือถือเครื่องนี้หาตำแหน่งไม่ได้ — ลองเปิดด้วย Chrome หรือ Safari"));
     navigator.geolocation.getCurrentPosition(
       (p) => resolve({ latitude: p.coords.latitude, longitude: p.coords.longitude, accuracy: p.coords.accuracy }),
       (e) =>
         reject(
           new Error(
-            e.code === e.PERMISSION_DENIED ? "กรุณาอนุญาตการเข้าถึงตำแหน่ง (Location) ในการตั้งค่าเบราว์เซอร์" : e.code === e.TIMEOUT ? "หาตำแหน่งไม่ทัน ลองใหม่อีกครั้ง" : e.message,
+            e.code === e.PERMISSION_DENIED
+              ? "มือถือยังไม่อนุญาตให้ใช้ตำแหน่ง — ไปที่ ตั้งค่า > ตำแหน่ง แล้วอนุญาตให้ Safari หรือ Chrome จากนั้นกดลงเวลาอีกครั้ง"
+              : e.code === e.TIMEOUT
+                ? "หาตำแหน่งไม่ทัน — ออกไปที่โล่งหรือเปิด Wi-Fi แล้วกดลงเวลาอีกครั้ง"
+                : "หาตำแหน่งไม่ได้ — เปิดตำแหน่ง (GPS) ในมือถือ แล้วกดลงเวลาอีกครั้ง",
           ),
         ),
       { enableHighAccuracy: true, timeout: 20000, maximumAge: 0 },
@@ -36,18 +40,22 @@ function getPosition(): Promise<Pos> {
 
 function explain(e: unknown): string {
   if (e instanceof WebAuthnError) {
-    if (e.code === "ERROR_CEREMONY_ABORTED") return "ยกเลิกการสแกน";
-    if (e.code === "ERROR_AUTHENTICATOR_PREVIOUSLY_REGISTERED") return "มือถือเครื่องนี้ลงทะเบียนไว้แล้ว";
-    if (e.code === "ERROR_INVALID_DOMAIN") return "ต้องเปิดผ่าน HTTPS เท่านั้นจึงจะสแกนนิ้วได้";
+    if (e.code === "ERROR_CEREMONY_ABORTED") return "ยังไม่ได้สแกน — กดปุ่มแล้วสแกนนิ้วหรือใบหน้าอีกครั้ง";
+    if (e.code === "ERROR_AUTHENTICATOR_PREVIOUSLY_REGISTERED") return "มือถือเครื่องนี้ลงทะเบียนไว้แล้ว กดลงเวลาได้เลย";
+    if (e.code === "ERROR_INVALID_DOMAIN") return "เปิดลิงก์ไม่ถูกต้อง — เปิดจากไอคอนแอป KIN HR หรือลิงก์ที่ฝ่ายบุคคลส่งให้";
   }
-  if (e instanceof Error && e.name === "NotAllowedError") return "ยกเลิกหรือหมดเวลาการสแกน";
-  return e instanceof Error ? e.message : String(e);
+  if (e instanceof Error && e.name === "NotAllowedError") return "ยังไม่ได้สแกน หรือช้าเกินไป — กดปุ่มแล้วสแกนนิ้วหรือใบหน้าอีกครั้ง";
+  const msg = e instanceof Error ? e.message : String(e);
+  // ข้อความจากระบบเป็นภาษาไทยอยู่แล้ว · ข้อความดิบจากเบราว์เซอร์ (อังกฤษ) ไม่แสดงให้พนักงานเห็น
+  if (/[฀-๿]/.test(msg)) return msg;
+  console.error("[checkin]", e);
+  return "เกิดข้อผิดพลาด — ตรวจอินเทอร์เน็ตแล้วลองใหม่ ถ้ายังไม่ได้ให้แจ้งฝ่ายบุคคล";
 }
 
 async function postJSON(url: string, body?: unknown) {
   const res = await fetch(url, { method: "POST", headers: { "content-type": "application/json" }, body: body ? JSON.stringify(body) : undefined });
   const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw Object.assign(new Error(data.error ?? "เกิดข้อผิดพลาด"), { data });
+  if (!res.ok) throw Object.assign(new Error(data.error ?? "เกิดข้อผิดพลาด — ตรวจอินเทอร์เน็ตแล้วลองใหม่ ถ้ายังไม่ได้ให้แจ้งฝ่ายบุคคล"), { data });
   return data;
 }
 
@@ -162,7 +170,7 @@ export function CheckinClient({
   }
 
   const busy = phase !== "idle";
-  const phaseText = { idle: "", locating: "กำลังหาตำแหน่ง GPS…", scanning: "แตะเซนเซอร์ลายนิ้วมือ / Face ID…", saving: "กำลังบันทึก…" }[phase];
+  const phaseText = { idle: "", locating: "กำลังหาตำแหน่ง…", scanning: "สแกนนิ้ว หรือสแกนใบหน้า…", saving: "กำลังบันทึก…" }[phase];
   const isOut = next === "out";
   const showDone = !!doneToday && !isOut && !again;
 
@@ -208,7 +216,10 @@ export function CheckinClient({
       {supported === false && (
         <div className="flex gap-3 rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-800">
           <Icon name="alert" className="mt-0.5 size-5" />
-          <p>อุปกรณ์หรือเบราว์เซอร์นี้สแกนลายนิ้วมือไม่ได้ — ใช้มือถือที่ตั้งลายนิ้วมือหรือ Face ID ไว้ และเปิดผ่าน Safari / Chrome</p>
+          <p>
+            เปิดหน้านี้แล้วสแกนนิ้วหรือใบหน้าไม่ได้ — ใช้มือถือที่ตั้งสแกนนิ้วหรือใบหน้าไว้ และเปิดด้วย Safari หรือ Chrome · ถ้าเปิดจาก LINE ให้กดปุ่มเมนูมุมขวาบน แล้วเลือก
+            &quot;เปิดในเบราว์เซอร์&quot;
+          </p>
         </div>
       )}
 
@@ -218,8 +229,8 @@ export function CheckinClient({
           <span className="mx-auto flex size-16 items-center justify-center rounded-2xl bg-gradient-to-br from-brand-400 to-brand-700 text-white shadow">
             <Icon name="finger" className="size-9" />
           </span>
-          <h2 className="mt-4 text-lg font-semibold text-brand-900">ลงทะเบียนลายนิ้วมือ</h2>
-          <p className="mt-1 text-sm text-stone-500">ทำครั้งเดียวบนมือถือของคุณเอง ระบบใช้ลายนิ้วมือหรือ Face ID ที่ตั้งไว้ในเครื่อง ข้อมูลไม่ถูกส่งออกจากมือถือ</p>
+          <h2 className="mt-4 text-lg font-semibold text-brand-900">ลงทะเบียนมือถือเพื่อลงเวลา</h2>
+          <p className="mt-1 text-sm text-stone-500">ทำครั้งเดียวบนมือถือของคุณเอง ใช้นิ้วหรือใบหน้าที่ตั้งไว้ในเครื่อง ข้อมูลไม่ออกจากมือถือ</p>
           <button
             disabled={busy || supported === false}
             onClick={register}
@@ -290,12 +301,12 @@ export function CheckinClient({
                   เข้างานเมื่อ <b className="tabular-nums">{inAt} น.</b> · ทำงานมาแล้ว {elapsedSince(inAt, now)}
                 </>
               ) : (
-                "แตะปุ่มแล้วสแกนนิ้วหรือ Face ID เพื่อเข้างาน"
+                "แตะปุ่ม แล้วสแกนนิ้วหรือใบหน้าเพื่อเข้างาน"
               )}
             </p>
             {again && (
               <button type="button" onClick={() => setAgain(false)} className="mt-1 text-sm text-stone-500 hover:text-brand-800">
-                ยกเลิก
+                ไม่เข้างานอีกรอบ
               </button>
             )}
           </div>

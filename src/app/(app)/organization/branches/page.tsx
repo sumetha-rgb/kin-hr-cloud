@@ -20,10 +20,15 @@ export default async function BranchesPage({ searchParams }: { searchParams: Pro
   const edit = rows.find((r) => r.b.id === Number(sp.edit))?.b;
 
   return (
+    <>
+    <Flash ok={sp.ok} error={sp.error} />
     <div className="grid gap-5 xl:grid-cols-[1fr_380px]">
-      <div>
-        <Flash ok={sp.ok} error={sp.error} />
-        <Table head={["สาขา", "พิกัด / รัศมีลงเวลา", "พนักงาน", "สถานะ", ""]} empty={!rows.length}>
+      <Card
+        title={`สาขาทั้งหมด ${rows.length} แห่ง`}
+        subtitle="พนักงานลงเวลาได้เมื่ออยู่ในรัศมีของสาขาที่เปิดใช้งาน (ยกเว้นคนที่อนุญาตให้ลงเวลานอกสถานที่)"
+        padded={false}
+      >
+        <Table flush head={["สาขา", "พิกัด / รัศมีลงเวลา", "พนักงาน", "สถานะ", ""]} empty={!rows.length}>
           {rows.map(({ b, n }) => (
             <tr key={b.id} data-href={`/organization/branches?edit=${b.id}`}>
               <td>
@@ -59,10 +64,7 @@ export default async function BranchesPage({ searchParams }: { searchParams: Pro
             </tr>
           ))}
         </Table>
-        <p className="mt-3 text-xs text-stone-500">
-          พนักงานจะสแกนนิ้วลงเวลาได้เมื่ออยู่ในรัศมีของสาขาที่เปิดใช้งาน (ยกเว้นพนักงานที่อนุญาตให้ลงเวลานอกสถานที่)
-        </p>
-      </div>
+      </Card>
 
       <Card title={edit ? `แก้ไขสาขา ${edit.code}` : "เพิ่มสาขา"} actions={edit && <Link href="?" className="text-sm text-stone-500">ยกเลิก</Link>}>
         <form action={saveBranch} className="space-y-3" key={edit?.id ?? "new"}>
@@ -97,5 +99,6 @@ export default async function BranchesPage({ searchParams }: { searchParams: Pro
         </form>
       </Card>
     </div>
+    </>
   );
 }

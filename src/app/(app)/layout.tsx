@@ -1,4 +1,4 @@
-import { and, count, eq, isNotNull, isNull, lte, sql } from "drizzle-orm";
+import { and, count, eq, isNotNull, isNull, lte, ne, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { certificateRequests, employeeLicenses, employees, notifications, shifts, warnings } from "@/db/schema";
 import { addDays, bkkDateStr } from "@/lib/time";
@@ -9,6 +9,7 @@ import { maybeRunDailyJobs } from "@/lib/daily-jobs";
 import { requireUser } from "@/lib/auth";
 import { ROLE_LABEL } from "@/lib/util";
 import { logout } from "../login/actions";
+import { activeStaff } from "@/lib/scope";
 
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
   const user = await requireUser();
@@ -52,7 +53,8 @@ export default async function AppLayout({ children }: { children: React.ReactNod
       ? db
           .select({ n: count() })
           .from(employeeLicenses)
-          .where(and(isNotNull(employeeLicenses.expiresAt), lte(employeeLicenses.expiresAt, addDays(bkkDateStr(), 30))))
+          .innerJoin(employees, eq(employeeLicenses.employeeId, employees.id))
+          .where(and(isNotNull(employeeLicenses.expiresAt), lte(employeeLicenses.expiresAt, addDays(bkkDateStr(), 30)), activeStaff))
       : Promise.resolve([{ n: 0 }]),
   ]);
   const shiftWorker = !!shiftRow && (shiftRow.days.split(",").filter(Boolean).length > 5 || shiftRow.assigned > 0);
@@ -64,17 +66,17 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   const home: NavItem = { href: "/", label: "หน้าหลัก", icon: "home" };
   const scan: NavItem = {
     href: "/checkin",
-    label: "สแกนนิ้วลงเวลา",
-    sub: "เข้างาน / ออกงาน",
-    short: "สแกนนิ้ว",
+    label: "ลงเวลาเข้า-ออก",
+    sub: "สแกนนิ้วหรือใบหน้า",
+    short: "ลงเวลา",
     icon: "finger",
     section: ME,
   };
   const myRequests: NavItem = {
     href: "/requests/mine",
     match: ["/requests/new"],
-    label: mgr ? "คำขอของฉัน" : "ยื่นลา / OT",
-    sub: "ยื่นลา ขอ OT ขอแก้เวลา",
+    label: "ลา / OT / แก้เวลา",
+    sub: "ยื่นและติดตามคำขอ",
     short: "ลา/OT",
     icon: "document",
     section: ME,

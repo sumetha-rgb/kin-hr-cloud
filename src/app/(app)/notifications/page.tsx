@@ -36,7 +36,7 @@ export default async function NotificationsPage({ searchParams }: { searchParams
         actions={
           unread.length > 0 && (
             <form action={markAllRead}>
-              <SubmitButton variant="secondary">อ่านทั้งหมดแล้ว</SubmitButton>
+              <SubmitButton variant="secondary">ทำเครื่องหมายว่าอ่านแล้วทั้งหมด</SubmitButton>
             </form>
           )
         }

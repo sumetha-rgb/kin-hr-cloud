@@ -11,6 +11,7 @@ import { cn, fullName } from "@/lib/util";
 import { isActiveWarning } from "@/lib/warning";
 import { getWarningConfig } from "@/lib/warning-config";
 import { issueWarning } from "../actions";
+import { activeStaff } from "@/lib/scope";
 
 export const metadata = { title: "ออกใบเตือน" };
 
@@ -19,7 +20,7 @@ export default async function NewWarningPage({ searchParams }: { searchParams: P
   const sp = await searchParams;
   const empId = Number(sp.employee) || undefined;
   const [emps, history, br] = await Promise.all([
-    db.select().from(employees).where(ne(employees.status, "resigned")).orderBy(asc(employees.code)),
+    db.select().from(employees).where(activeStaff).orderBy(asc(employees.code)),
     empId ? db.select().from(warnings).where(and(eq(warnings.employeeId, empId))).orderBy(desc(warnings.incidentDate)) : Promise.resolve([]),
     db.select({ id: branches.id, name: branches.name }).from(branches),
   ]);

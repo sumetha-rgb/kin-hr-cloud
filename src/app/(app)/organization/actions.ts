@@ -1,10 +1,11 @@
 "use server";
 
-import { and, eq } from "drizzle-orm";
+import { and, eq, inArray, ne } from "drizzle-orm";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import { db } from "@/db";
-import { branches, companySettings, departments, holidays, leaveTypes, positions, shifts, users } from "@/db/schema";
+import { branches, companySettings, departments, employees, holidays, leaveTypes, positions, shifts } from "@/db/schema";
+import { promoteHeads } from "@/lib/approval";
 import { audit } from "@/lib/audit";
 import { requireRole } from "@/lib/auth";
 import { parseForm, zBool, zDate, zMoney, zOptInt, zTime } from "@/lib/form";
@@ -83,12 +84,7 @@ export async function saveDepartment(fd: FormData) {
   // หัวหน้าแผนกต้องเห็นเมนูอนุมัติ → ปรับสิทธิ์ "พนักงาน" เป็น "หัวหน้างาน" ให้อัตโนมัติ (ไม่ลดสิทธิ์ใคร)
   let promoted = false;
   if (headEmployeeId) {
-    const up = await db
-      .update(users)
-      .set({ role: "manager" })
-      .where(and(eq(users.employeeId, headEmployeeId), eq(users.role, "employee")))
-      .returning({ id: users.id });
-    promoted = up.length > 0;
+    promoted = (await promoteHeads([headEmployeeId])) > 0;
     await audit(u.id, "set_department_head", "department", deptId, { headEmployeeId, promoted });
   }
   done(P, promoted ? "บันทึกแผนกแล้ว — ปรับสิทธิ์หัวหน้าแผนกเป็น “หัวหน้างาน” ให้แล้ว" : "บันทึกแผนกแล้ว");
@@ -226,4 +222,35 @@ export async function saveSettings(fd: FormData) {
   await db.insert(companySettings).values({ id: 1, ...values }).onConflictDoUpdate({ target: companySettings.id, set: values });
   await audit(u.id, "update", "settings", 1, values);
   done(P, "บันทึกการตั้งค่าแล้ว");
+}
+
+/* ----------------------------- สายการอนุมัติ ----------------------------- */
+/** มอบหัวหน้าให้พนักงานหลายคนพร้อมกัน · ไม่เลือกหัวหน้า = ล้างหัวหน้ารายคน (กลับไปใช้หัวหน้าแผนก) */
+export async function assignHeads(fd: FormData) {
+  const u = await guard();
+  const back = String(fd.get("back") ?? "");
+  const P = back.startsWith("/organization/approvals") ? back : "/organization/approvals";
+  const ids = [...new Set(fd.getAll("ids").map(Number).filter((n) => Number.isInteger(n) && n > 0))];
+  const managerId = Number(fd.get("managerId")) || null;
+  if (!ids.length) fail(P, "เลือกพนักงานอย่างน้อย 1 คน (ติ๊กช่องหน้าชื่อ)");
+  if (managerId) {
+    const [m] = await db.select({ status: employees.status }).from(employees).where(eq(employees.id, managerId));
+    if (!m || m.status === "resigned") fail(P, "หัวหน้าที่เลือกพ้นสภาพแล้ว");
+  }
+  // หัวหน้าเป็นหัวหน้าตัวเองไม่ได้ → ข้ามคนนั้น
+  const targets = managerId ? ids.filter((id) => id !== managerId) : ids;
+  if (!targets.length) fail(P, "หัวหน้าเป็นหัวหน้าของตัวเองไม่ได้");
+  await db
+    .update(employees)
+    .set({ managerId })
+    .where(and(inArray(employees.id, targets), ne(employees.status, "resigned")));
+  const promoted = managerId ? (await promoteHeads([managerId])) > 0 : false;
+  await audit(u.id, "assign_head", "employee", managerId ?? 0, { ids: targets, managerId, promoted });
+  const skipped = ids.length - targets.length;
+  done(
+    P,
+    (managerId ? `มอบหัวหน้าให้ ${targets.length} คนแล้ว` : `ล้างหัวหน้ารายคน ${targets.length} คนแล้ว — กลับไปใช้หัวหน้าแผนก`) +
+      (skipped ? " (ข้ามตัวหัวหน้าเอง)" : "") +
+      (promoted ? " · ปรับสิทธิ์หัวหน้าเป็น “หัวหน้างาน” ให้เห็นเมนูอนุมัติแล้ว" : ""),
+  );
 }

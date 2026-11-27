@@ -48,9 +48,9 @@ export function LoginForm({ next, demo }: { next: string; demo: DemoAccount[] })
       <input type="hidden" name="next" value={next} />
 
       <label className="block">
-        <span className="mb-1.5 block text-sm font-medium text-brand-800">ชื่อผู้ใช้</span>
+        <span className="mb-1.5 block text-sm font-medium text-brand-800">รหัสพนักงาน</span>
         <span className="relative block">
-          <input name="username" value={username} onChange={(e) => setUsername(e.target.value)} autoComplete="username" autoCapitalize="none" spellCheck={false} required autoFocus className={fieldCls} placeholder="รหัสพนักงาน เช่น e0014" />
+          <input name="username" value={username} onChange={(e) => setUsername(e.target.value)} autoComplete="username" autoCapitalize="none" spellCheck={false} required autoFocus className={fieldCls} placeholder="เช่น E0014" />
           <FieldIcon d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2M12 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8" />
         </span>
       </label>

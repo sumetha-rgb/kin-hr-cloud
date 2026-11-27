@@ -10,6 +10,7 @@ import { teamOf } from "@/lib/approval";
 import { isHR, requireUser } from "@/lib/auth";
 import { addDays, bkkDateStr, eachDate, fmtDate, fmtDateLong, fmtMonth, isoWeekday, monthRange } from "@/lib/time";
 import { cn, fullName } from "@/lib/util";
+import { branchVisible } from "@/lib/staff";
 
 export const metadata = { title: "ปฏิทินการลา" };
 
@@ -43,6 +44,7 @@ export default async function LeaveCalendar({ searchParams }: { searchParams: Pr
           gte(requests.endDate, start),
           scope ? inArray(requests.employeeId, scope.length ? scope : [-1]) : undefined,
           deptId ? eq(employees.departmentId, deptId) : undefined,
+          branchVisible,
         ),
       )
       .orderBy(asc(employees.firstName)),
@@ -210,7 +212,7 @@ export default async function LeaveCalendar({ searchParams }: { searchParams: Pr
                 </td>
                 <td>
                   <Badge tone={r.status === "approved" ? "green" : r.headApprovedAt ? "blue" : "amber"}>
-                    {r.status === "approved" ? "อนุมัติแล้ว" : r.headApprovedAt ? "หัวหน้าอนุมัติแล้ว · รอ HR" : "รออนุมัติ"}
+                    {r.status === "approved" ? "อนุมัติแล้ว" : r.headApprovedAt ? "หัวหน้าอนุมัติแล้ว · รอฝ่ายบุคคล" : "รออนุมัติ"}
                   </Badge>
                 </td>
                 <td className="text-stone-500">{r.reason || "-"}</td>

@@ -35,14 +35,14 @@ function Glyph({ d, className }: { d: string; className?: string }) {
 
 const STEPS: Record<Platform, Array<{ t: React.ReactNode; d?: React.ReactNode }>> = {
   ios: [
-    { t: "เปิดเว็บนี้ด้วย Safari", d: "ถ้าเปิดจาก LINE / Facebook ให้กด ••• แล้วเลือก “เปิดใน Safari” ก่อน" },
+    { t: "เปิดเว็บนี้ด้วย Safari", d: "ถ้าเปิดจาก LINE / Facebook ให้กด ••• มุมขวา แล้วเลือก “เปิดใน Safari” ก่อน (Chrome บน iPhone ก็ทำได้ แต่ Safari ง่ายที่สุด)" },
     {
       t: (
         <>
           แตะปุ่ม <b>แชร์</b> <Glyph d={ICON.share} className="text-sky-600" />
         </>
       ),
-      d: "อยู่แถบล่างของ Safari (iOS รุ่นใหม่: แตะ ••• ก่อน แล้วเลือก “แชร์”)",
+      d: "รูปสี่เหลี่ยมมีลูกศรชี้ขึ้น อยู่แถบล่างของ Safari · iOS รุ่นใหม่ให้แตะ ••• ข้างช่องที่อยู่เว็บก่อน แล้วเลือก “แชร์”",
     },
     {
       t: (
@@ -52,15 +52,15 @@ const STEPS: Record<Platform, Array<{ t: React.ReactNode; d?: React.ReactNode }>
       ),
       d: "ถ้าไม่เห็น ให้เลื่อนรายการลงด้านล่าง",
     },
-    { t: (<>แตะ <b>“เพิ่ม”</b> มุมขวาบน</>), d: "ถ้ามีตัวเลือก “เปิดเป็นเว็บแอป” ให้เปิดไว้" },
-    { t: "เปิดแอป KIN HR จากหน้าจอโฮม", d: "เข้าสู่ระบบอีกครั้ง 1 ครั้ง แล้วใช้ Face ID / Touch ID ลงเวลาได้เลย" },
+    { t: (<>แตะ <b>“เพิ่ม”</b> มุมขวาบน</>), d: "ถ้ามีสวิตช์ “เปิดเป็นเว็บแอป” ให้เปิดไว้" },
+    { t: "เปิดแอป KIN HR จากหน้าจอโฮม", d: "เข้าสู่ระบบอีกครั้ง 1 ครั้ง แล้วลงเวลาด้วย Face ID หรือ Touch ID ได้เลย" },
   ],
   android: [
-    { t: "เปิดเว็บนี้ด้วย Chrome", d: "ถ้าเปิดจาก LINE / Facebook ให้กด ⋮ แล้วเลือก “เปิดใน Chrome” ก่อน" },
+    { t: "เปิดเว็บนี้ด้วย Chrome", d: "ถ้าเปิดจาก LINE / Facebook ให้กด ⋮ มุมขวาบน แล้วเลือก “เปิดใน Chrome” ก่อน" },
     {
       t: (
         <>
-          แตะเมนู <Glyph d={ICON.dots} /> มุมขวาบน
+          แตะเมนู <Glyph d={ICON.dots} /> มุมขวาบนของ Chrome
         </>
       ),
     },
@@ -70,13 +70,19 @@ const STEPS: Record<Platform, Array<{ t: React.ReactNode; d?: React.ReactNode }>
           เลือก <b>“ติดตั้งแอป”</b> หรือ <b>“เพิ่มลงในหน้าจอหลัก”</b> <Glyph d={ICON.download} />
         </>
       ),
+      d: "มือถือ Samsung ที่ใช้ Samsung Internet: แตะ ≡ ด้านล่าง > “เพิ่มหน้าลงใน” > “หน้าจอหลัก”",
     },
     { t: (<>แตะ <b>“ติดตั้ง”</b></>), d: "ไอคอน KIN HR จะอยู่บนหน้าจอหลักและในรายการแอป" },
-    { t: "เปิดแอป KIN HR แล้วลงเวลาด้วยลายนิ้วมือได้เลย" },
+    { t: "เปิดแอป KIN HR แล้วลงเวลาด้วยการสแกนนิ้วหรือใบหน้าได้เลย" },
   ],
 };
 
-/** ปุ่ม "ติดตั้งแอป" + วิธีติดตั้ง iPhone / Android (Android+Chrome กดติดตั้งได้ทันที) */
+const PLATFORM_LABEL: Record<Platform, string> = { ios: "iPhone / iPad", android: "Android" };
+
+/**
+ * กล่อง "ติดตั้งแอป" (หน้าเข้าสู่ระบบ) — มีปุ่มแยก iPhone / Android กดแล้วเปิดวิธีติดตั้งของระบบนั้น
+ * Android + Chrome กดติดตั้งได้ทันทีในหน้าต่างวิธีติดตั้ง
+ */
 export function InstallApp({ className }: { className?: string }) {
   const [open, setOpen] = useState(false);
   const [tab, setTab] = useState<Platform>("ios");
@@ -118,27 +124,45 @@ export function InstallApp({ className }: { className?: string }) {
     setPrompt(null);
   }
 
+  const openFor = (p: Platform) => {
+    setTab(p);
+    setOpen(true);
+  };
+  const mine: Platform | null = env?.ios ? "ios" : env?.android ? "android" : null;
+
   return (
     <>
-      <button
-        type="button"
-        onClick={() => setOpen(true)}
-        className={cn(
-          "flex w-full items-center gap-3 rounded-2xl border border-brand-200 bg-white p-3 text-left shadow-sm transition hover:border-brand-300 hover:bg-brand-50/60",
-          className,
-        )}
-      >
-        <span className="flex size-11 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-brand-400 to-brand-700 text-white shadow-sm">
-          <svg viewBox="0 0 24 24" className="size-6" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-            <path d="M8 2h8a2 2 0 0 1 2 2v16a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2zM12 7v7M9 11l3 3 3-3M11 19h2" />
-          </svg>
-        </span>
-        <span className="min-w-0 flex-1 leading-tight">
-          <span className="block font-semibold text-brand-900">ติดตั้งแอป KIN HR บนมือถือ</span>
-          <span className="block text-xs text-stone-500">เปิดลงเวลาได้จากหน้าจอโฮม เหมือนแอปทั่วไป · iPhone / Android</span>
-        </span>
-        <Icon name="chevronRight" className="size-5 text-brand-400" />
-      </button>
+      <div className={cn("rounded-2xl border border-brand-200 bg-white p-3 shadow-sm", className)}>
+        <div className="flex items-center gap-3">
+          <span className="flex size-11 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-brand-400 to-brand-700 text-white shadow-sm">
+            <svg viewBox="0 0 24 24" className="size-6" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+              <path d="M8 2h8a2 2 0 0 1 2 2v16a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2zM12 7v7M9 11l3 3 3-3M11 19h2" />
+            </svg>
+          </span>
+          <span className="min-w-0 flex-1 leading-tight">
+            <span className="block font-semibold text-brand-900">ติดตั้งแอป KIN HR บนมือถือ</span>
+            <span className="block text-xs text-stone-500">ไม่ต้องโหลดจาก App Store / Play Store · เปิดลงเวลาได้จากหน้าจอโฮม</span>
+          </span>
+        </div>
+        <p className="mt-3 mb-1.5 text-xs font-medium text-stone-500">เลือกระบบของมือถือเพื่อดูวิธีติดตั้ง</p>
+        <div className="grid grid-cols-2 gap-2">
+          {(["ios", "android"] as const).map((p) => (
+            <button
+              key={p}
+              type="button"
+              onClick={() => openFor(p)}
+              className={cn(
+                "flex min-h-11 items-center justify-center gap-1.5 rounded-xl border px-3 py-2 text-sm font-medium transition",
+                mine === p ? "border-brand-500 bg-brand-50 text-brand-900" : "border-brand-200 bg-white text-brand-800 hover:bg-brand-50",
+              )}
+            >
+              {p === "ios" ? "iPhone" : "Android"}
+              {mine === p && <span className="rounded-full bg-brand-600 px-1.5 py-px text-[10px] whitespace-nowrap text-white">เครื่องนี้</span>}
+              <Icon name="chevronRight" className="size-4 text-brand-400" />
+            </button>
+          ))}
+        </div>
+      </div>
 
       {/* portal ไปที่ body — ถ้าอยู่ใต้กล่องที่มี animation/transform, position:fixed จะไม่เต็มจอ */}
       {open &&
@@ -160,12 +184,7 @@ export function InstallApp({ className }: { className?: string }) {
                 </button>
               </div>
               <div className="mt-3 grid grid-cols-2 gap-1 rounded-full bg-brand-50 p-1 ring-1 ring-brand-100">
-                {(
-                  [
-                    ["ios", "iPhone / iPad"],
-                    ["android", "Android"],
-                  ] as const
-                ).map(([k, label]) => (
+                {(Object.entries(PLATFORM_LABEL) as Array<[Platform, string]>).map(([k, label]) => (
                   <button
                     key={k}
                     type="button"
@@ -220,7 +239,8 @@ export function InstallApp({ className }: { className?: string }) {
                 <ul className="mt-1 list-disc space-y-1 pl-5 text-brand-700">
                   <li>ไม่ต้องโหลดจาก App Store / Play Store และไม่กินพื้นที่เครื่อง</li>
                   <li>เปิดแอปครั้งแรกให้กด “อนุญาต” ตำแหน่ง (GPS) เพื่อใช้ลงเวลา</li>
-                  {tab === "ios" && <li>บน iPhone ต้องติดตั้งผ่าน Safari เท่านั้นจึงจะได้ผลดีที่สุด</li>}
+                  <li>หลังติดตั้งแล้ว ให้ลงทะเบียนมือถือที่เมนู “ลงเวลาเข้า-ออก” 1 ครั้ง</li>
+                  {tab === "ios" && <li>บน iPhone แนะนำให้ติดตั้งผ่าน Safari</li>}
                 </ul>
               </div>
             </div>

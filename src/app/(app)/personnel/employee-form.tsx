@@ -1,4 +1,4 @@
-import { asc, ne } from "drizzle-orm";
+import { asc, eq, ne, or } from "drizzle-orm";
 import { db } from "@/db";
 import { branches, departments, employees, positions, shifts, type Employee } from "@/db/schema";
 import { EmployeePicker } from "@/components/employee-picker";
@@ -7,14 +7,20 @@ import { Card, Checkbox, Field, Input, Select, Textarea } from "@/components/ui"
 import { bkkDateStr } from "@/lib/time";
 import { fullName, STATUS_LABEL } from "@/lib/util";
 import { saveEmployee } from "./actions";
+import { activeStaff } from "@/lib/scope";
 
 export async function EmployeeForm({ employee: e, suggestedCode }: { employee?: Employee; suggestedCode?: string }) {
   const [br, dp, ps, sh, mgr] = await Promise.all([
-    db.select().from(branches).orderBy(asc(branches.code)),
+    // เฉพาะสาขาที่เปิดใช้งาน + สาขาเดิมของพนักงานคนนี้ (ถ้าปิดไปแล้ว ไม่ให้ค่าหายจากฟอร์ม)
+    db
+      .select()
+      .from(branches)
+      .where(e?.branchId ? or(eq(branches.active, true), eq(branches.id, e.branchId)) : eq(branches.active, true))
+      .orderBy(asc(branches.code)),
     db.select().from(departments).orderBy(asc(departments.name)),
     db.select().from(positions).orderBy(asc(positions.name)),
     db.select().from(shifts).orderBy(asc(shifts.startTime)),
-    db.select().from(employees).where(ne(employees.status, "resigned")).orderBy(asc(employees.firstName)),
+    db.select().from(employees).where(activeStaff).orderBy(asc(employees.firstName)),
   ]);
 
   return (
@@ -99,7 +105,7 @@ export async function EmployeeForm({ employee: e, suggestedCode }: { employee?: 
             <Input name="endDate" type="date" defaultValue={e?.endDate ?? ""} />
           </Field>
           <Field label="สาขา">
-            <Select name="branchId" placeholder="- เลือก -" defaultValue={e?.branchId ?? ""} options={br.map((b) => ({ value: b.id, label: `${b.code} ${b.name}` }))} />
+            <Select name="branchId" placeholder="- เลือก -" defaultValue={e?.branchId ?? ""} options={br.map((b) => ({ value: b.id, label: `${b.code} ${b.name}${b.active ? "" : " (ปิดใช้งาน)"}` }))} />
           </Field>
           <Field label="แผนก">
             <Select name="departmentId" placeholder="- เลือก -" defaultValue={e?.departmentId ?? ""} options={dp.map((d) => ({ value: d.id, label: d.name }))} />
@@ -122,7 +128,7 @@ export async function EmployeeForm({ employee: e, suggestedCode }: { employee?: 
           </div>
         </div>
         <div className="mt-3">
-          <Checkbox name="allowRemoteCheckin" label="อนุญาตให้สแกนนิ้วลงเวลานอกสถานที่ (ไม่ต้องอยู่ในรัศมีสาขา เช่น งานภาคสนาม)" defaultChecked={e?.allowRemoteCheckin ?? false} />
+          <Checkbox name="allowRemoteCheckin" label="อนุญาตให้ลงเวลานอกสถานที่ (ไม่ต้องอยู่ในรัศมีสาขา เช่น ดูแลผู้ป่วยที่บ้าน)" defaultChecked={e?.allowRemoteCheckin ?? false} />
         </div>
       </Card>
 

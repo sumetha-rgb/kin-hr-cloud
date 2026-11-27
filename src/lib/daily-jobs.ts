@@ -7,6 +7,7 @@ import { LICENSE_REMIND_DAYS } from "./license";
 import { hrUserIds, notify, userIdsOfEmployees } from "./notify";
 import { addDays, bkkDateStr, fmtDate } from "./time";
 import { fullName, REQUEST_TYPE_LABEL } from "./util";
+import { activeStaff } from "@/lib/scope";
 
 /** คำขอค้างที่หัวหน้านานกว่านี้ → แจ้ง HR */
 const STALE_DAYS = 2;
@@ -105,7 +106,7 @@ async function remindLicenses(today: string) {
     .select({ l: employeeLicenses, e: employees })
     .from(employeeLicenses)
     .innerJoin(employees, eq(employeeLicenses.employeeId, employees.id))
-    .where(and(isNotNull(employeeLicenses.expiresAt), inArray(employeeLicenses.expiresAt, targets), ne(employees.status, "resigned")));
+    .where(and(isNotNull(employeeLicenses.expiresAt), inArray(employeeLicenses.expiresAt, targets), activeStaff));
   if (!rows.length) return 0;
   const hr = await hrUserIds();
   const userOf = await userIdsOfEmployees(rows.map((r) => r.e.id));
@@ -149,7 +150,7 @@ async function remindMissingScanOut(today: string) {
     await notify([uid], {
       kind: "system",
       title: `เมื่อวาน (${fmtDate(y)}) ไม่ได้สแกนออก`,
-      body: "กดเพื่อยื่นขอแก้ไขเวลาออก",
+      body: "กดเพื่อยื่นขอแก้เวลาออก",
       href: `/requests/new?type=time_correction&kind=out&date=${y}`,
     });
     n++;

@@ -31,5 +31,7 @@ export function withMsg(path: string, msg: { ok?: string; error?: string }): str
 
 export const ROLE_LABEL = { admin: "ผู้ดูแลระบบ", hr: "HR", manager: "หัวหน้างาน", employee: "พนักงาน" } as const;
 export const STATUS_LABEL = { probation: "ทดลองงาน", active: "พนักงานประจำ", resigned: "ลาออก" } as const;
-export const REQUEST_TYPE_LABEL = { leave: "ลางาน", ot: "ขอทำ OT", time_correction: "ขอแก้ไขเวลา" } as const;
-export const REQUEST_STATUS_LABEL = { pending: "รออนุมัติ", approved: "อนุมัติ", rejected: "ไม่อนุมัติ", cancelled: "ยกเลิก" } as const;
+// คำเรียกมาตรฐาน: ใบลา · ขอ OT (ขอหลังทำแล้ว) · ขอแก้เวลา — ใช้คำเดียวกันทั้งเมนู ปุ่ม แท็บ และแจ้งเตือน
+export const REQUEST_TYPE_LABEL = { leave: "ใบลา", ot: "ขอ OT", time_correction: "ขอแก้เวลา" } as const;
+// สถานะเขียนเป็นผลที่เกิดแล้ว (ไม่ให้อ่านเหมือนปุ่ม)
+export const REQUEST_STATUS_LABEL = { pending: "รออนุมัติ", approved: "อนุมัติแล้ว", rejected: "ไม่อนุมัติ", cancelled: "ยกเลิกแล้ว" } as const;

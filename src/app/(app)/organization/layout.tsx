@@ -11,6 +11,7 @@ export default async function OrgLayout({ children }: { children: React.ReactNod
         items={[
           { href: "/organization/branches", label: "สาขาและจุดลงเวลา" },
           { href: "/organization/departments", label: "แผนกและตำแหน่ง" },
+          { href: "/organization/approvals", label: "สายการอนุมัติ" },
           { href: "/organization/shifts", label: "กะการทำงาน" },
           { href: "/organization/holidays", label: "วันหยุด" },
           { href: "/organization/leave-types", label: "ประเภทการลา" },

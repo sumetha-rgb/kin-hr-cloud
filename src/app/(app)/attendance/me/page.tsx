@@ -5,10 +5,10 @@ import { db } from "@/db";
 import { employees } from "@/db/schema";
 import { EmployeePicker } from "@/components/employee-picker";
 import { FilterBar, StepNav } from "@/components/filter-bar";
-import { DesktopOnly, MobileCard, MobileList, Stat, Table } from "@/components/ui";
+import { DesktopOnly, MobileCard, MobileList, SectionHeader, Stat, Table } from "@/components/ui";
 import { requireUser } from "@/lib/auth";
 import { loadAttendance } from "@/lib/attendance-data";
-import { canSeeEmployee, visibleEmployeeIds } from "@/lib/scope";
+import { canSeeEmployee, visibleEmployeeIds, activeStaff } from "@/lib/scope";
 import { bkkDateStr, bkkTimeStr, fmtMonth, isoWeekday, monthRange, WEEKDAY_TH } from "@/lib/time";
 import { fullName } from "@/lib/util";
 import { DayStatusBadge } from "../status-badge";
@@ -39,7 +39,7 @@ export default async function MyAttendance({ searchParams }: { searchParams: Pro
       : await db
           .select()
           .from(employees)
-          .where(ids ? inArray(employees.id, ids) : ne(employees.status, "resigned"))
+          .where(ids ? inArray(employees.id, ids) : activeStaff)
           .orderBy(asc(employees.code));
 
   const [row] = await loadAttendance({ start, end, employeeIds: [empId], includeResigned: true });
@@ -66,12 +66,14 @@ export default async function MyAttendance({ searchParams }: { searchParams: Pro
         <p className="text-stone-500">ไม่มีข้อมูลการจ้างงานในเดือนนี้</p>
       ) : (
         <>
-          <h2 className="mb-3 font-semibold">
-            {fullName(row.employee)} <span className="text-sm font-normal text-stone-400">{row.employee.code}</span>
-            <span className="ml-2 text-sm font-normal text-stone-500">
-              กะ {row.shift ? `${row.shift.name}` : "08:00-17:00 (ค่าเริ่มต้น)"}
-            </span>
-          </h2>
+          <SectionHeader
+            title={
+              <>
+                {fullName(row.employee)} <span className="text-sm font-normal text-stone-400">{row.employee.code}</span>
+              </>
+            }
+            subtitle={`กะ ${row.shift ? row.shift.name : "08:00-17:00 (ค่าเริ่มต้น)"}`}
+          />
           <div className="mb-4 grid grid-cols-2 gap-3 md:grid-cols-6">
             <Stat label="วันทำงาน" value={row.totals.scheduled} />
             <Stat label="มาทำงาน" value={row.totals.worked} tone="good" />
@@ -96,7 +98,7 @@ export default async function MyAttendance({ searchParams }: { searchParams: Pro
                     <div className="mt-1.5 flex gap-4 text-[15px] tabular-nums text-stone-700">
                       <span>เข้า {d.firstIn ? bkkTimeStr(d.firstIn) : "-"}</span>
                       <span>ออก {d.lastOut ? bkkTimeStr(d.lastOut) : "-"}</span>
-                      {d.lateMinutes > 0 && <span className="text-amber-700">สาย {d.lateMinutes} น.</span>}
+                      {d.lateMinutes > 0 && <span className="text-amber-700">สาย {d.lateMinutes} นาที</span>}
                     </div>
                   )}
                 </MobileCard>
@@ -112,8 +114,8 @@ export default async function MyAttendance({ searchParams }: { searchParams: Pro
                   <td className="tabular-nums">{d.firstIn ? bkkTimeStr(d.firstIn) : "-"}</td>
                   <td className="tabular-nums">{d.lastOut ? bkkTimeStr(d.lastOut) : "-"}</td>
                   <td>{d.workedMinutes ? `${Math.floor(d.workedMinutes / 60)}:${String(d.workedMinutes % 60).padStart(2, "0")}` : "-"}</td>
-                  <td>{d.lateMinutes ? `${d.lateMinutes} น.` : "-"}</td>
-                  <td>{d.earlyMinutes ? `${d.earlyMinutes} น.` : "-"}</td>
+                  <td>{d.lateMinutes ? `${d.lateMinutes} นาที` : "-"}</td>
+                  <td>{d.earlyMinutes ? `${d.earlyMinutes} นาที` : "-"}</td>
                   <td>
                     <DayStatusBadge d={d} />
                   </td>
@@ -125,7 +127,7 @@ export default async function MyAttendance({ searchParams }: { searchParams: Pro
             <p className="mt-3 text-sm text-stone-500">
               ลืมสแกนหรือเวลาไม่ถูกต้อง?{" "}
               <Link href="/requests/new?type=time_correction" className="text-brand-600 underline">
-                ส่งคำขอแก้ไขเวลา
+                ขอแก้เวลา
               </Link>
             </p>
           )}

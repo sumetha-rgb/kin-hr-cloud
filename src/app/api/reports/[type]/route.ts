@@ -7,6 +7,7 @@ import { csvResponse } from "@/lib/csv";
 import { getSettings } from "@/lib/payroll-run";
 import { bkkDateStr } from "@/lib/time";
 import { fullName, STATUS_LABEL } from "@/lib/util";
+import { branchVisible } from "@/lib/staff";
 
 const isDate = (s: string | null): s is string => !!s && /^\d{4}-\d{2}-\d{2}$/.test(s);
 
@@ -24,6 +25,7 @@ export async function GET(req: Request, ctx: { params: Promise<{ type: string }>
         .leftJoin(branches, eq(employees.branchId, branches.id))
         .leftJoin(departments, eq(employees.departmentId, departments.id))
         .leftJoin(positions, eq(employees.positionId, positions.id))
+        .where(branchVisible)
         .orderBy(asc(employees.code));
       return csvResponse(`employees-${bkkDateStr()}.csv`, [
         ["รหัส", "คำนำหน้า", "ชื่อ", "นามสกุล", "ชื่อเล่น", "เลขบัตรประชาชน", "โทร", "อีเมล", "สาขา", "แผนก", "ตำแหน่ง", "วันเริ่มงาน", "สถานะ", "ประเภทจ่าย", "เงินเดือน/ค่าแรง"],

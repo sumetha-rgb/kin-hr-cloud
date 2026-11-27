@@ -13,6 +13,7 @@ import { fmtDateTime } from "@/lib/time";
 import { fullName, ROLE_LABEL } from "@/lib/util";
 import { setUserActive, unlockUser } from "../actions";
 import { SearchBox } from "./search-box";
+import { activeStaff } from "@/lib/scope";
 
 export const metadata = { title: "ดูแลระบบ · บัญชีผู้ใช้" };
 
@@ -102,7 +103,7 @@ export default async function AdminUsers({ searchParams }: { searchParams: Promi
     <>
       <Flash ok={sp.ok} error={sp.error} />
       <FilterBar>
-        <SearchBox value={sp.q ?? ""} placeholder="ค้นหาชื่อ / รหัส / username" />
+        <SearchBox value={sp.q ?? ""} placeholder="ค้นหาชื่อ / รหัสพนักงาน / ชื่อผู้ใช้" />
         <FilterSelect param="role" value={sp.role ?? ""} label="สิทธิ์" options={Object.entries(ROLE_LABEL).map(([value, label]) => ({ value, label }))} className="min-w-36 flex-1 sm:flex-none" />
         <FilterSelect param="filter" value={sp.filter ?? ""} label="สถานะบัญชี" options={FILTERS} className="min-w-52 flex-1 sm:flex-none" />
         <span className="ml-auto hidden px-3 text-sm text-stone-500 md:inline">{rows.length} บัญชี</span>
@@ -153,7 +154,7 @@ export default async function AdminUsers({ searchParams }: { searchParams: Promi
         ))}
       </MobileList>
       <DesktopOnly>
-        <Table head={["ผู้ใช้", "Username", "สิทธิ์", "มือถือสแกนนิ้ว", "เข้าระบบล่าสุด", "สถานะ", ""]} empty={!rows.length}>
+        <Table head={["ผู้ใช้", "ชื่อผู้ใช้", "สิทธิ์", "มือถือที่ลงเวลา", "เข้าระบบล่าสุด", "สถานะ", ""]} empty={!rows.length}>
           {rows.map((r) => (
             <tr key={r.u.id} data-href={r.e ? `/personnel/${r.e.id}` : undefined}>
               <td>
@@ -191,7 +192,7 @@ async function NoAccount({ q }: { q?: string }) {
     .select({ e: employees })
     .from(employees)
     .leftJoin(users, eq(users.employeeId, employees.id))
-    .where(and(ne(employees.status, "resigned"), isNull(users.id), q ? or(ilike(employees.firstName, `%${q}%`), ilike(employees.code, `%${q}%`)) : undefined))
+    .where(and(activeStaff, isNull(users.id), q ? or(ilike(employees.firstName, `%${q}%`), ilike(employees.code, `%${q}%`)) : undefined))
     .orderBy(asc(employees.code));
   return (
     <>

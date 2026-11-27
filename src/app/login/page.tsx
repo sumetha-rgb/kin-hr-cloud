@@ -11,11 +11,11 @@ export const metadata = { title: "เข้าสู่ระบบ" };
 // บัญชีทดลอง (ข้อมูลจำลอง) — อยู่ฝั่งเซิร์ฟเวอร์ ส่งไปหน้าเว็บเฉพาะตอนเปิดปุ่มทดลอง
 const DEMO_ACCOUNTS: DemoAccount[] = [
   { key: "hr", username: "e0002", password: "Demo@1234", label: "HR", desc: "จัดการทั้งระบบ" },
-  { key: "emp", username: "demo2", password: "1234", label: "พนักงาน", desc: "ลงเวลา · ยื่นลา" },
+  { key: "emp", username: "demo71", password: "1234", label: "พนักงาน", desc: "ลาดพร้าว 71 · ลงเวลา · ยื่นลา" },
 ];
 
 const FEATURES: Array<{ icon: IconName; t: string }> = [
-  { icon: "finger", t: "สแกนนิ้ว / Face ID" },
+  { icon: "finger", t: "สแกนนิ้วหรือใบหน้า" },
   { icon: "document", t: "ลา · OT ออนไลน์" },
   { icon: "money", t: "สลิปเงินเดือน" },
 ];
@@ -89,7 +89,7 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
           </div>
 
           <p className="mt-6 text-center text-sm text-stone-500">
-            ลืมรหัสผ่าน? <span className="font-medium text-brand-700">ติดต่อฝ่ายบุคคล</span>
+            ลืมรหัสผ่าน? ติดต่อฝ่ายบุคคลเพื่อตั้งรหัสใหม่
           </p>
 
           <InstallApp className="mt-6" />
@@ -113,7 +113,7 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
           <PhonePreview />
           <div className="max-w-sm text-center">
             <h2 className="text-2xl font-semibold tracking-tight text-brand-900">ลงเวลาง่าย ด้วยมือถือของคุณ</h2>
-            <p className="mt-2 text-[15px] text-brand-700">สแกนนิ้วหรือ Face ID พร้อมตรวจพิกัดสาขาอัตโนมัติ ข้อมูลลายนิ้วมือไม่ออกจากเครื่อง</p>
+            <p className="mt-2 text-[15px] text-brand-700">สแกนนิ้วหรือใบหน้า พร้อมตรวจพิกัดสาขาอัตโนมัติ ข้อมูลนิ้วและใบหน้าไม่ออกจากเครื่อง</p>
           </div>
         </div>
       </section>

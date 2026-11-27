@@ -68,7 +68,7 @@ export default async function CertificateDoc({ params, searchParams }: { params:
             <SubmitButton name="decision" value="approved" variant="success">
               ออกหนังสือ
             </SubmitButton>
-            <SubmitButton name="decision" value="rejected" variant="secondary" confirm="ยืนยันไม่อนุมัติ?">
+            <SubmitButton name="decision" value="rejected" variant="secondary" confirm="ไม่ออกหนังสือรับรองนี้? ผู้ขอจะได้รับแจ้ง พร้อมหมายเหตุที่กรอกไว้">
               ไม่อนุมัติ
             </SubmitButton>
           </form>

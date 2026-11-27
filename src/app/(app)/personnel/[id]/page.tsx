@@ -154,11 +154,11 @@ export default async function EmployeePage({ params, searchParams }: { params: P
             </Card>
           </div>
 
-          <Card title="อุปกรณ์สแกนนิ้ว">
+          <Card title="มือถือที่ใช้ลงเวลา">
             {!account ? (
-              <p className="text-sm text-stone-500">สร้างบัญชีก่อน แล้วให้พนักงานเข้าสู่ระบบบนมือถือเพื่อลงทะเบียนลายนิ้วมือ</p>
+              <p className="text-sm text-stone-500">สร้างบัญชีก่อน แล้วให้พนักงานเข้าสู่ระบบบนมือถือเพื่อลงทะเบียน</p>
             ) : creds.length === 0 ? (
-              <p className="text-sm text-stone-500">ยังไม่ได้ลงทะเบียน — ให้พนักงานเปิดเมนู “สแกนนิ้วลงเวลา” บนมือถือของตนเอง</p>
+              <p className="text-sm text-stone-500">ยังไม่ได้ลงทะเบียน — ให้พนักงานเปิดเมนู “ลงเวลาเข้า-ออก” บนมือถือของตนเอง</p>
             ) : (
               <ul className="space-y-3">
                 {creds.map((c) => (
@@ -175,8 +175,8 @@ export default async function EmployeePage({ params, searchParams }: { params: P
                     <form action={removeCredential} className="mt-2">
                       <input type="hidden" name="employeeId" value={e.id} />
                       <input type="hidden" name="credentialId" value={c.id} />
-                      <SubmitButton variant="secondary" confirm="ลบอุปกรณ์นี้? พนักงานต้องลงทะเบียนเครื่องใหม่ก่อนลงเวลา">
-                        ลบ / รีเซ็ตอุปกรณ์
+                      <SubmitButton variant="secondary" confirm="ลบมือถือเครื่องนี้? พนักงานต้องลงทะเบียนเครื่องใหม่ก่อนจึงจะลงเวลาได้" confirmLabel="ลบมือถือเครื่องนี้">
+                        ลบมือถือเครื่องนี้ (ให้ลงทะเบียนใหม่)
                       </SubmitButton>
                     </form>
                   </li>
@@ -184,7 +184,7 @@ export default async function EmployeePage({ params, searchParams }: { params: P
               </ul>
             )}
             <p className="mt-3 text-xs text-stone-400">
-              ระบบเก็บเฉพาะ public key ของอุปกรณ์ ไม่มีภาพหรือข้อมูลลายนิ้วมือถูกส่งออกจากมือถือ — พนักงานลงทะเบียนได้ 1 เครื่อง หากเปลี่ยนมือถือ HR ต้องรีเซ็ตที่นี่
+              ข้อมูลนิ้วหรือใบหน้าไม่ออกจากมือถือ ระบบเก็บแค่รหัสยืนยันของเครื่อง · พนักงานลงทะเบียนได้ 1 เครื่อง หากเปลี่ยนมือถือ ให้ลบเครื่องเดิมที่นี่
             </p>
           </Card>
         </div>

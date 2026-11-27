@@ -1,6 +1,8 @@
 import { teamOf } from "./approval";
 import type { CurrentUser } from "./auth";
 
+export { activeStaff, branchVisible } from "./staff";
+
 /** รายชื่อพนักงานที่ผู้ใช้มีสิทธิ์ดู: HR/admin = ทั้งหมด (undefined), หัวหน้า = ลูกทีม (รายคน + ทั้งแผนกที่เป็นหัวหน้า) + ตัวเอง, พนักงาน = ตัวเอง */
 export async function visibleEmployeeIds(u: CurrentUser): Promise<number[] | undefined> {
   if (u.role === "admin" || u.role === "hr") return undefined;

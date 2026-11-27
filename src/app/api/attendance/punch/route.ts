@@ -26,7 +26,7 @@ export async function POST(req: Request) {
   if (!user?.employeeId) return err("กรุณาเข้าสู่ระบบด้วยบัญชีพนักงาน", 401);
 
   const parsed = bodySchema.safeParse(await req.json().catch(() => null));
-  if (!parsed.success) return err("ข้อมูลไม่ครบ (ต้องเปิด GPS)");
+  if (!parsed.success) return err("หาตำแหน่งไม่ได้ — เปิดตำแหน่ง (GPS) ในมือถือ แล้วกดลงเวลาอีกครั้ง");
   const b = parsed.data;
 
   // 0) ลำดับต้องถูก: ต้องสแกนเข้างานก่อนจึงสแกนออกได้ และสแกนเข้าซ้ำระหว่างยังไม่ออกไม่ได้
@@ -37,12 +37,12 @@ export async function POST(req: Request) {
 
   // 1) ยืนยันลายนิ้วมือ (WebAuthn, userVerification = required)
   const challenge = await takeChallenge("punch", user.id);
-  if (!challenge) return err("หมดเวลา กรุณาสแกนใหม่");
+  if (!challenge) return err("หมดเวลา — กดลงเวลาแล้วสแกนอีกครั้ง");
   const [cred] = await db
     .select()
     .from(webauthnCredentials)
     .where(and(eq(webauthnCredentials.id, b.response.id), eq(webauthnCredentials.userId, user.id)));
-  if (!cred) return err("อุปกรณ์นี้ไม่ได้ลงทะเบียนไว้กับบัญชีของคุณ", 403);
+  if (!cred) return err("มือถือเครื่องนี้ไม่ใช่เครื่องที่ลงทะเบียนไว้ — ใช้เครื่องเดิม หรือแจ้งฝ่ายบุคคลให้รีเซ็ตเพื่อลงทะเบียนเครื่องใหม่", 403);
 
   const { rpID, origin } = await getRp();
   let newCounter = cred.counter;
@@ -55,10 +55,11 @@ export async function POST(req: Request) {
       requireUserVerification: true,
       credential: { id: cred.id, publicKey: fromB64url(cred.publicKey), counter: cred.counter, transports: cred.transports ?? undefined },
     });
-    if (!v.verified) return err("ยืนยันลายนิ้วมือไม่สำเร็จ", 403);
+    if (!v.verified) return err("สแกนไม่สำเร็จ — กดลงเวลาแล้วสแกนนิ้วหรือใบหน้าอีกครั้ง", 403);
     newCounter = v.authenticationInfo.newCounter;
   } catch (e) {
-    return err("ยืนยันลายนิ้วมือไม่สำเร็จ: " + (e as Error).message, 403);
+    console.error("[punch] verify failed", e);
+    return err("สแกนไม่สำเร็จ — กดลงเวลาแล้วสแกนนิ้วหรือใบหน้าอีกครั้ง", 403);
   }
 
   // 2) ตรวจตำแหน่ง (geofence)
@@ -69,13 +70,16 @@ export async function POST(req: Request) {
   ]);
   if (!emp) return err("ไม่พบข้อมูลพนักงาน", 404);
   if (b.accuracy > settings.maxGpsAccuracyM) {
-    return err(`GPS ยังไม่แม่นยำพอ (±${Math.round(b.accuracy)} ม.) ลองออกไปที่โล่งหรือเปิด Wi-Fi แล้วลองใหม่`);
+    return err(`ตำแหน่งยังไม่แม่น (คลาดเคลื่อน ${Math.round(b.accuracy)} ม.) — ออกไปที่โล่งหรือเปิด Wi-Fi แล้วลองใหม่`);
   }
   const near = nearestBranch(b.latitude, b.longitude, activeBranches);
   const inside = near && near.distance <= near.branch.radiusM;
   if (!inside && !emp.allowRemoteCheckin) {
-    if (!near) return err("ยังไม่ได้ตั้งพิกัดสาขา กรุณาแจ้ง HR");
-    return err(`คุณอยู่นอกพื้นที่ลงเวลา (ห่าง ${near.branch.name} ${Math.round(near.distance)} ม. / อนุญาต ${near.branch.radiusM} ม.)`, 403);
+    if (!near) return err("ยังไม่ได้ตั้งพิกัดสาขา — แจ้งฝ่ายบุคคล");
+    return err(
+      `คุณอยู่ห่าง ${near.branch.name} ${Math.round(near.distance)} ม. (ลงเวลาได้ในระยะ ${near.branch.radiusM} ม.) — เดินเข้าใกล้สาขาแล้วลองใหม่ ถ้าทำงานนอกสถานที่ ให้ยื่น "ขอแก้เวลา" ภายหลัง`,
+      403,
+    );
   }
 
   // 3) กันกดซ้ำภายใน 2 นาที

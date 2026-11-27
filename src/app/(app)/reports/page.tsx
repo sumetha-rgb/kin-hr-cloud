@@ -27,7 +27,7 @@ export default async function ReportsPage({ searchParams }: { searchParams: Prom
 
   return (
     <>
-      <PageHeader title="รายงาน" subtitle="ดาวน์โหลดรายงานเวลาทำงาน เงินเดือน และการลา เป็นไฟล์ Excel (CSV)" />
+      <PageHeader title="รายงาน" subtitle="ดาวน์โหลดรายงานเวลาทำงาน เงินเดือน และการลา เปิดด้วย Excel ได้" />
       <div className="mb-6 grid gap-4 md:grid-cols-2 xl:grid-cols-3">
         <Card title="รายงานเวลาทำงาน">
           <form action="/api/reports/attendance" className="space-y-2">
@@ -40,9 +40,9 @@ export default async function ReportsPage({ searchParams }: { searchParams: Prom
               </Field>
             </div>
             <div className="flex flex-wrap gap-2">
-              <button className={btn.primary}>สรุปรายคน (CSV)</button>
+              <button className={btn.primary}>สรุปรายคน (Excel)</button>
               <button formAction="/api/reports/attendance-daily" className={btn.secondary}>
-                รายวัน (CSV)
+                รายวัน (Excel)
               </button>
             </div>
           </form>
@@ -75,20 +75,23 @@ export default async function ReportsPage({ searchParams }: { searchParams: Prom
             <button className={btn.secondary}>ดาวน์โหลด</button>
           </form>
           <a href="/api/reports/employees" className={btn.secondary}>
-            รายชื่อพนักงานทั้งหมด (CSV)
+            รายชื่อพนักงานทั้งหมด (Excel)
           </a>
         </Card>
       </div>
 
-      <h2 className="mb-2 font-semibold">
-        สรุปเวลาทำงาน {fmtDate(start)} – {fmtDate(end)}
-      </h2>
-      <form className="mb-3 flex flex-wrap items-end gap-2">
-        <Input type="date" name="start" defaultValue={start} className="w-auto" />
-        <Input type="date" name="end" defaultValue={end} className="w-auto" />
-        <button className={btn.secondary}>แสดง</button>
-      </form>
-      <Table head={["รหัส", "พนักงาน", "วันทำงาน", "มาทำงาน", "สาย (ครั้ง/นาที)", "ขาด", "ลา", "ลงเวลาไม่ครบ"]} empty={!att.length}>
+      <Card
+        title={`สรุปเวลาทำงาน ${fmtDate(start)} – ${fmtDate(end)}`}
+        padded={false}
+        actions={
+          <form className="flex flex-wrap items-end gap-2">
+            <Input type="date" name="start" defaultValue={start} className="w-auto" />
+            <Input type="date" name="end" defaultValue={end} className="w-auto" />
+            <button className={btn.secondary}>แสดง</button>
+          </form>
+        }
+      >
+      <Table flush head={["รหัส", "พนักงาน", "วันทำงาน", "มาทำงาน", "สาย (ครั้ง/นาที)", "ขาด", "ลา", "ลงเวลาไม่ครบ"]} empty={!att.length}>
         {att.map(({ employee: e, totals: t }) => (
           <tr key={e.id} data-href={`/attendance/me?employee=${e.id}`}>
             <td>{e.code}</td>
@@ -104,6 +107,7 @@ export default async function ReportsPage({ searchParams }: { searchParams: Prom
           </tr>
         ))}
       </Table>
+      </Card>
     </>
   );
 }

@@ -2,7 +2,7 @@ import { and, asc, gte, lte } from "drizzle-orm";
 import { db } from "@/db";
 import { holidays } from "@/db/schema";
 import { SubmitButton } from "@/components/submit-button";
-import { FilterBar, StepNav } from "@/components/filter-bar";
+import { StepNav } from "@/components/filter-bar";
 import { Card, Field, Flash, Input, Table } from "@/components/ui";
 import { bkkDateStr, fmtDate, isoWeekday, WEEKDAY_TH } from "@/lib/time";
 import { deleteHoliday, saveHoliday } from "../actions";
@@ -19,16 +19,16 @@ export default async function HolidaysPage({ searchParams }: { searchParams: Pro
     .orderBy(asc(holidays.date));
 
   return (
+    <>
+    <Flash ok={sp.ok} error={sp.error} />
     <div className="grid gap-5 lg:grid-cols-[1fr_340px]">
-      <div>
-        <Flash ok={sp.ok} error={sp.error} />
-        <FilterBar>
-          <StepNav label={`ปี ${year + 543}`} prev={`?year=${year - 1}`} next={`?year=${year + 1}`} />
-          <span className="px-2 text-sm text-stone-500">
-            {rows.length} วัน · กฎหมายกำหนดไม่น้อยกว่า 13 วัน/ปี รวมวันแรงงาน
-          </span>
-        </FilterBar>
-        <Table head={["วันที่", "วัน", "ชื่อวันหยุด", ""]} empty={!rows.length}>
+      <Card
+        title={`วันหยุดประจำปี ${year + 543} · ${rows.length} วัน`}
+        subtitle="กฎหมายกำหนดไม่น้อยกว่า 13 วัน/ปี รวมวันแรงงาน"
+        padded={false}
+        actions={<StepNav label={`ปี ${year + 543}`} prev={`?year=${year - 1}`} next={`?year=${year + 1}`} />}
+      >
+        <Table flush head={["วันที่", "วัน", "ชื่อวันหยุด", ""]} empty={!rows.length}>
           {rows.map((h) => (
             <tr key={h.id}>
               <td>{fmtDate(h.date)}</td>
@@ -45,7 +45,7 @@ export default async function HolidaysPage({ searchParams }: { searchParams: Pro
             </tr>
           ))}
         </Table>
-      </div>
+      </Card>
       <Card title="เพิ่มวันหยุด">
         <form action={saveHoliday} className="space-y-3">
           <Field label="วันที่">
@@ -58,5 +58,6 @@ export default async function HolidaysPage({ searchParams }: { searchParams: Pro
         </form>
       </Card>
     </div>
+    </>
   );
 }

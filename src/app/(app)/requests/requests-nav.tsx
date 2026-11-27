@@ -29,7 +29,7 @@ export function RequestsNav({ canSubmit, approver, hr }: { canSubmit: boolean; a
 
   return (
     <>
-      <PageHeader title={approver ? "คำขอของฉัน" : "ยื่นลา / OT"} subtitle="ยื่นลา ขอ OT ขอแก้ไขเวลา และติดตามว่าถึงขั้นไหนแล้ว" />
+      <PageHeader title="ลา / OT / แก้เวลา" subtitle="ยื่นและติดตามใบลา OT แก้เวลา ว่าถึงขั้นไหนแล้ว" />
       {canSubmit && (
         <RouteTabs
           items={[

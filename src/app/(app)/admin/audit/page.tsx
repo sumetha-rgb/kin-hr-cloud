@@ -81,7 +81,7 @@ export default async function AuditPage({ searchParams }: { searchParams: Promis
           variant="filter"
           syncParam="user"
           allowClear="ผู้ใช้: ทั้งหมด"
-          placeholder="พิมพ์ชื่อหรือ username"
+          placeholder="พิมพ์ชื่อ หรือชื่อผู้ใช้"
           defaultValue={Number(sp.user) || undefined}
           options={people.map((p) => ({ id: p.id, code: p.username, name: p.e ? fullName(p.e) : p.username, nickname: p.e?.nickname }))}
           className="min-w-56 flex-1 sm:max-w-72"

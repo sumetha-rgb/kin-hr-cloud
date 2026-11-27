@@ -123,7 +123,7 @@ export const DAY_STATUS_LABEL: Record<DayStatus, string> = {
   incomplete: "ลงเวลาไม่ครบ",
   absent: "ขาดงาน",
   leave: "ลา",
-  holiday: "วันหยุดนักขัตฯ",
+  holiday: "วันหยุดประจำปี",
   off: "วันหยุด",
   future: "-",
   not_employed: "-",

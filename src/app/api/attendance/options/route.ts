@@ -12,7 +12,7 @@ export async function POST() {
   if (!user?.employeeId) return NextResponse.json({ error: "กรุณาเข้าสู่ระบบด้วยบัญชีพนักงาน" }, { status: 401 });
 
   const creds = await db.select().from(webauthnCredentials).where(eq(webauthnCredentials.userId, user.id));
-  if (!creds.length) return NextResponse.json({ error: "ยังไม่ได้ลงทะเบียนลายนิ้วมือ", needRegister: true }, { status: 400 });
+  if (!creds.length) return NextResponse.json({ error: "มือถือเครื่องนี้ยังไม่ได้ลงทะเบียน — กดลงทะเบียนก่อน แล้วจึงลงเวลา", needRegister: true }, { status: 400 });
 
   const { rpID } = await getRp();
   const options = await generateAuthenticationOptions({

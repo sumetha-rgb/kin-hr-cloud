@@ -16,10 +16,11 @@ export default async function ShiftsPage({ searchParams }: { searchParams: Promi
   const editDays = new Set((edit?.workDays ?? "1,2,3,4,5").split(","));
 
   return (
+    <>
+    <Flash ok={sp.ok} error={sp.error} />
     <div className="grid gap-5 xl:grid-cols-[1fr_380px]">
-      <div>
-        <Flash ok={sp.ok} error={sp.error} />
-        <Table head={["ชื่อกะ", "เวลา", "พัก", "สายได้", "วันทำงาน", ""]} empty={!rows.length}>
+      <Card title={`กะการทำงาน ${rows.length} กะ`} subtitle="กะประจำของพนักงาน · วันไหนจัดเวรต่างออกไป ใช้เมนูตารางเวร" padded={false}>
+        <Table flush head={["ชื่อกะ", "เวลา", "พัก", "สายได้", "วันทำงาน", ""]} empty={!rows.length}>
           {rows.map((s) => (
             <tr key={s.id} data-href={`/organization/shifts?edit=${s.id}`}>
               <td className="font-medium">{s.name}</td>
@@ -48,7 +49,7 @@ export default async function ShiftsPage({ searchParams }: { searchParams: Promi
             </tr>
           ))}
         </Table>
-      </div>
+      </Card>
       <Card title={edit ? "แก้ไขกะ" : "เพิ่มกะ"} actions={edit && <Link href="?" className="text-sm text-stone-500">ยกเลิก</Link>}>
         <form action={saveShift} className="space-y-3" key={edit?.id ?? "new"}>
           {edit && <input type="hidden" name="id" value={edit.id} />}
@@ -84,5 +85,6 @@ export default async function ShiftsPage({ searchParams }: { searchParams: Promi
         </form>
       </Card>
     </div>
+    </>
   );
 }

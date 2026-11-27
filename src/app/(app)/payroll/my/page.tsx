@@ -39,7 +39,7 @@ export default async function MySlips() {
           )
         }
       />
-      <MobileList empty={!rows.length}>
+      <MobileList empty={!rows.length && "ยังไม่มีสลิป — สลิปจะขึ้นเมื่อฝ่ายบุคคลปิดงวดเงินเดือน"}>
         {rows.map(({ i, run }) => (
           <MobileCard key={i.id} href={`/payroll/${run.id}/slip/${i.employeeId}`}>
             <div className="flex items-center justify-between">
@@ -56,7 +56,7 @@ export default async function MySlips() {
         ))}
       </MobileList>
       <DesktopOnly>
-        <Table head={["งวด", "รายได้", "รายการหัก", "สุทธิ", "ออกเมื่อ", ""]} empty={!rows.length}>
+        <Table head={["เดือน", "รายได้", "รายการหัก", "รับสุทธิ", "ออกเมื่อ", ""]} empty={!rows.length && "ยังไม่มีสลิป — สลิปจะขึ้นเมื่อฝ่ายบุคคลปิดงวดเงินเดือน"}>
           {rows.map(({ i, run }) => (
             <tr key={i.id} data-href={`/payroll/${run.id}/slip/${i.employeeId}`}>
               <td className="font-medium">{fmtMonth(run.year, run.month)}</td>

@@ -44,9 +44,9 @@ export function StatusBadge({ r, stage }: { r: Req; stage?: "head" | "hr" | "don
   let label: string = REQUEST_STATUS_LABEL[r.status];
   let t: "amber" | "green" | "red" | "gray" | "blue" = tone;
   if (r.status === "pending") {
-    if (r.headApprovedAt) [label, t] = ["หัวหน้าอนุมัติแล้ว · รอ HR", "blue"];
+    if (r.headApprovedAt) [label, t] = ["หัวหน้าอนุมัติแล้ว · รอฝ่ายบุคคล", "blue"];
     else if (stage === "head") label = "รอหัวหน้าอนุมัติ";
-    else if (stage === "hr") label = "รอ HR อนุมัติ";
+    else if (stage === "hr") label = "รอฝ่ายบุคคลอนุมัติ";
   }
   return (
     <span title={r.decidedAt ? `${fmtDateTime(r.decidedAt)}${r.decisionNote ? ` · ${r.decisionNote}` : ""}` : undefined}>
@@ -74,15 +74,15 @@ export function ApprovalTrail({ r, headName, userName }: { r: Req; headName: str
         state: "done",
         text: `หัวหน้า ${who(r.headApprovedBy)} อนุมัติแล้ว`,
       });
-      steps.push({ state: "wait", text: "รอ HR อนุมัติ" });
+      steps.push({ state: "wait", text: "รอฝ่ายบุคคลอนุมัติ" });
     } else if (headName) {
       steps.push({ state: "wait", text: `รอหัวหน้า ${headName}` });
       steps.push({
         state: "next",
-        text: r.type === "ot" ? "แจ้ง HR ให้ทราบ" : "จากนั้น HR",
+        text: r.type === "ot" ? "แจ้งฝ่ายบุคคลให้ทราบ" : "จากนั้นฝ่ายบุคคล",
       });
     } else {
-      steps.push({ state: "wait", text: "รอ HR อนุมัติ" });
+      steps.push({ state: "wait", text: "รอฝ่ายบุคคลอนุมัติ" });
     }
   } else if (r.status === "approved") {
     if (headFinal)
@@ -92,13 +92,13 @@ export function ApprovalTrail({ r, headName, userName }: { r: Req; headName: str
       });
     else {
       if (headActed) steps.push({ state: "done", text: `หัวหน้า ${who(r.headApprovedBy)}` });
-      steps.push({ state: "done", text: `HR ${who(r.decidedBy)} อนุมัติ` });
+      steps.push({ state: "done", text: `ฝ่ายบุคคล ${who(r.decidedBy)} อนุมัติ` });
     }
   } else if (r.status === "rejected") {
     if (headFinal) steps.push({ state: "no", text: `หัวหน้า ${who(r.decidedBy)} ไม่อนุมัติ` });
     else {
       if (headActed) steps.push({ state: "done", text: `หัวหน้า ${who(r.headApprovedBy)}` });
-      steps.push({ state: "no", text: `HR ${who(r.decidedBy)} ไม่อนุมัติ` });
+      steps.push({ state: "no", text: `ฝ่ายบุคคล ${who(r.decidedBy)} ไม่อนุมัติ` });
     }
   }
 

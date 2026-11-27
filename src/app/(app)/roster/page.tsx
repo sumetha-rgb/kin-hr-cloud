@@ -5,7 +5,7 @@ import { db } from "@/db";
 import { departments, employees, holidays, shiftSwaps, shifts } from "@/db/schema";
 import { FilterBar, FilterSelect, StepNav } from "@/components/filter-bar";
 import { SubmitButton } from "@/components/submit-button";
-import { Badge, Flash, Input, PageHeader } from "@/components/ui";
+import { Badge, Flash, Input, PageHeader, SectionHeader } from "@/components/ui";
 import { approversOf, teamOf } from "@/lib/approval";
 import { isHR, requireUser } from "@/lib/auth";
 import { loadRoster, shiftShort, shiftTone } from "@/lib/roster";
@@ -13,6 +13,7 @@ import { addDays, bkkDateStr, eachDate, fmtDate, isoWeekday, WEEKDAY_TH } from "
 import { cn, fullName } from "@/lib/util";
 import { decideSwap, saveRoster } from "./actions";
 import { isWorkDay } from "@/lib/attendance";
+import { activeStaff } from "@/lib/scope";
 
 export const metadata = { title: "ตารางเวร" };
 
@@ -39,7 +40,7 @@ export default async function RosterPage({ searchParams }: { searchParams: Promi
       .leftJoin(departments, eq(employees.departmentId, departments.id))
       .where(
         and(
-          ne(employees.status, "resigned"),
+          activeStaff,
           team ? inArray(employees.id, team.length ? team : [-1]) : undefined,
           deptId ? eq(employees.departmentId, deptId) : undefined,
         ),
@@ -88,7 +89,7 @@ export default async function RosterPage({ searchParams }: { searchParams: Promi
 
       {mySwaps.length > 0 && (
         <section className="mb-5 space-y-3">
-          <h2 className="text-lg font-semibold text-brand-900">คำขอแลกเวรรอคุณอนุมัติ {mySwaps.length} รายการ</h2>
+          <SectionHeader title={`คำขอแลกเวรรอคุณอนุมัติ ${mySwaps.length} รายการ`} className="mb-0" />
           {mySwaps.map(({ s, req: a, par: b }) => (
             <div key={s.id} className="rounded-3xl border border-brand-200/80 bg-white p-4 shadow-card">
               <p className="font-medium text-brand-900">
@@ -106,7 +107,7 @@ export default async function RosterPage({ searchParams }: { searchParams: Promi
                 <SubmitButton name="decision" value="approved" variant="success">
                   อนุมัติ
                 </SubmitButton>
-                <SubmitButton name="decision" value="rejected" variant="secondary" confirm="ยืนยันไม่อนุมัติ?">
+                <SubmitButton name="decision" value="rejected" variant="secondary" confirm="ไม่อนุมัติการแลกเวรนี้? ทั้งสองคนจะได้รับแจ้ง และตารางเวรคงเดิม">
                   ไม่อนุมัติ
                 </SubmitButton>
               </form>

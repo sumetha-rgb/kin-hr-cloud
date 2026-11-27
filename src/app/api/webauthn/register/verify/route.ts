@@ -16,10 +16,10 @@ export async function POST(req: Request) {
   if (!body?.response) return NextResponse.json({ error: "ข้อมูลไม่ครบ" }, { status: 400 });
 
   const challenge = await takeChallenge("register", user.id);
-  if (!challenge) return NextResponse.json({ error: "หมดเวลา กรุณาลองใหม่" }, { status: 400 });
+  if (!challenge) return NextResponse.json({ error: "หมดเวลา — กดลงทะเบียนอีกครั้ง" }, { status: 400 });
 
   const existing = await db.select({ id: webauthnCredentials.id }).from(webauthnCredentials).where(eq(webauthnCredentials.userId, user.id));
-  if (existing.length > 0) return NextResponse.json({ error: "บัญชีนี้ลงทะเบียนอุปกรณ์ไว้แล้ว" }, { status: 409 });
+  if (existing.length > 0) return NextResponse.json({ error: "บัญชีนี้ลงทะเบียนมือถือไว้แล้ว — ถ้าเปลี่ยนเครื่อง ให้แจ้งฝ่ายบุคคลรีเซ็ตก่อน" }, { status: 409 });
 
   const { rpID, origin } = await getRp();
   try {
@@ -30,7 +30,7 @@ export async function POST(req: Request) {
       expectedRPID: rpID,
       requireUserVerification: true,
     });
-    if (!v.verified) return NextResponse.json({ error: "ยืนยันตัวตนไม่สำเร็จ" }, { status: 400 });
+    if (!v.verified) return NextResponse.json({ error: "ลงทะเบียนไม่สำเร็จ — กดลงทะเบียนแล้วสแกนนิ้วหรือใบหน้าอีกครั้ง" }, { status: 400 });
     const { credential } = v.registrationInfo;
     await db.insert(webauthnCredentials).values({
       id: credential.id,
@@ -43,6 +43,7 @@ export async function POST(req: Request) {
     await audit(user.id, "register_device", "user", user.id, { deviceName: body.deviceName });
     return NextResponse.json({ ok: true });
   } catch (e) {
-    return NextResponse.json({ error: "ยืนยันไม่สำเร็จ: " + (e as Error).message }, { status: 400 });
+    console.error("[webauthn register] verify failed", e);
+    return NextResponse.json({ error: "ลงทะเบียนไม่สำเร็จ — กดลงทะเบียนแล้วสแกนนิ้วหรือใบหน้าอีกครั้ง" }, { status: 400 });
   }
 }

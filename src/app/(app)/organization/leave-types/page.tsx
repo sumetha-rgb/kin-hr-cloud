@@ -13,10 +13,11 @@ export default async function LeaveTypesPage({ searchParams }: { searchParams: P
   const rows = await db.select().from(leaveTypes).orderBy(asc(leaveTypes.id));
   const edit = rows.find((r) => r.id === Number(sp.edit));
   return (
+    <>
+    <Flash ok={sp.ok} error={sp.error} />
     <div className="grid gap-5 lg:grid-cols-[1fr_340px]">
-      <div>
-        <Flash ok={sp.ok} error={sp.error} />
-        <Table head={["ประเภทการลา", "สิทธิ์/ปี", "ค่าจ้าง", ""]} empty={!rows.length}>
+      <Card title={`ประเภทการลา ${rows.length} ประเภท`} subtitle="สิทธิ์ต่อปีและการได้รับค่าจ้าง ใช้คิดวันลาคงเหลือและเงินเดือน" padded={false}>
+        <Table flush head={["ประเภทการลา", "สิทธิ์/ปี", "ค่าจ้าง", ""]} empty={!rows.length}>
           {rows.map((l) => (
             <tr key={l.id} data-href={`/organization/leave-types?edit=${l.id}`}>
               <td>
@@ -41,7 +42,7 @@ export default async function LeaveTypesPage({ searchParams }: { searchParams: P
             </tr>
           ))}
         </Table>
-      </div>
+      </Card>
       <Card title={edit ? "แก้ไขประเภทการลา" : "เพิ่มประเภทการลา"}>
         <form action={saveLeaveType} className="space-y-3" key={edit?.id ?? "new"}>
           {edit && <input type="hidden" name="id" value={edit.id} />}
@@ -63,5 +64,6 @@ export default async function LeaveTypesPage({ searchParams }: { searchParams: P
         </form>
       </Card>
     </div>
+    </>
   );
 }

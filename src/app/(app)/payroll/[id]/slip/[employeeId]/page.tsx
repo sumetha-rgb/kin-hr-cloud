@@ -163,7 +163,7 @@ export default async function SlipPage({ params }: { params: Promise<{ id: strin
           {/* ยอดสุทธิ */}
           <section className="flex flex-col gap-3 rounded-2xl bg-gradient-to-br from-brand-700 to-brand-900 p-5 text-white sm:flex-row sm:items-end sm:justify-between print:bg-none print:text-brand-900 print:ring-1 print:ring-brand-300">
             <div>
-              <p className="text-sm text-brand-200 print:text-stone-500">เงินได้สุทธิ</p>
+              <p className="text-sm text-brand-200 print:text-stone-500">รับสุทธิ</p>
               <p className="mt-1 text-[34px] leading-none font-semibold tracking-tight tabular-nums">
                 {fmtMoney(i.net)} <span className="text-lg font-normal text-brand-200 print:text-stone-500">บาท</span>
               </p>

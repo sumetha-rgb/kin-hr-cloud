@@ -15,12 +15,13 @@ export async function login(_prev: { error?: string } | undefined, fd: FormData)
   const username = String(fd.get("username") ?? "").trim().toLowerCase();
   const password = String(fd.get("password") ?? "");
   const next = String(fd.get("next") ?? "/");
-  if (!username || !password) return { error: "กรุณากรอกชื่อผู้ใช้และรหัสผ่าน" };
+  if (!username || !password) return { error: "กรุณากรอกรหัสพนักงานและรหัสผ่าน" };
 
-  // ตรวจการตั้งค่าเซิร์ฟเวอร์ก่อน เพื่อให้รู้สาเหตุแทนหน้า error เปล่า ๆ
+  // ปัญหาฝั่งเซิร์ฟเวอร์: พนักงานเห็นข้อความกลาง ๆ · รายละเอียดทางเทคนิคอยู่ใน log (Vercel → Logs)
+  const SYSTEM_DOWN = "ระบบขัดข้องชั่วคราว กรุณาลองใหม่ในอีกสักครู่ — ถ้ายังเข้าไม่ได้ ให้แจ้งฝ่ายบุคคล";
   if (!process.env.AUTH_SECRET || process.env.AUTH_SECRET.length < 16) {
-    console.error("[login] AUTH_SECRET is missing or too short");
-    return { error: "ระบบยังไม่ได้ตั้งค่า AUTH_SECRET บนเซิร์ฟเวอร์ — แจ้งผู้ดูแลระบบให้เพิ่มใน Vercel แล้ว Redeploy" };
+    console.error("[login] AUTH_SECRET is missing or too short — set it in Vercel env and redeploy");
+    return { error: SYSTEM_DOWN };
   }
 
   let u: { id: number; hash: string; active: boolean; empStatus: string | null } | undefined;
@@ -32,14 +33,9 @@ export async function login(_prev: { error?: string } | undefined, fd: FormData)
       .where(eq(users.username, username))
       .limit(1);
   } catch (e) {
+    // ตรวจสาเหตุจาก log: does not exist = ยังไม่ได้ migrate · authentication failed = DATABASE_URL ผิด
     console.error("[login] database error", e);
-    const msg = String((e as Error)?.message ?? e);
-    const hint = /does not exist/.test(msg)
-      ? "ฐานข้อมูลยังไม่มีตาราง (ยังไม่ได้ migrate)"
-      : /password authentication|authentication failed/i.test(msg)
-        ? "รหัสผ่านฐานข้อมูลใน DATABASE_URL ไม่ถูกต้อง"
-        : "เชื่อมต่อฐานข้อมูลไม่ได้ ตรวจค่า DATABASE_URL";
-    return { error: `${hint} — แจ้งผู้ดูแลระบบ` };
+    return { error: SYSTEM_DOWN };
   }
   // กันเดารหัสผ่าน: ผิดครบ LOCK_MAX ครั้งใน LOCK_MIN นาที → ล็อกชื่อผู้ใช้นี้ชั่วคราว (HR ปลดล็อกได้ที่ ดูแลระบบ → บัญชีผู้ใช้)
   const fails = await failedAttempts(username);
@@ -54,9 +50,9 @@ export async function login(_prev: { error?: string } | undefined, fd: FormData)
     await audit(u?.id ?? null, "login_failed", "user", username);
     const left = LOCK_MAX - fails - 1;
     if (left <= 0) return { error: `ใส่รหัสผ่านผิดครบ ${LOCK_MAX} ครั้ง บัญชีนี้ถูกล็อกชั่วคราว ${LOCK_MIN} นาที — ลองใหม่ภายหลังหรือติดต่อฝ่ายบุคคล` };
-    return { error: left <= 2 ? `ชื่อผู้ใช้หรือรหัสผ่านไม่ถูกต้อง (เหลืออีก ${left} ครั้งก่อนถูกล็อกชั่วคราว)` : "ชื่อผู้ใช้หรือรหัสผ่านไม่ถูกต้อง" };
+    return { error: left <= 2 ? `รหัสพนักงานหรือรหัสผ่านไม่ถูกต้อง (ลองได้อีก ${left} ครั้งก่อนถูกล็อกชั่วคราว)` : "รหัสพนักงานหรือรหัสผ่านไม่ถูกต้อง" };
   }
-  if (!u.active || u.empStatus === "resigned") return { error: "บัญชีนี้ถูกระงับการใช้งาน" };
+  if (!u.active || u.empStatus === "resigned") return { error: "บัญชีนี้ถูกระงับการใช้งาน — ติดต่อฝ่ายบุคคล" };
 
   await createSession(u.id);
   await db.update(users).set({ lastLoginAt: new Date() }).where(eq(users.id, u.id));

@@ -10,6 +10,7 @@ import { effectiveShiftId, loadRoster, shiftShort, shiftTone } from "@/lib/roste
 import { addDays, bkkDateStr, eachDate, fmtDate, isoWeekday, WEEKDAY_TH } from "@/lib/time";
 import { cn, fullName } from "@/lib/util";
 import { cancelSwap, requestSwap, respondSwap } from "../actions";
+import { activeStaff } from "@/lib/scope";
 
 export const metadata = { title: "ตารางเวรของฉัน" };
 
@@ -38,7 +39,7 @@ export default async function MyRoster({ searchParams }: { searchParams: Promise
       ? db
           .select()
           .from(employees)
-          .where(and(eq(employees.departmentId, me.departmentId), ne(employees.id, me.id), ne(employees.status, "resigned")))
+          .where(and(eq(employees.departmentId, me.departmentId), ne(employees.id, me.id), activeStaff))
           .orderBy(asc(employees.code))
       : Promise.resolve([]),
   ]);
@@ -63,7 +64,7 @@ export default async function MyRoster({ searchParams }: { searchParams: Promise
 
   return (
     <>
-      <PageHeader title="ตารางเวรของฉัน" subtitle="เวร 4 สัปดาห์ข้างหน้า · ขอแลกเวรกับเพื่อนในแผนก (เพื่อนตอบรับ แล้วหัวหน้าอนุมัติ)" />
+      <PageHeader title="ตารางเวรของฉัน" subtitle="เวร 4 สัปดาห์ข้างหน้า · ขอแลกเวรกับเพื่อนได้ (เพื่อนตอบรับ แล้วหัวหน้าอนุมัติ)" />
       <Flash ok={sp.ok} error={sp.error} />
 
       {incoming.length > 0 && (
@@ -146,8 +147,8 @@ export default async function MyRoster({ searchParams }: { searchParams: Promise
                       {s.requesterId === me.id && (s.status === "pending_partner" || s.status === "pending_head") && (
                         <form action={cancelSwap}>
                           <input type="hidden" name="id" value={s.id} />
-                          <SubmitButton variant="ghost" confirm="ยกเลิกคำขอแลกเวร?">
-                            ยกเลิก
+                          <SubmitButton variant="ghost" confirm="ยกเลิกคำขอแลกเวร? ตารางเวรจะคงเดิม">
+                            ยกเลิกคำขอ
                           </SubmitButton>
                         </form>
                       )}

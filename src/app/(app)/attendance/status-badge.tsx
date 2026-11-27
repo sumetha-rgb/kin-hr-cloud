@@ -19,8 +19,8 @@ export function DayStatusBadge({ d }: { d: DayRecord }) {
   return (
     <span className="inline-flex flex-wrap gap-1">
       <Badge tone={tone}>{label}</Badge>
-      {d.status !== "leave" && d.leave && <Badge tone="blue">{d.leave.name} ½</Badge>}
-      {d.lateMinutes > 0 && d.status !== "late" && <Badge tone="amber">สาย {d.lateMinutes}น.</Badge>}
+      {d.status !== "leave" && d.leave && <Badge tone="blue">{d.leave.name} (ครึ่งวัน)</Badge>}
+      {d.lateMinutes > 0 && d.status !== "late" && <Badge tone="amber">สาย {d.lateMinutes} นาที</Badge>}
     </span>
   );
 }

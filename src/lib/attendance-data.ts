@@ -2,6 +2,7 @@ import { and, eq, gte, inArray, lte, ne, or, isNull } from "drizzle-orm";
 import { db } from "@/db";
 import { attendanceLogs, employees, holidays, leaveTypes, requests, shifts, type Employee, type Shift } from "@/db/schema";
 import { loadRoster } from "./roster";
+import { branchVisible } from "./staff";
 import { summarizeDays, totals, type DayRecord, type LeaveSpan, type Punch } from "./attendance";
 import { addDays, atBkk } from "./time";
 
@@ -24,7 +25,7 @@ export async function loadAttendance(opts: { start: string; end: string; employe
       .select({ e: employees, shift: shifts })
       .from(employees)
       .leftJoin(shifts, eq(employees.shiftId, shifts.id))
-      .where(and(empFilter, activeFilter, lte(employees.startDate, end), or(isNull(employees.endDate), gte(employees.endDate, start))))
+      .where(and(empFilter, activeFilter, branchVisible, lte(employees.startDate, end), or(isNull(employees.endDate), gte(employees.endDate, start))))
       .orderBy(employees.code),
     db
       .select()

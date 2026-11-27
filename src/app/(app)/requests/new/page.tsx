@@ -22,9 +22,9 @@ export default async function NewRequest({ searchParams }: { searchParams: Promi
       <Tabs
         active={type}
         items={[
-          { key: "leave", href: "?type=leave", label: "ลางาน" },
-          { key: "ot", href: "?type=ot", label: "ขอทำ OT" },
-          { key: "time_correction", href: "?type=time_correction", label: "ขอแก้ไขเวลา" },
+          { key: "leave", href: "?type=leave", label: "ยื่นลา" },
+          { key: "ot", href: "?type=ot", label: "ขอ OT" },
+          { key: "time_correction", href: "?type=time_correction", label: "ขอแก้เวลา" },
         ]}
       />
       <Flash error={sp.error} />
@@ -61,15 +61,16 @@ export default async function NewRequest({ searchParams }: { searchParams: Promi
                   <Input type="number" name="otHours" step="0.5" min={0.5} max={16} required defaultValue={2} />
                 </Field>
               </div>
-              <Field label="อัตรา">
+              {/* ค่าอัตราเหมือนเดิม (ใช้คิดเงิน) เปลี่ยนแค่ข้อความให้เลือกจากช่วงที่ทำงาน */}
+              <Field label="ทำ OT ช่วงไหน">
                 <Select
                   name="otRate"
                   defaultValue="1.5"
                   options={[
-                    { value: "1.5", label: "1.5 เท่า — ทำงานล่วงเวลาวันทำงานปกติ" },
-                    { value: "1.0", label: "1 เท่า — ทำงานในวันหยุด (พนักงานรายเดือน)" },
-                    { value: "2.0", label: "2 เท่า — ทำงานในวันหยุด (พนักงานรายวัน)" },
-                    { value: "3.0", label: "3 เท่า — ล่วงเวลาในวันหยุด" },
+                    { value: "1.5", label: "หลังเลิกงาน ในวันทำงานปกติ (1.5 เท่า)" },
+                    { value: "1.0", label: "มาทำงานในวันหยุด — พนักงานรายเดือน (1 เท่า)" },
+                    { value: "2.0", label: "มาทำงานในวันหยุด — พนักงานรายวัน (2 เท่า)" },
+                    { value: "3.0", label: "ทำเกินเวลาในวันหยุด (3 เท่า)" },
                   ]}
                 />
               </Field>

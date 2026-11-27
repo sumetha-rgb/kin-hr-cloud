@@ -6,6 +6,7 @@ import { redirect } from "next/navigation";
 import { z } from "zod";
 import { db } from "@/db";
 import { employeeLicenses, employees, users, webauthnCredentials } from "@/db/schema";
+import { promoteHeads } from "@/lib/approval";
 import { audit } from "@/lib/audit";
 import { requireRole } from "@/lib/auth";
 import { parseForm, zBool, zDate, zMoney, zOptInt } from "@/lib/form";
@@ -88,7 +89,9 @@ export async function saveEmployee(fd: FormData) {
     return fail(P, code === "23505" ? "รหัสพนักงานนี้มีอยู่แล้ว" : "บันทึกไม่สำเร็จ: " + (e as Error).message);
   }
   await audit(u.id, id ? "update" : "create", "employee", savedId);
-  redirect(withMsg(`/personnel/${savedId}`, { ok: "บันทึกข้อมูลพนักงานแล้ว" }));
+  // หัวหน้างานที่ตั้งรายคนต้องเห็นเมนูอนุมัติ (เหมือนตั้งหัวหน้าแผนก)
+  const promoted = (await promoteHeads([values.managerId])) > 0;
+  redirect(withMsg(`/personnel/${savedId}`, { ok: promoted ? "บันทึกข้อมูลพนักงานแล้ว · ปรับสิทธิ์หัวหน้างานให้เห็นเมนูอนุมัติแล้ว" : "บันทึกข้อมูลพนักงานแล้ว" }));
 }
 
 const accountSchema = z.object({

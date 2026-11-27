@@ -11,6 +11,7 @@ import { annualTaxSummary } from "@/lib/payroll-run";
 import { bkkDateStr } from "@/lib/time";
 import { fmtMoney, fullName } from "@/lib/util";
 import { saveOpenings } from "../actions";
+import { activeStaff } from "@/lib/scope";
 
 export const metadata = { title: "ภาษีทั้งปี" };
 
@@ -24,7 +25,7 @@ export default async function TaxYearPage({ searchParams }: { searchParams: Prom
     db
       .select()
       .from(employees)
-      .where(or(ne(employees.status, "resigned"), gte(employees.endDate, `${year}-01-01`)))
+      .where(or(activeStaff, gte(employees.endDate, `${year}-01-01`)))
       .orderBy(asc(employees.code)),
     annualTaxSummary(year),
   ]);

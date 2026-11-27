@@ -1,13 +1,15 @@
 import { and, count, countDistinct, desc, eq, gte, isNull, ne, sql } from "drizzle-orm";
 import Link from "next/link";
 import { db } from "@/db";
-import { auditLogs, branches, employeePhotos, employees, holidays, users, webauthnCredentials } from "@/db/schema";
+import { auditLogs, branches, departments, employeePhotos, employees, holidays, users, webauthnCredentials } from "@/db/schema";
+import { headFrom } from "@/lib/approval";
 import { Icon } from "@/components/icons";
 import { Card, Stat } from "@/components/ui";
 import { lockedUsernames, LOCK_MAX, LOCK_MIN } from "@/lib/lockout";
 import { getSettings } from "@/lib/payroll-run";
 import { bkkDateStr, fmtDateTime } from "@/lib/time";
 import { cn } from "@/lib/util";
+import { activeStaff } from "@/lib/scope";
 
 export const metadata = { title: "ดูแลระบบ · ภาพรวม" };
 
@@ -17,7 +19,7 @@ export default async function AdminOverview() {
   const year = Number(bkkDateStr().slice(0, 4));
   const dayAgo = new Date(Date.now() - 86_400_000);
   const weekAgo = new Date(Date.now() - 7 * 86_400_000);
-  const active = ne(employees.status, "resigned");
+  const active = activeStaff;
 
   const [
     s,
@@ -49,7 +51,13 @@ export default async function AdminOverview() {
     db.select({ n: count() }).from(employeePhotos).innerJoin(employees, eq(employeePhotos.employeeId, employees.id)).where(active),
     db.select({ n: count() }).from(branches).where(and(eq(branches.active, true), isNull(branches.latitude))),
     db.select({ n: count() }).from(holidays).where(and(gte(holidays.date, `${year}-01-01`), sql`${holidays.date} <= ${`${year}-12-31`}`)),
-    db.select({ n: count() }).from(employees).where(and(active, isNull(employees.managerId))),
+    // ไม่มีหัวหน้าจริง ๆ = ไม่มีทั้งหัวหน้ารายคนและหัวหน้าแผนก (คำขอส่งตรงถึง HR)
+    db
+      .select({ id: employees.id, managerId: employees.managerId, departmentId: employees.departmentId, deptHead: departments.headEmployeeId })
+      .from(employees)
+      .leftJoin(departments, eq(employees.departmentId, departments.id))
+      .where(active)
+      .then((rows) => [{ n: rows.filter((r) => !headFrom(r, r.deptHead)).length }]),
     db.select({ n: count() }).from(auditLogs).where(and(eq(auditLogs.action, "login_failed"), gte(auditLogs.createdAt, dayAgo))),
     lockedUsernames().then((s) => [...s]),
     db.select({ n: countDistinct(auditLogs.userId) }).from(auditLogs).where(and(eq(auditLogs.action, "login"), gte(auditLogs.createdAt, weekAgo))),
@@ -86,7 +94,7 @@ export default async function AdminOverview() {
       ok: noDevice === 0,
       level: "warn",
       title: noDevice ? `พนักงาน ${noDevice} คนยังไม่ได้ลงทะเบียนมือถือสแกนนิ้ว` : "ทุกคนลงทะเบียนมือถือแล้ว",
-      detail: "ให้พนักงานเข้าสู่ระบบบนมือถือของตัวเอง → เมนู “สแกนนิ้วลงเวลา” → ลงทะเบียน",
+      detail: "ให้พนักงานเข้าสู่ระบบบนมือถือของตัวเอง → เมนู “ลงเวลาเข้า-ออก” → ลงทะเบียน",
       href: "/admin/users?filter=no_device",
       cta: "ดูรายชื่อ",
     },
@@ -109,10 +117,10 @@ export default async function AdminOverview() {
     {
       ok: noManager === 0,
       level: "info",
-      title: noManager ? `พนักงาน ${noManager} คนไม่มีหัวหน้างาน` : "พนักงานทุกคนมีหัวหน้างาน",
-      detail: "คำขอลา/OT ของคนกลุ่มนี้จะส่งให้ HR อนุมัติแทน",
-      href: "/personnel",
-      cta: "กำหนดหัวหน้า",
+      title: noManager ? `พนักงาน ${noManager} คนไม่มีหัวหน้า (ทั้งรายคนและหัวหน้าแผนก)` : "พนักงานทุกคนมีหัวหน้า",
+      detail: "คำขอลา/OT ของคนกลุ่มนี้ส่งตรงถึง HR — หัวหน้าแผนกที่ยื่นเองก็นับอยู่ในนี้",
+      href: "/organization/approvals?f=none",
+      cta: "ดูสายการอนุมัติ",
     },
   ];
   const todo = checks.filter((c) => !c.ok);

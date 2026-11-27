@@ -66,7 +66,15 @@ export default async function MyRequests({ searchParams }: { searchParams: Promi
             <div key={b.id} className="rounded-lg bg-stone-50 p-3">
               <div className="text-sm text-stone-500">{b.name}</div>
               <div className="text-lg font-semibold">
-                {b.quota ? `${b.quota - Number(b.used)} / ${b.quota}` : `ใช้ ${Number(b.used)}`} <span className="text-sm font-normal">วัน</span>
+                {b.quota ? (
+                  <>
+                    <span className="text-sm font-normal">เหลือ</span> {b.quota - Number(b.used)} <span className="text-sm font-normal whitespace-nowrap text-stone-500">จาก {b.quota} วัน</span>
+                  </>
+                ) : (
+                  <>
+                    <span className="text-sm font-normal">ใช้ไป</span> {Number(b.used)} <span className="text-sm font-normal">วัน</span>
+                  </>
+                )}
               </div>
               {Number(b.pending) > 0 && <div className="text-xs text-amber-600">รออนุมัติ {Number(b.pending)} วัน</div>}
             </div>
@@ -74,15 +82,15 @@ export default async function MyRequests({ searchParams }: { searchParams: Promi
         </div>
       </Card>
       <div className="mb-3 flex flex-wrap gap-2">
-        <LinkButton href="/requests/new?type=leave">ยื่นใบลา</LinkButton>
+        <LinkButton href="/requests/new?type=leave">ยื่นลา</LinkButton>
         <LinkButton href="/requests/new?type=ot" variant="secondary">
-          ขอทำ OT
+          ขอ OT
         </LinkButton>
         <LinkButton href="/requests/new?type=time_correction" variant="secondary">
-          ขอแก้ไขเวลา
+          ขอแก้เวลา
         </LinkButton>
       </div>
-      <MobileList empty={!rows.length}>
+      <MobileList empty={!rows.length && "ยังไม่มีคำขอ — กด ยื่นลา / ขอ OT / ขอแก้เวลา ด้านบนเพื่อเริ่ม"}>
         {rows.map(({ r, leaveName }) => (
           <MobileCard key={r.id}>
             <div className="flex items-center justify-between gap-2">
@@ -100,8 +108,8 @@ export default async function MyRequests({ searchParams }: { searchParams: Promi
               {r.status === "pending" && (
                 <form action={cancelRequest}>
                   <input type="hidden" name="id" value={r.id} />
-                  <SubmitButton variant="ghost" confirm="ยกเลิกคำขอนี้?">
-                    ยกเลิก
+                  <SubmitButton variant="ghost" confirm="ยกเลิกคำขอนี้? คำขอจะถูกถอนออก ผู้อนุมัติจะไม่เห็นอีก">
+                    ยกเลิกคำขอ
                   </SubmitButton>
                 </form>
               )}
@@ -110,7 +118,7 @@ export default async function MyRequests({ searchParams }: { searchParams: Promi
         ))}
       </MobileList>
       <DesktopOnly>
-        <Table head={["ยื่นเมื่อ", "ประเภท", "รายละเอียด", "เหตุผล", "สถานะ", ""]} empty={!rows.length}>
+        <Table head={["ยื่นเมื่อ", "ประเภท", "รายละเอียด", "เหตุผล", "สถานะ", ""]} empty={!rows.length && "ยังไม่มีคำขอ — กด ยื่นลา / ขอ OT / ขอแก้เวลา ด้านบนเพื่อเริ่ม"}>
           {rows.map(({ r, leaveName }) => (
             <tr key={r.id}>
               <td className="whitespace-nowrap text-stone-500">{fmtDateTime(r.createdAt)}</td>
@@ -130,8 +138,8 @@ export default async function MyRequests({ searchParams }: { searchParams: Promi
                 {r.status === "pending" && (
                   <form action={cancelRequest}>
                     <input type="hidden" name="id" value={r.id} />
-                    <SubmitButton variant="ghost" confirm="ยกเลิกคำขอนี้?">
-                      ยกเลิก
+                    <SubmitButton variant="ghost" confirm="ยกเลิกคำขอนี้? คำขอจะถูกถอนออก ผู้อนุมัติจะไม่เห็นอีก">
+                      ยกเลิกคำขอ
                     </SubmitButton>
                   </form>
                 )}

@@ -1,10 +1,11 @@
-import { desc, eq, ne } from "drizzle-orm";
+import { and, desc, eq, ne } from "drizzle-orm";
+import { branchVisible } from "@/lib/staff";
 import Link from "next/link";
 import { db } from "@/db";
 import { certificateRequests, departments, employees, positions } from "@/db/schema";
 import { Icon } from "@/components/icons";
 import { SubmitButton } from "@/components/submit-button";
-import { Badge, Card, Field, Flash, Input, PageHeader, Select, Table } from "@/components/ui";
+import { Badge, Card, Field, Flash, Input, PageHeader, SectionHeader, Select, Table } from "@/components/ui";
 import { isHR, requireUser } from "@/lib/auth";
 import { CERT_LABEL } from "@/lib/certificate";
 import { fmtDateTime } from "@/lib/time";
@@ -28,7 +29,7 @@ export default async function CertificatesPage({ searchParams }: { searchParams:
           .select({ c: certificateRequests, e: employees })
           .from(certificateRequests)
           .innerJoin(employees, eq(certificateRequests.employeeId, employees.id))
-          .where(ne(certificateRequests.status, "cancelled"))
+          .where(and(ne(certificateRequests.status, "cancelled"), branchVisible))
           .orderBy(desc(certificateRequests.createdAt))
           .limit(100)
       : [],
@@ -53,7 +54,7 @@ export default async function CertificatesPage({ searchParams }: { searchParams:
 
       {hr && (
         <section className="mb-6">
-          <h2 className="mb-3 text-lg font-semibold text-brand-900">รอออกหนังสือ {pending.length} รายการ</h2>
+          <SectionHeader title={`รอออกหนังสือ ${pending.length} รายการ`} />
           {pending.length === 0 ? (
             <p className="rounded-3xl border border-dashed border-brand-200 bg-white p-6 text-center text-sm text-stone-500">ไม่มีคำขอที่รออยู่</p>
           ) : (
@@ -75,7 +76,7 @@ export default async function CertificatesPage({ searchParams }: { searchParams:
                     <SubmitButton name="decision" value="approved" variant="success">
                       ออกหนังสือ
                     </SubmitButton>
-                    <SubmitButton name="decision" value="rejected" variant="secondary" confirm="ยืนยันไม่อนุมัติ?">
+                    <SubmitButton name="decision" value="rejected" variant="secondary" confirm="ไม่ออกหนังสือรับรองนี้? ผู้ขอจะได้รับแจ้ง พร้อมหมายเหตุที่กรอกไว้">
                       ไม่อนุมัติ
                     </SubmitButton>
                     <Link href={`/certificates/${c.id}`} className="inline-flex items-center gap-1 px-2 text-sm font-medium text-brand-700 hover:text-brand-900">
@@ -87,8 +88,8 @@ export default async function CertificatesPage({ searchParams }: { searchParams:
             </div>
           )}
 
-          <h3 className="mt-6 mb-2 text-sm font-semibold text-brand-800">ที่ออกไปแล้ว</h3>
-          <Table head={["เลขที่", "พนักงาน", "เอกสาร", "เพื่อ", "สถานะ", ""]} empty={!all.some((x) => x.c.status !== "pending")}>
+          <Card title="ที่ออกไปแล้ว" padded={false} className="mt-6">
+          <Table flush head={["เลขที่", "พนักงาน", "เอกสาร", "เพื่อ", "สถานะ", ""]} empty={!all.some((x) => x.c.status !== "pending")}>
             {all
               .filter((x) => x.c.status !== "pending")
               .map(({ c, e }) => (
@@ -110,6 +111,7 @@ export default async function CertificatesPage({ searchParams }: { searchParams:
                 </tr>
               ))}
           </Table>
+          </Card>
         </section>
       )}
 
@@ -135,9 +137,8 @@ export default async function CertificatesPage({ searchParams }: { searchParams:
               <SubmitButton>ส่งคำขอ</SubmitButton>
             </form>
           </Card>
-          <div>
-            <h2 className="mb-3 text-sm font-semibold text-brand-800">คำขอของฉัน</h2>
-            <Table head={["ยื่นเมื่อ", "เอกสาร", "เพื่อ", "สถานะ", ""]} empty={!mine.length}>
+          <Card title="คำขอของฉัน" padded={false}>
+            <Table flush head={["ยื่นเมื่อ", "เอกสาร", "เพื่อ", "สถานะ", ""]} empty={!mine.length}>
               {mine.map((c) => (
                 <tr key={c.id} data-href={c.status === "approved" ? `/certificates/${c.id}` : undefined}>
                   <td className="whitespace-nowrap text-stone-500">{fmtDateTime(c.createdAt)}</td>
@@ -156,8 +157,8 @@ export default async function CertificatesPage({ searchParams }: { searchParams:
                     {c.status === "pending" && (
                       <form action={cancelCertificate}>
                         <input type="hidden" name="id" value={c.id} />
-                        <SubmitButton variant="ghost" confirm="ยกเลิกคำขอนี้?">
-                          ยกเลิก
+                        <SubmitButton variant="ghost" confirm="ยกเลิกคำขอหนังสือรับรองนี้? ฝ่ายบุคคลจะไม่ออกหนังสือให้">
+                          ยกเลิกคำขอ
                         </SubmitButton>
                       </form>
                     )}
@@ -165,19 +166,16 @@ export default async function CertificatesPage({ searchParams }: { searchParams:
                 </tr>
               ))}
             </Table>
-          </div>
+          </Card>
         </div>
       )}
 
       {me && (
         <section id="preview" className="mt-6 scroll-mt-6">
-          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <h2 className="text-lg font-semibold text-brand-900">ตัวอย่างหนังสือ</h2>
-              <p className="text-sm text-stone-500">หน้าตาหนังสือที่จะได้รับ ใช้ข้อมูลของคุณที่มีในระบบ — ช่องสีแดง = ข้อมูลยังไม่ครบ แจ้งฝ่ายบุคคลก่อนขอ</p>
-            </div>
-            <div className="flex gap-1.5">
-              {(["employment", "salary"] as const).map((k) => (
+          <SectionHeader
+            title="ตัวอย่างหนังสือ"
+            subtitle="หน้าตาหนังสือที่จะได้รับ ใช้ข้อมูลของคุณที่มีในระบบ — ช่องสีแดง = ข้อมูลยังไม่ครบ แจ้งฝ่ายบุคคลก่อนขอ"
+            actions={(["employment", "salary"] as const).map((k) => (
                 <Link
                   key={k}
                   href={`?preview=${k}#preview`}
@@ -190,8 +188,7 @@ export default async function CertificatesPage({ searchParams }: { searchParams:
                   {k === "employment" ? "รับรองการทำงาน" : "รับรองเงินเดือน"}
                 </Link>
               ))}
-            </div>
-          </div>
+          />
           <CertificateBody company={company} e={me.e} pos={me.pos} dept={me.dept} kind={previewKind} purpose={null} docNo={null} issued={new Date()} preview="ตัวอย่าง" />
         </section>
       )}

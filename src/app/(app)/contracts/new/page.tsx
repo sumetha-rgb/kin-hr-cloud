@@ -10,6 +10,7 @@ import { getSettings } from "@/lib/payroll-run";
 import { bkkDateStr } from "@/lib/time";
 import { fullName } from "@/lib/util";
 import { createContract } from "../actions";
+import { activeStaff } from "@/lib/scope";
 
 export const metadata = { title: "ออกสัญญาจ้าง" };
 
@@ -25,7 +26,7 @@ export default async function NewContract({ searchParams }: { searchParams: Prom
   await requireRole("admin", "hr");
   const sp = await searchParams;
   const [emps, templates, company] = await Promise.all([
-    db.select().from(employees).where(ne(employees.status, "resigned")).orderBy(asc(employees.code)),
+    db.select().from(employees).where(activeStaff).orderBy(asc(employees.code)),
     db.select().from(contractTemplates).where(eq(contractTemplates.active, true)).orderBy(asc(contractTemplates.sortOrder), asc(contractTemplates.id)),
     getSettings(),
   ]);

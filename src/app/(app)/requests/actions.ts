@@ -68,7 +68,7 @@ export async function createRequest(fd: FormData) {
     const holSet = new Set(hol.map((h) => h.date));
     const shift = emp?.shift ?? DEFAULT_SHIFT;
     const workDays = eachDate(v.startDate, v.endDate).filter((d) => (myRoster?.has(d) ? myRoster.get(d) !== null : isWorkDay(d, shift)) && !holSet.has(d)).length; // ตามตารางเวรถ้ามี
-    if (workDays === 0) return fail(P, "ช่วงวันที่เลือกไม่มีวันทำงาน");
+    if (workDays === 0) return fail(P, "ช่วงวันที่เลือกเป็นวันหยุดทั้งหมด ไม่ต้องยื่นลา");
     const days = v.halfDay ? 0.5 : workDays;
 
     const overlap = await db
@@ -83,7 +83,7 @@ export async function createRequest(fd: FormData) {
           gte(requests.endDate, v.startDate),
         ),
       );
-    if (overlap.length) return fail(P, "มีใบลาที่ทับช่วงวันที่นี้อยู่แล้ว");
+    if (overlap.length) return fail(P, "ช่วงวันนี้มีใบลาอยู่แล้ว — ถ้าต้องการเปลี่ยน ให้ยกเลิกใบเดิมในหน้าคำขอของฉันก่อน");
 
     if (lt.daysPerYear > 0) {
       const year = v.startDate.slice(0, 4);
@@ -99,7 +99,7 @@ export async function createRequest(fd: FormData) {
             lte(requests.startDate, `${year}-12-31`),
           ),
         );
-      if (Number(used) + days > lt.daysPerYear) return fail(P, `สิทธิ์${lt.name}คงเหลือ ${lt.daysPerYear - Number(used)} วัน (ขอ ${days} วัน)`);
+      if (Number(used) + days > lt.daysPerYear) return fail(P, `สิทธิ์${lt.name}เหลือ ${lt.daysPerYear - Number(used)} วัน (ขอ ${days} วัน) — ลดจำนวนวัน หรือเลือกประเภทการลาอื่น`);
     }
 
     await db.insert(requests).values({
@@ -121,7 +121,7 @@ export async function createRequest(fd: FormData) {
     if (!r.ok) return fail(P, r.error);
     const v = r.data;
     const at = atBkk(v.date, v.time);
-    if (at > new Date()) return fail(P, "ขอแก้ไขเวลาล่วงหน้าไม่ได้");
+    if (at > new Date()) return fail(P, "เวลาที่ขอแก้ต้องเป็นเวลาที่ผ่านมาแล้ว");
     await db.insert(requests).values({ type: "time_correction", employeeId: empId, correctionAt: at, correctionType: v.correctionType, reason: v.reason });
   } else {
     return fail("/requests/new", "ประเภทคำขอไม่ถูกต้อง");
@@ -137,7 +137,7 @@ export async function createRequest(fd: FormData) {
     body: `จาก ${u.displayName}`,
     href: "/requests/inbox",
   });
-  redirect(withMsg("/requests", { ok: headId ? "ส่งคำขอแล้ว รอหัวหน้าแผนกอนุมัติ" : "ส่งคำขอแล้ว รอ HR อนุมัติ" }));
+  redirect(withMsg("/requests", { ok: headId ? "ส่งคำขอแล้ว รอหัวหน้าอนุมัติ" : "ส่งคำขอแล้ว รอฝ่ายบุคคลอนุมัติ" }));
 }
 
 export async function cancelRequest(fd: FormData) {
@@ -163,7 +163,7 @@ export async function decideRequest(fd: FormData) {
   const { headId, actingId } = await approversOf(r.employeeId);
   const stage = stageOf(r, headId);
   if (!canDecide(u, r, headId, actingId)) {
-    return fail(P, stage === "head" ? "คำขอนี้ต้องให้หัวหน้าแผนกอนุมัติก่อน" : "คุณไม่มีสิทธิ์อนุมัติคำขอนี้");
+    return fail(P, stage === "head" ? "คำขอนี้ต้องให้หัวหน้าของพนักงานอนุมัติก่อน" : "คุณไม่มีสิทธิ์อนุมัติคำขอนี้");
   }
   const typeLabel = REQUEST_TYPE_LABEL[r.type];
   const [emp] = await db.select({ firstName: employees.firstName, lastName: employees.lastName }).from(employees).where(eq(employees.id, r.employeeId));
@@ -182,11 +182,11 @@ export async function decideRequest(fd: FormData) {
     await notify(await hrUserIds(u.id), {
       kind: "request_new",
       title: `รอ HR อนุมัติ: ${typeLabel}ของ ${empName}`,
-      body: `หัวหน้าแผนก (${u.displayName}) อนุมัติแล้ว${note ? ` · ${note}` : ""}`,
+      body: `หัวหน้า (${u.displayName}) อนุมัติแล้ว${note ? ` · ${note}` : ""}`,
       href: "/requests/inbox",
     });
-    await notify(requester, { kind: "request_decided", title: `หัวหน้าแผนกอนุมัติคำขอ (${typeLabel}) แล้ว`, body: "รอ HR อนุมัติขั้นสุดท้าย", href: "/requests/mine" });
-    redirect(withMsg(P, { ok: "อนุมัติแล้ว ส่งต่อให้ HR อนุมัติขั้นสุดท้าย" }));
+    await notify(requester, { kind: "request_decided", title: `หัวหน้าอนุมัติคำขอ (${typeLabel}) แล้ว`, body: "รอฝ่ายบุคคลอนุมัติขั้นสุดท้าย", href: "/requests/mine" });
+    redirect(withMsg(P, { ok: "อนุมัติแล้ว ส่งต่อให้ฝ่ายบุคคลอนุมัติขั้นสุดท้าย" }));
   }
 
   // ---------- ผลสุดท้าย (HR / หัวหน้ากรณี OT / ไม่อนุมัติในขั้นใดก็ได้) ----------

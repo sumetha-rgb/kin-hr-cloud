@@ -57,6 +57,19 @@ export function Card({
   );
 }
 
+/** หัวข้อของกลุ่มการ์ด (เช่น รายการคำขอที่เป็นการ์ดหลายใบ) — ขนาด/ระยะเดียวกันทุกหน้า */
+export function SectionHeader({ title, subtitle, actions, className }: { title: React.ReactNode; subtitle?: React.ReactNode; actions?: React.ReactNode; className?: string }) {
+  return (
+    <div data-section className={cn("mb-3 flex flex-wrap items-end justify-between gap-2", className)}>
+      <div className="min-w-0">
+        <h2 className="text-lg font-semibold text-brand-900">{title}</h2>
+        {subtitle && <p className="text-sm text-stone-500">{subtitle}</p>}
+      </div>
+      {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
+    </div>
+  );
+}
+
 /** แถวข้อมูลแบบ ป้าย : ค่า (ใช้ในหน้าโปรไฟล์/รายละเอียด) */
 export function InfoRow({ label, value }: { label: string; value?: React.ReactNode }) {
   return (
@@ -183,10 +196,18 @@ function labelCells(node: React.ReactNode, labels: string[]): React.ReactNode {
  * คอม: กว้างพอดีกรอบ ข้อความยาวขึ้นบรรทัดใหม่ · มือถือ (<768px): แต่ละแถวเป็นการ์ด แสดงชื่อคอลัมน์คู่กับค่า
  * ช่องที่หัวคอลัมน์ว่าง (เช่น ปุ่ม) จะแสดงเต็มบรรทัดไม่มีป้าย
  */
-export function Table({ head, children, empty, className }: { head: React.ReactNode[]; children: React.ReactNode; empty?: boolean; className?: string }) {
+/**
+ * ตาราง · flush = วางในการ์ด (Card padded={false}) ให้หัวตารางเต็มความกว้างการ์ด ไม่มีกรอบซ้อน
+ * มาตรฐานของระบบ: รายการ/ตารางทุกอันอยู่ในการ์ดที่มีหัวข้อ ให้หัวข้อซ้าย-ขวาตรงบรรทัดเดียวกัน
+ */
+/** empty = true (ข้อความกลาง) หรือข้อความที่บอกว่าทำไมว่าง / ต้องทำอะไร เช่น "ยังไม่มีสลิป — สลิปจะขึ้นเมื่อฝ่ายบุคคลปิดงวด" */
+type Empty = boolean | string;
+const emptyText = (e: Empty) => (typeof e === "string" ? e : "ยังไม่มีข้อมูล");
+
+export function Table({ head, children, empty, className, flush }: { head: React.ReactNode[]; children: React.ReactNode; empty?: Empty; className?: string; flush?: boolean }) {
   const labels = head.map((h) => (typeof h === "string" ? h : ""));
   return (
-    <ClickableRows className={cn("overflow-hidden rounded-3xl border border-brand-200/80 bg-white shadow-card", className)}>
+    <ClickableRows className={cn(flush ? "mt-2 overflow-hidden border-t border-brand-100 bg-white" : "overflow-hidden rounded-3xl border border-brand-200/80 bg-white shadow-card", className)}>
       <table className="rtable w-full text-sm">
         <thead className="bg-brand-50/80 text-left text-xs tracking-wide text-brand-700">
           <tr>
@@ -202,7 +223,7 @@ export function Table({ head, children, empty, className }: { head: React.ReactN
           {empty && (
             <tr>
               <td colSpan={head.length} data-label="" className="rtable-empty py-10! text-center text-stone-400">
-                ยังไม่มีข้อมูล
+                {emptyText(empty)}
               </td>
             </tr>
           )}
@@ -213,10 +234,10 @@ export function Table({ head, children, empty, className }: { head: React.ReactN
 }
 
 /** รายการแบบการ์ดสำหรับมือถือ (ใช้คู่กับ Table ที่ซ่อนบนจอเล็ก) */
-export function MobileList({ children, empty }: { children: React.ReactNode; empty?: boolean }) {
+export function MobileList({ children, empty }: { children: React.ReactNode; empty?: Empty }) {
   return (
     <div className="space-y-2.5 md:hidden">
-      {empty ? <div className="rounded-3xl border border-dashed border-brand-200 bg-white p-8 text-center text-stone-400">ยังไม่มีข้อมูล</div> : children}
+      {empty ? <div className="rounded-3xl border border-dashed border-brand-200 bg-white p-8 text-center text-stone-400">{emptyText(empty)}</div> : children}
     </div>
   );
 }

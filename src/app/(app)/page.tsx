@@ -13,6 +13,7 @@ import { getSettings } from "@/lib/payroll-run";
 import { addDays, atBkk, bkkDateStr, bkkTimeStr, fmtDate, fmtMonth, isoWeekday, WEEKDAY_TH } from "@/lib/time";
 import { fmtMoney, fullName } from "@/lib/util";
 import { RequestSummary, TypeBadge } from "./requests/request-detail";
+import { activeStaff } from "@/lib/scope";
 
 export const metadata = { title: "หน้าหลัก" };
 
@@ -95,7 +96,7 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
           </span>
           <span className="min-w-0">
             <span className="block font-medium text-brand-900">วันที่ {fmtDate(missedOut)} คุณสแกนเข้าแต่ไม่ได้สแกนออก</span>
-            <span className="block text-sm text-stone-600">วันนั้นจะถูกนับว่าลงเวลาไม่ครบ — กดเพื่อยื่นขอแก้ไขเวลาออก</span>
+            <span className="block text-sm text-stone-600">วันนั้นจะถูกนับว่าลงเวลาไม่ครบ — กดเพื่อยื่นขอแก้เวลาออก</span>
           </span>
           <Icon name="chevronRight" className="ml-auto size-5 shrink-0 text-rose-400" />
         </Link>
@@ -206,7 +207,7 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
 async function HrOverview({ today, from, to }: { today: string; from: Date; to: Date }) {
   const start = addDays(today, -21);
   const [[emp], [present], byBranch, recent, att] = await Promise.all([
-    db.select({ n: count() }).from(employees).where(ne(employees.status, "resigned")),
+    db.select({ n: count() }).from(employees).where(activeStaff),
     db
       .select({ n: countDistinct(attendanceLogs.employeeId) })
       .from(attendanceLogs)
@@ -214,7 +215,8 @@ async function HrOverview({ today, from, to }: { today: string; from: Date; to: 
     db
       .select({ id: branches.id, name: branches.name, n: count(employees.id) })
       .from(branches)
-      .leftJoin(employees, and(eq(employees.branchId, branches.id), ne(employees.status, "resigned")))
+      .leftJoin(employees, and(eq(employees.branchId, branches.id), activeStaff))
+      .where(eq(branches.active, true))
       .groupBy(branches.id)
       .orderBy(desc(count(employees.id))),
     db

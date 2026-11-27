@@ -2,6 +2,7 @@ import { and, asc, eq, gte, inArray, isNotNull, lte, ne, or, type SQL } from "dr
 import { db } from "@/db";
 import { departments, employeePhotos, employees, leaveTypes, requests, users } from "@/db/schema";
 import { isHR, type CurrentUser } from "./auth";
+import { branchVisible } from "./staff";
 import { bkkDateStr } from "./time";
 
 /**
@@ -23,9 +24,30 @@ type EmpLite = {
 
 /** หัวหน้าขั้นที่ 1 จากข้อมูลที่ join มาแล้ว (ไม่ใช่ตัวผู้ยื่นเอง) */
 export function headFrom(emp: EmpLite, deptHead: number | null | undefined): number | null {
-  if (emp.managerId && emp.managerId !== emp.id) return emp.managerId;
-  if (deptHead && deptHead !== emp.id) return deptHead;
-  return null;
+  return headSource(emp, deptHead).headId;
+}
+
+/** หัวหน้าขั้นที่ 1 + ที่มา: person = ตั้งรายคน · dept = หัวหน้าแผนก · none = ไม่มี (ส่งตรงถึง HR) */
+export type HeadSource = "person" | "dept" | "none";
+export function headSource(emp: EmpLite, deptHead: number | null | undefined): { headId: number | null; source: HeadSource } {
+  if (emp.managerId && emp.managerId !== emp.id) return { headId: emp.managerId, source: "person" };
+  if (deptHead && deptHead !== emp.id) return { headId: deptHead, source: "dept" };
+  return { headId: null, source: "none" };
+}
+
+/**
+ * คนที่ถูกตั้งเป็นหัวหน้าต้องเห็นเมนูอนุมัติ → ปรับสิทธิ์ "พนักงาน" เป็น "หัวหน้างาน" ให้อัตโนมัติ
+ * ไม่ลดสิทธิ์ใคร (HR / ผู้ดูแลระบบคงเดิม) · คืนจำนวนบัญชีที่ถูกปรับ
+ */
+export async function promoteHeads(employeeIds: Array<number | null | undefined>): Promise<number> {
+  const ids = [...new Set(employeeIds.filter((v): v is number => !!v))];
+  if (!ids.length) return 0;
+  const up = await db
+    .update(users)
+    .set({ role: "manager" })
+    .where(and(inArray(users.employeeId, ids), eq(users.role, "employee")))
+    .returning({ id: users.id });
+  return up.length;
 }
 
 /** หัวหน้าขั้นที่ 1 ของพนักงานคนนี้ (อ่านจากฐานข้อมูล) */
@@ -104,7 +126,7 @@ function pendingRows() {
     .leftJoin(departments, eq(employees.departmentId, departments.id))
     .leftJoin(employeePhotos, eq(employeePhotos.employeeId, employees.id))
     .leftJoin(leaveTypes, eq(requests.leaveTypeId, leaveTypes.id))
-    .where(eq(requests.status, "pending"))
+    .where(and(eq(requests.status, "pending"), branchVisible))
     .orderBy(asc(requests.createdAt));
 }
 
@@ -160,7 +182,7 @@ export async function teamOf(employeeId: number): Promise<number[]> {
   const rows = await db
     .select({ id: employees.id })
     .from(employees)
-    .where(and(ne(employees.id, employeeId), or(eq(employees.managerId, employeeId), depts.length ? inArray(employees.departmentId, depts) : undefined)));
+    .where(and(ne(employees.id, employeeId), branchVisible, or(eq(employees.managerId, employeeId), depts.length ? inArray(employees.departmentId, depts) : undefined)));
   return rows.map((r) => r.id);
 }
 

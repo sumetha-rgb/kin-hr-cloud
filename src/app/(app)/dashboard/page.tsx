@@ -10,6 +10,7 @@ import { requireRole } from "@/lib/auth";
 import { loadAttendance } from "@/lib/attendance-data";
 import { bkkDateStr, fmtMonth, monthRange } from "@/lib/time";
 import { cn, fmtMoney, fullName } from "@/lib/util";
+import { branchVisible } from "@/lib/staff";
 
 export const metadata = { title: "ภาพรวมผู้บริหาร" };
 
@@ -30,7 +31,7 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
   // ตัวเลขรายคน แล้วค่อยรวมเป็นรายแผนก (กดแผนก → เห็นรายคนได้)
   const [depts, emps, att, payroll, leaveYtd, otReq] = await Promise.all([
     db.select().from(departments).orderBy(asc(departments.name)),
-    db.select({ e: employees, pos: positions.name }).from(employees).leftJoin(positions, eq(employees.positionId, positions.id)).orderBy(asc(employees.code)),
+    db.select({ e: employees, pos: positions.name }).from(employees).leftJoin(positions, eq(employees.positionId, positions.id)).where(branchVisible).orderBy(asc(employees.code)),
     loadAttendance({ start, end: end > today ? today : end }),
     // ค่า OT และรายได้ของงวดเดือนนี้ (ถ้าคำนวณแล้ว)
     db

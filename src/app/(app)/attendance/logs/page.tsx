@@ -10,6 +10,7 @@ import { parseRange } from "@/lib/range";
 import { addDays, atBkk, bkkTimeStr, fmtDate } from "@/lib/time";
 import { fullName } from "@/lib/util";
 import { addManualPunch, deletePunch } from "../actions";
+import { activeStaff } from "@/lib/scope";
 
 export const metadata = { title: "บันทึกการสแกน" };
 
@@ -33,14 +34,13 @@ export default async function LogsPage({ searchParams }: { searchParams: Promise
         ),
       )
       .orderBy(desc(attendanceLogs.punchedAt)),
-    db.select().from(employees).where(ne(employees.status, "resigned")).orderBy(asc(employees.code)),
+    db.select().from(employees).where(activeStaff).orderBy(asc(employees.code)),
   ]);
   const empOptions = emps.map((e) => ({ id: e.id, code: e.code, name: fullName(e), nickname: e.nickname }));
   const back = r.single ? `/attendance/logs?date=${r.from}` : `/attendance/logs?from=${r.from}&to=${r.to}`;
 
   return (
-    <div className="grid gap-5 xl:grid-cols-[1fr_340px]">
-      <div>
+    <>
         <Flash ok={sp.ok} error={sp.error} />
         <FilterBar>
           <DateRangeNav
@@ -62,10 +62,11 @@ export default async function LogsPage({ searchParams }: { searchParams: Promise
             options={empOptions}
             className="min-w-60 flex-1 sm:max-w-80"
           />
-          <span className="ml-auto hidden px-3 text-sm text-stone-500 md:inline">{rows.length} รายการ</span>
         </FilterBar>
+    <div className="grid gap-5 xl:grid-cols-[1fr_340px]">
+      <Card title={`รายการลงเวลา ${rows.length} รายการ`} subtitle={r.label} padded={false}>
         {/* 8 ค่าเดิม รวมเหลือ 5 คอลัมน์ให้พอดีกรอบ (ไม่ต้องเลื่อนซ้าย-ขวา) */}
-        <Table head={["เวลา", "พนักงาน", "ประเภท", "สถานที่", ""]} empty={!rows.length}>
+        <Table flush head={["เวลา", "พนักงาน", "ประเภท", "สถานที่", ""]} empty={!rows.length}>
           {rows.map(({ l, e, branch, by }) => (
             <tr key={l.id}>
               <td>
@@ -80,7 +81,7 @@ export default async function LogsPage({ searchParams }: { searchParams: Promise
                 <span className="flex flex-wrap justify-end gap-1 md:justify-start">
                   <Badge tone={l.type === "in" ? "green" : "red"}>{l.type === "in" ? "เข้า" : "ออก"}</Badge>
                   {l.method === "biometric" ? (
-                    <Badge tone="blue">ลายนิ้วมือ</Badge>
+                    <Badge tone="blue">สแกนบนมือถือ</Badge>
                   ) : (
                     <Badge tone="amber">
                       {l.method === "manual" ? "HR บันทึก" : "แก้ไขเวลา"}
@@ -115,7 +116,7 @@ export default async function LogsPage({ searchParams }: { searchParams: Promise
             </tr>
           ))}
         </Table>
-      </div>
+      </Card>
       <Card title="บันทึกเวลาแทนพนักงาน">
         <form action={addManualPunch} className="space-y-3">
           <div>
@@ -143,9 +144,10 @@ export default async function LogsPage({ searchParams }: { searchParams: Promise
             <Input name="note" required placeholder="เช่น มือถือพนักงานเสีย" />
           </Field>
           <SubmitButton>บันทึก</SubmitButton>
-          <p className="text-xs text-stone-400">การบันทึกแทนจะถูกเก็บประวัติว่าใครเป็นผู้บันทึก ควรใช้ “ขอแก้ไขเวลา” ใน Approve Center เป็นหลัก</p>
+          <p className="text-xs text-stone-400">ระบบเก็บประวัติว่าใครเป็นผู้บันทึกแทน · ปกติให้พนักงานยื่น “ขอแก้เวลา” เองแล้วอนุมัติที่เมนูอนุมัติคำขอ</p>
         </form>
       </Card>
     </div>
+    </>
   );
 }
