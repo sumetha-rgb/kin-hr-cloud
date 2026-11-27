@@ -186,7 +186,7 @@ export default async function AdminOverview() {
                 ["/organization/branches", "สาขา / พิกัด"],
                 ["/organization/shifts", "กะการทำงาน"],
                 ["/organization/leave-types", "ประเภทการลา"],
-                ["/organization/settings", "ตั้งค่าบริษัท / ประกันสังคม"],
+                ["/payroll/settings", "ประกันสังคม / OT"],
                 ["/admin/audit?action=login_failed", "ดูการเข้าระบบที่ผิดพลาด"],
               ].map(([href, label]) => (
                 <Link key={href} href={href} className="rounded-2xl border border-brand-200 bg-white px-3 py-2.5 font-medium text-brand-800 transition hover:border-brand-300 hover:bg-brand-50">

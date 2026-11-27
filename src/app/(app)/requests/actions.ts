@@ -14,6 +14,8 @@ import { parseForm, zBool, zDate, zTime } from "@/lib/form";
 import { hrUserIds, notify, userIdsOfEmployees } from "@/lib/notify";
 import { atBkk, eachDate, fmtDate } from "@/lib/time";
 import { REQUEST_TYPE_LABEL, withMsg } from "@/lib/util";
+import { normRate, otOptionsOf } from "@/lib/ot";
+import { getSettings } from "@/lib/payroll-run";
 
 const fail = (p: string, error: string): never => redirect(withMsg(p, { error }));
 
@@ -29,7 +31,7 @@ const otSchema = z.object({
   type: z.literal("ot"),
   otDate: zDate,
   otHours: z.coerce.number().min(0.5).max(16),
-  otRate: z.enum(["1.0", "1.5", "2.0", "3.0"]),
+  otRate: z.string().regex(/^d{1,2}(.d+)?$/, "อัตรา OT ไม่ถูกต้อง"),
   reason: z.string().min(1, "กรุณาระบุงานที่ทำ"),
 });
 const correctionSchema = z.object({
@@ -115,6 +117,10 @@ export async function createRequest(fd: FormData) {
     const r = parseForm(otSchema, fd);
     if (!r.ok) return fail(P, r.error);
     const v = r.data;
+    // อัตราต้องเป็นตัวเลือกที่ HR เปิดไว้ในหน้า ตั้งค่า OT
+    const rates = otOptionsOf(await getSettings()).filter((o) => o.enabled).map((o) => normRate(o.rate));
+    if (!rates.includes(normRate(v.otRate))) return fail(P, "ช่วงเวลา OT ที่เลือกถูกปิดไปแล้ว — เลือกใหม่อีกครั้ง");
+    v.otRate = normRate(v.otRate);
     await db.insert(requests).values({ type: "ot", employeeId: empId, otDate: v.otDate, otHours: v.otHours.toFixed(2), otRate: v.otRate, reason: v.reason });
   } else if (type === "time_correction") {
     const r = parseForm(correctionSchema, fd);

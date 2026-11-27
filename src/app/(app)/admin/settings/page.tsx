@@ -50,7 +50,8 @@ export default async function SystemSettings({ searchParams }: { searchParams: P
       <Card title="การตั้งค่าอื่น ๆ" className="mt-6">
         <div className="grid gap-2 text-sm sm:grid-cols-2">
           {[
-            ["/organization/settings", "ข้อมูลบริษัท · ประกันสังคม · ความแม่นยำ GPS"],
+            ["/organization/settings", "ข้อมูลบริษัท · ความแม่นยำ GPS"],
+            ["/payroll/settings", "ประกันสังคม · วันจ่ายเงินเดือน · OT"],
             ["/organization/branches", "สาขาและพิกัดลงเวลา"],
             ["/organization/shifts", "กะการทำงาน"],
             ["/organization/leave-types", "ประเภทการลาและโควตา"],

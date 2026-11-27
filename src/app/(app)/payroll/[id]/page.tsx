@@ -37,6 +37,11 @@ export default async function RunPage({ params, searchParams }: { params: Promis
         subtitle={`คำนวณล่าสุด ${fmtDateTime(run.calculatedAt)}${run.finalizedAt ? ` · ปิดงวด ${fmtDateTime(run.finalizedAt)}` : ""}`}
         actions={
           <>
+            {draft && (
+              <Link href={`/payroll/bonus?run=${run.id}`} className={btn.secondary}>
+                จ่ายโบนัส
+              </Link>
+            )}
             <a href={`/api/reports/payroll?runId=${run.id}`} className={btn.secondary}>
               ไฟล์ Excel
             </a>
@@ -87,7 +92,14 @@ export default async function RunPage({ params, searchParams }: { params: Promis
         <Stat label="ภาษีหัก ณ ที่จ่าย" value={fmtMoney(total("tax"))} />
         <Stat label="จ่ายสุทธิ" value={fmtMoney(total("net"))} tone="good" />
       </div>
-      {draft && <p className="mb-2 text-xs text-stone-500">กรอก “รายได้อื่น / รายหักอื่น” แล้วกดบันทึกในแถว ระบบจะคำนวณภาษีและยอดสุทธิใหม่</p>}
+      {draft && (
+        <p className="mb-2 text-xs text-stone-500">
+          กรอก “รายได้อื่น / รายหักอื่น” พร้อมหมายเหตุ (แสดงในสลิป) แล้วกดบันทึกในแถว ระบบจะคำนวณภาษีและยอดสุทธิใหม่ · โบนัสหลายคนพร้อมกัน ใช้ปุ่ม{" "}
+          <Link href={`/payroll/bonus?run=${run.id}`} className="font-medium text-brand-700 underline">
+            จ่ายโบนัส
+          </Link>
+        </p>
+      )}
       {/* 14 ค่าเดิม จัดกลุ่มเหลือ 7 คอลัมน์ให้พอดีจอ (ไม่ต้องเลื่อนซ้าย-ขวา) */}
       <Table head={["พนักงาน", "การทำงาน", "เงินได้", "รายได้อื่น / รายหักอื่น", "รายการหัก", "สุทธิ", ""]} empty={!items.length}>
         {items.map(({ i, e }) => {
@@ -116,10 +128,11 @@ export default async function RunPage({ params, searchParams }: { params: Promis
               <td className="tabular-nums">
                 <span className="block">{fmtMoney(new Decimal(i.earnedSalary).plus(i.allowance).plus(i.otAmount))}</span>
                 {Number(i.otAmount) > 0 && <span className="block text-xs text-stone-500">รวม OT {fmtMoney(i.otAmount)}</span>}
+                {Number(i.bonus) > 0 && <span className="block text-xs font-medium text-emerald-700">+ โบนัส {fmtMoney(i.bonus)}</span>}
               </td>
               <td>
                 {draft ? (
-                  <form action={adjustItem} className="ml-auto grid max-w-56 grid-cols-[1fr_auto] items-center gap-1.5 md:ml-0">
+                  <form action={adjustItem} className="ml-auto grid max-w-80 grid-cols-[88px_1fr_auto] items-center gap-1.5 md:ml-0">
                     <input type="hidden" name="runId" value={run.id} />
                     <input type="hidden" name="itemId" value={i.id} />
                     <label className="contents">
@@ -134,6 +147,14 @@ export default async function RunPage({ params, searchParams }: { params: Promis
                         className="w-full rounded-lg border border-brand-200 bg-white px-2 py-1 text-right text-xs text-emerald-700 tabular-nums focus:border-brand-400 focus:outline-none"
                       />
                     </label>
+                    <input
+                      name="otherIncomeNote"
+                      defaultValue={i.otherIncomeNote ?? ""}
+                      maxLength={100}
+                      placeholder="หมายเหตุ"
+                      aria-label="หมายเหตุรายได้อื่น"
+                      className="w-full min-w-0 rounded-lg border border-brand-200 bg-white px-2 py-1 text-xs focus:border-brand-400 focus:outline-none"
+                    />
                     <button className="row-span-2 h-full rounded-lg bg-brand-100 px-2.5 text-xs font-medium text-brand-800 hover:bg-brand-200">บันทึก</button>
                     <label className="contents">
                       <span className="sr-only">รายหักอื่น</span>
@@ -147,11 +168,25 @@ export default async function RunPage({ params, searchParams }: { params: Promis
                         className="w-full rounded-lg border border-brand-200 bg-white px-2 py-1 text-right text-xs text-rose-700 tabular-nums focus:border-brand-400 focus:outline-none"
                       />
                     </label>
+                    <input
+                      name="otherDeductionNote"
+                      defaultValue={i.otherDeductionNote ?? ""}
+                      maxLength={100}
+                      placeholder="หมายเหตุ"
+                      aria-label="หมายเหตุรายหักอื่น"
+                      className="w-full min-w-0 rounded-lg border border-brand-200 bg-white px-2 py-1 text-xs focus:border-brand-400 focus:outline-none"
+                    />
                   </form>
                 ) : (
                   <span className="tabular-nums">
-                    <span className="block text-emerald-700">+{fmtMoney(i.otherIncome)}</span>
-                    <span className="block text-rose-700">−{fmtMoney(i.otherDeduction)}</span>
+                    <span className="block text-emerald-700">
+                      +{fmtMoney(i.otherIncome)}
+                      {i.otherIncomeNote && <span className="text-xs text-stone-500"> {i.otherIncomeNote}</span>}
+                    </span>
+                    <span className="block text-rose-700">
+                      −{fmtMoney(i.otherDeduction)}
+                      {i.otherDeductionNote && <span className="text-xs text-stone-500"> {i.otherDeductionNote}</span>}
+                    </span>
                   </span>
                 )}
               </td>
@@ -159,6 +194,7 @@ export default async function RunPage({ params, searchParams }: { params: Promis
                 <span className="block">{fmtMoney(deduct)}</span>
                 <span className="block text-xs text-stone-500">
                   ปกส. {fmtMoney(i.sso)} · ภาษี {fmtMoney(i.tax)}
+                  {Number(i.bonusTax) > 0 ? ` (โบนัส ${fmtMoney(i.bonusTax)})` : ""}
                   {Number(i.lateDeduction) ? ` · สาย ${fmtMoney(i.lateDeduction)}` : ""}
                 </span>
               </td>

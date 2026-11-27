@@ -3,11 +3,12 @@
 import { and, eq } from "drizzle-orm";
 import { redirect } from "next/navigation";
 import { db } from "@/db";
-import { payrollItems, payrollRuns, taxOpeningBalances } from "@/db/schema";
+import { companySettings, payrollItems, payrollRuns, taxOpeningBalances } from "@/db/schema";
 import { audit } from "@/lib/audit";
 import { requireRole } from "@/lib/auth";
 import { notify, userIdsOfEmployees } from "@/lib/notify";
-import { calculateRun, recalcItemTotals } from "@/lib/payroll-run";
+import { calculateRun, recalcItemTotals, setBonuses } from "@/lib/payroll-run";
+import { DEFAULT_OT_OPTIONS, normRate, type OtOption } from "@/lib/ot";
 import { fmtMonth } from "@/lib/time";
 import { withMsg } from "@/lib/util";
 
@@ -51,13 +52,19 @@ export async function adjustItem(fd: FormData) {
   const u = await requireRole("admin", "hr");
   const runId = Number(fd.get("runId"));
   const itemId = Number(fd.get("itemId"));
-  const otherIncome = Number(fd.get("otherIncome") || 0);
-  const otherDeduction = Number(fd.get("otherDeduction") || 0);
+  const otherIncome = Number(String(fd.get("otherIncome") || 0).replace(/,/g, ""));
+  const otherDeduction = Number(String(fd.get("otherDeduction") || 0).replace(/,/g, ""));
   if (!(otherIncome >= 0 && otherDeduction >= 0)) return fail(`/payroll/${runId}`, "จำนวนเงินไม่ถูกต้อง");
+  const note = (k: string, amount: number) => (amount > 0 ? String(fd.get(k) ?? "").trim().slice(0, 100) || null : null);
   const [item] = await db.select({ runId: payrollItems.runId }).from(payrollItems).where(eq(payrollItems.id, itemId));
   if (item?.runId !== runId) return fail(`/payroll/${runId}`, "ไม่พบรายการ");
   try {
-    await recalcItemTotals(itemId, otherIncome.toFixed(2), otherDeduction.toFixed(2));
+    await recalcItemTotals(itemId, {
+      otherIncome: otherIncome.toFixed(2),
+      otherDeduction: otherDeduction.toFixed(2),
+      otherIncomeNote: note("otherIncomeNote", otherIncome),
+      otherDeductionNote: note("otherDeductionNote", otherDeduction),
+    });
   } catch (e) {
     return fail(`/payroll/${runId}`, (e as Error).message);
   }
@@ -140,4 +147,91 @@ export async function saveOpenings(fd: FormData) {
   }
   await audit(u.id, "update", "tax_opening", year, { saved });
   redirect(withMsg(P, { ok: `บันทึกยอดยกมา ${saved} คนแล้ว — กด "คำนวณใหม่" ในงวดที่ยังไม่ปิด เพื่อให้ภาษีใช้ยอดนี้` }));
+}
+
+/** ตั้งค่า OT: ตัวหารค่าจ้างต่อชั่วโมง และช่วงเวลา/อัตราที่ให้พนักงานเลือก */
+export async function saveOtSettings(fd: FormData) {
+  const u = await requireRole("admin", "hr");
+  const P = "/payroll/settings";
+  if (fd.get("reset") === "1") {
+    await db.update(companySettings).set({ otOptions: null, otDivisorDays: 30, otHoursPerDay: "8", updatedAt: new Date() }).where(eq(companySettings.id, 1));
+    await audit(u.id, "update", "ot_settings", 1, { reset: true });
+    redirect(withMsg(P, { ok: "คืนค่าตามกฎหมายแล้ว (เงินเดือน ÷ 30 ÷ 8)" }));
+  }
+  const days = Number(fd.get("otDivisorDays"));
+  const hours = Number(fd.get("otHoursPerDay"));
+  if (!(Number.isInteger(days) && days >= 20 && days <= 31)) return fail(P, "จำนวนวันที่ใช้หารต้องอยู่ระหว่าง 20–31 วัน");
+  if (!(hours >= 1 && hours <= 12)) return fail(P, "ชั่วโมงทำงานต่อวันต้องอยู่ระหว่าง 1–12 ชั่วโมง");
+  const opts: OtOption[] = [];
+  for (let i = 0; i < 10; i++) {
+    const label = String(fd.get(`label_${i}`) ?? "").trim().slice(0, 80);
+    const rateRaw = String(fd.get(`rate_${i}`) ?? "").trim();
+    if (!label && !rateRaw) continue;
+    const rate = Number(rateRaw);
+    if (!label) return fail(P, `กรอกชื่อช่วงเวลา OT ของอัตรา ${rateRaw} เท่า`);
+    if (!(rate > 0 && rate <= 10)) return fail(P, `อัตราของ "${label}" ต้องมากกว่า 0 และไม่เกิน 10 เท่า`);
+    if (opts.some((o) => o.rate === normRate(rate))) return fail(P, `อัตรา ${rate} เท่า ซ้ำกัน — แต่ละช่วงต้องมีอัตราไม่ซ้ำ`);
+    opts.push({ rate: normRate(rate), label, enabled: fd.get(`enabled_${i}`) === "on" });
+  }
+  if (!opts.some((o) => o.enabled)) return fail(P, "ต้องเปิดอย่างน้อย 1 ช่วงเวลา ให้พนักงานเลือกได้");
+  const same = JSON.stringify(opts) === JSON.stringify(DEFAULT_OT_OPTIONS);
+  await db
+    .update(companySettings)
+    .set({ otDivisorDays: days, otHoursPerDay: hours.toFixed(2), otOptions: same ? null : opts, updatedAt: new Date() })
+    .where(eq(companySettings.id, 1));
+  await audit(u.id, "update", "ot_settings", 1, { days, hours, opts });
+  redirect(withMsg(P, { ok: "บันทึกการตั้งค่า OT แล้ว — งวดที่ยังไม่ปิดจะใช้ค่าใหม่เมื่อกด \"คำนวณใหม่\"" }));
+}
+
+/** บันทึกโบนัสทั้งตารางในงวดที่ยังไม่ปิด */
+export async function saveBonuses(fd: FormData) {
+  const u = await requireRole("admin", "hr");
+  const runId = Number(fd.get("runId"));
+  const P = `/payroll/bonus?run=${runId}`;
+  const note = String(fd.get("note") ?? "").trim().slice(0, 100) || "โบนัส";
+  const ids = fd.getAll("emp").map(Number).filter(Boolean);
+  const list: Array<{ employeeId: number; amount: string; note: string }> = [];
+  for (const id of ids) {
+    const raw = String(fd.get(`bonus_${id}`) ?? "").replace(/,/g, "").trim();
+    const n = raw === "" ? 0 : Number(raw);
+    if (!(Number.isFinite(n) && n >= 0 && n < 10_000_000)) return fail(P, "กรอกจำนวนโบนัสไม่ถูกต้อง");
+    list.push({ employeeId: id, amount: n.toFixed(2), note });
+  }
+  try {
+    await setBonuses(runId, list);
+  } catch (e) {
+    return fail(P, (e as Error).message);
+  }
+  const paid = list.filter((b) => Number(b.amount) > 0);
+  const total = paid.reduce((a, b) => a + Number(b.amount), 0);
+  await audit(u.id, "update", "payroll_bonus", runId, { count: paid.length, total, note });
+  redirect(withMsg(P, { ok: paid.length ? `บันทึกโบนัส ${paid.length} คน รวม ${total.toLocaleString("th-TH", { minimumFractionDigits: 2 })} บาท และคำนวณภาษีใหม่แล้ว` : "ล้างโบนัสในงวดนี้แล้ว" }));
+}
+
+/** ประกันสังคม + วันจ่ายเงินเดือน (ย้ายมาจาก ตั้งค่าองค์กร) */
+export async function savePaySettings(fd: FormData) {
+  const u = await requireRole("admin", "hr");
+  const P = "/payroll/settings";
+  const num = (k: string) => Number(String(fd.get(k) ?? "").replace(/,/g, ""));
+  const ssoRate = num("ssoRate");
+  const ssoMinBase = num("ssoMinBase");
+  const ssoMaxBase = num("ssoMaxBase");
+  const payDay = num("payDay");
+  const digits = (k: string) => String(fd.get(k) ?? "").replace(/D/g, "");
+  if (!(ssoRate >= 0 && ssoRate <= 20)) return fail(P, "อัตราเงินสมทบต้องอยู่ระหว่าง 0–20%");
+  if (!(ssoMinBase >= 0 && ssoMaxBase >= 0)) return fail(P, "ฐานค่าจ้างต้องไม่ติดลบ");
+  if (ssoMaxBase > 0 && ssoMinBase > ssoMaxBase) return fail(P, "ฐานค่าจ้างต่ำสุดต้องไม่มากกว่าฐานสูงสุด");
+  if (!(Number.isInteger(payDay) && payDay >= 1 && payDay <= 31)) return fail(P, "วันที่จ่ายเงินเดือนต้องอยู่ระหว่าง 1–31");
+  const values = {
+    ssoRate: ssoRate.toFixed(2),
+    ssoMinBase: ssoMinBase.toFixed(2),
+    ssoMaxBase: ssoMaxBase.toFixed(2),
+    payDay,
+    ssoEmployerNo: digits("ssoEmployerNo") || null,
+    ssoBranchNo: digits("ssoBranchNo").padStart(6, "0").slice(-6),
+    updatedAt: new Date(),
+  };
+  await db.update(companySettings).set(values).where(eq(companySettings.id, 1));
+  await audit(u.id, "update", "settings", 1, values);
+  redirect(withMsg(P, { ok: "บันทึกประกันสังคมและการจ่ายเงินแล้ว — งวดที่ยังไม่ปิดจะใช้ค่าใหม่เมื่อกด \"คำนวณใหม่\"" }));
 }

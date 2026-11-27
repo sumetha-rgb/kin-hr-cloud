@@ -57,6 +57,10 @@ export const companySettings = pgTable("company_settings", {
   employerRepName: text("employer_rep_name"), // ผู้มีอำนาจลงนามแทนนายจ้าง
   employerRepTitle: text("employer_rep_title"), // เช่น ประธานกรรมการบริหาร
   hrHeadName: text("hr_head_name"), // หัวหน้าฝ่ายบุคคล
+  // ค่าล่วงเวลา (หน้า เงินเดือน > ตั้งค่า OT): ค่าจ้างต่อชั่วโมง = เงินเดือน ÷ otDivisorDays ÷ otHoursPerDay (รายวัน = ค่าแรง ÷ otHoursPerDay)
+  otDivisorDays: integer("ot_divisor_days").notNull().default(30),
+  otHoursPerDay: numeric("ot_hours_per_day", { precision: 4, scale: 2 }).notNull().default("8"),
+  otOptions: jsonb("ot_options").$type<Array<{ rate: string; label: string; enabled: boolean }>>(), // null = ใช้ค่าเริ่มต้นตามกฎหมาย (lib/ot.ts)
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 });
 
@@ -310,10 +314,18 @@ export const payrollItems = pgTable(
     otAmount: money("ot_amount"),
     allowance: money("allowance"),
     otherIncome: money("other_income"),
+    otherIncomeNote: text("other_income_note"),
+    bonus: money("bonus"),
+    bonusNote: text("bonus_note"),
+    bonusTax: money("bonus_tax"), // ภาษีส่วนที่เกิดจากโบนัส + รายได้อื่น (รายได้ครั้งเดียว) — รวมอยู่ใน tax แล้ว
+    otDetail: jsonb("ot_detail").$type<Array<{ rate: string; hours: string; amount: string }>>(),
+    // ฐานคิดภาษีทั้งปี (ไม่รวมรายได้ครั้งเดียว) — ใช้ประมาณภาษีโบนัสก่อนบันทึก
+    taxBasis: jsonb("tax_basis").$type<{ annual: string; sso: string; extra: string }>(),
     lateDeduction: money("late_deduction"),
     sso: money("sso"),
     tax: money("tax"),
     otherDeduction: money("other_deduction"),
+    otherDeductionNote: text("other_deduction_note"),
     gross: money("gross"),
     net: money("net"),
   },

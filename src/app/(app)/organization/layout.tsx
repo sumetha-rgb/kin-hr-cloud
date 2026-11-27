@@ -16,7 +16,7 @@ export default async function OrgLayout({ children }: { children: React.ReactNod
           { href: "/organization/holidays", label: "วันหยุด" },
           { href: "/organization/leave-types", label: "ประเภทการลา" },
           { href: "/organization/warnings", label: "ใบเตือน" },
-          { href: "/organization/settings", label: "ข้อมูลบริษัท / ประกันสังคม" },
+          { href: "/organization/settings", label: "ข้อมูลบริษัท" },
         ]}
       />
       {children}

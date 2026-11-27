@@ -63,11 +63,12 @@ export async function calculateRun(runId: number) {
     };
   };
 
-  const otBy = new Map<number, { units: Decimal; hours: Decimal }>();
+  const otBy = new Map<number, { lines: Array<{ rate: string; hours: string }>; hours: Decimal }>();
   for (const o of ots) {
-    const cur = otBy.get(o.employeeId) ?? { units: new Decimal(0), hours: new Decimal(0) };
-    const h = new Decimal(o.hours ?? 0);
-    otBy.set(o.employeeId, { units: cur.units.plus(h.mul(o.rate ?? 1.5)), hours: cur.hours.plus(h) });
+    const cur = otBy.get(o.employeeId) ?? { lines: [], hours: new Decimal(0) };
+    cur.lines.push({ rate: o.rate ?? "1.5", hours: o.hours ?? "0" });
+    cur.hours = cur.hours.plus(o.hours ?? 0);
+    otBy.set(o.employeeId, cur);
   }
   const prevBy = new Map(existing.map((i) => [i.employeeId, i]));
 
@@ -88,9 +89,12 @@ export async function calculateRun(runId: number) {
       absentDays: t.absent,
       paidHolidays: t.paidHolidays,
       lateMinutes: t.lateMinutes,
-      otUnits: ot?.units ?? 0,
+      otLines: ot?.lines ?? [],
+      otDivisorDays: settings.otDivisorDays,
+      otHoursPerDay: settings.otHoursPerDay,
       allowance: e.monthlyAllowance,
       otherIncome: prev?.otherIncome ?? 0,
+      bonus: prev?.bonus ?? 0,
       otherDeduction: prev?.otherDeduction ?? 0,
       ssoEnabled: e.ssoEnabled,
       ssoRate: settings.ssoRate,
@@ -111,6 +115,10 @@ export async function calculateRun(runId: number) {
       absentDays: t.absent,
       lateMinutes: t.lateMinutes,
       otHours: (ot?.hours ?? new Decimal(0)).toFixed(2),
+      // หมายเหตุที่ HR กรอกไว้ เก็บไว้ตามเดิม
+      otherIncomeNote: prev?.otherIncomeNote ?? null,
+      otherDeductionNote: prev?.otherDeductionNote ?? null,
+      bonusNote: prev?.bonusNote ?? null,
       ...pay,
     };
   });
@@ -141,12 +149,28 @@ function sqlExcluded(key: string) {
   return sql.raw(`excluded."${col.name}"`);
 }
 
-/** คำนวณยอดของรายการเดียวใหม่ หลัง HR แก้รายได้อื่น/รายหักอื่น */
-export async function recalcItemTotals(itemId: number, otherIncome: string, otherDeduction: string) {
+/** คำนวณใหม่หลัง HR แก้รายได้อื่น/รายหักอื่น (พร้อมหมายเหตุ) */
+export async function recalcItemTotals(
+  itemId: number,
+  v: { otherIncome: string; otherDeduction: string; otherIncomeNote: string | null; otherDeductionNote: string | null },
+) {
   const [item] = await db.select().from(payrollItems).where(eq(payrollItems.id, itemId));
   if (!item) throw new Error("ไม่พบรายการ");
-  await db.update(payrollItems).set({ otherIncome, otherDeduction }).where(eq(payrollItems.id, itemId));
+  await db.update(payrollItems).set(v).where(eq(payrollItems.id, itemId));
   await calculateRun(item.runId);
+}
+
+/** บันทึกโบนัสหลายคนในงวดเดียว แล้วคำนวณงวดใหม่ (amount 0 = ไม่มีโบนัส) */
+export async function setBonuses(runId: number, list: Array<{ employeeId: number; amount: string; note: string | null }>) {
+  const [run] = await db.select().from(payrollRuns).where(eq(payrollRuns.id, runId));
+  if (!run) throw new Error("ไม่พบงวดเงินเดือน");
+  if (run.status === "finalized") throw new Error("งวดนี้ปิดแล้ว แก้ไขไม่ได้");
+  for (const b of list)
+    await db
+      .update(payrollItems)
+      .set({ bonus: b.amount, bonusNote: Number(b.amount) > 0 ? b.note : null })
+      .where(and(eq(payrollItems.runId, runId), eq(payrollItems.employeeId, b.employeeId)));
+  return calculateRun(runId);
 }
 
 /** สรุปเงินได้/ภาษี/ประกันสังคมทั้งปีต่อคน (งวดที่ปิดแล้ว + ยอดยกมา) — ใช้กับหน้าภาษีทั้งปีและ 50 ทวิ */

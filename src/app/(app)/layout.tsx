@@ -161,7 +161,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
           {
             href: "/payroll",
             label: "เงินเดือน",
-            sub: "คำนวณ ปิดงวด ออกสลิป",
+            sub: "งวดเงินเดือน โบนัส OT ภาษี",
             icon: "money",
             section: MANAGE,
           },

@@ -1,4 +1,5 @@
 import Decimal from "decimal.js";
+import { hourlyRate, otLinesAmount } from "./ot";
 
 Decimal.set({ precision: 20, rounding: Decimal.ROUND_HALF_UP });
 
@@ -80,6 +81,42 @@ export function cumulativeWithholding(o: { month: number; taxable: Decimal.Value
   return r2(Decimal.max(tax.minus(D(ytd.tax)), 0).div(remaining));
 }
 
+/**
+ * ภาษีหัก ณ ที่จ่ายของเดือน แยก "เงินได้ประจำ" กับ "เงินได้ครั้งเดียว" (โบนัส / รายได้อื่น) ตามวิธีของกรมสรรพากร:
+ *   ภาษีประจำ = ภาษีทั้งปีจากเงินได้ประจำ (ประมาณทั้งปี) เฉลี่ยรายเดือน
+ *   ภาษีโบนัส = ภาษีทั้งปีเมื่อรวมโบนัส − ภาษีทั้งปีเมื่อไม่รวมโบนัส → หักทั้งก้อนในเดือนที่จ่าย
+ * โบนัสจึงไม่ถูกนับซ้ำเหมือนได้ทุกเดือน
+ */
+export function withholdingSplit(o: {
+  regular: Decimal.Value;
+  oneOff: Decimal.Value;
+  sso: Decimal.Value;
+  extraAnnualAllowance?: Decimal.Value;
+  month?: number;
+  ytd?: Ytd;
+}) {
+  const extra = o.extraAnnualAllowance ?? 0;
+  const oneOff = Decimal.max(D(o.oneOff), 0);
+  let annual0: Decimal;
+  let ssoYear: Decimal;
+  let regularTax: Decimal;
+  if (o.month) {
+    const remaining = 13 - o.month;
+    const ytd = o.ytd ?? { taxable: 0, sso: 0, tax: 0 };
+    annual0 = D(ytd.taxable).plus(D(o.regular).mul(remaining));
+    ssoYear = D(ytd.sso).plus(D(o.sso).mul(remaining));
+    const tax0 = annual0.gt(0) ? annualTaxOf(annual0, ssoYear, extra).tax : D(0);
+    regularTax = r2(Decimal.max(tax0.minus(D(ytd.tax)), 0).div(remaining));
+  } else {
+    annual0 = D(o.regular).mul(12);
+    ssoYear = D(o.sso).mul(12);
+    regularTax = r2((annual0.gt(0) ? annualTaxOf(annual0, ssoYear, extra).tax : D(0)).div(12));
+  }
+  const base = annual0.gt(0) ? annualTaxOf(annual0, ssoYear, extra).tax : D(0);
+  const oneOffTax = oneOff.gt(0) ? r2(Decimal.max(annualTaxOf(annual0.plus(oneOff), ssoYear, extra).tax.minus(base), 0)) : D(0);
+  return { regularTax, oneOffTax, tax: regularTax.plus(oneOffTax), annual0, ssoYear, extra: D(extra) };
+}
+
 export type PayInput = {
   payType: "monthly" | "daily";
   baseSalary: Decimal.Value;
@@ -91,9 +128,14 @@ export type PayInput = {
   absentDays: number;
   paidHolidays: number;
   lateMinutes: number;
-  otUnits: Decimal.Value; // ผลรวม ชั่วโมง × อัตรา (เช่น 2 ชม. × 1.5 = 3)
+  /** OT ที่อนุมัติแล้ว แยกตามอัตรา */
+  otLines: Array<{ rate: Decimal.Value; hours: Decimal.Value }>;
+  /** ตัวหารค่าจ้างต่อชั่วโมง (ตั้งค่า OT) — ค่าเริ่มต้น 30 วัน × 8 ชม. */
+  otDivisorDays?: number;
+  otHoursPerDay?: Decimal.Value;
   allowance: Decimal.Value;
   otherIncome: Decimal.Value;
+  bonus?: Decimal.Value;
   otherDeduction: Decimal.Value;
   ssoEnabled: boolean;
   ssoRate: Decimal.Value;
@@ -110,37 +152,48 @@ export type PayInput = {
 export function calcPay(i: PayInput) {
   const base = D(i.baseSalary);
   let earned: Decimal;
-  let hourly: Decimal;
   if (i.payType === "monthly") {
     const daily = base.div(30);
-    hourly = daily.div(8);
     const fullMonth = i.employedCalendarDays >= i.daysInMonth;
     earned = fullMonth ? base : daily.mul(i.employedCalendarDays);
     earned = earned.minus(daily.mul(i.absentDays + i.unpaidLeaveDays));
   } else {
-    hourly = base.div(8);
     earned = base.mul(i.workedDays + i.paidLeaveDays + i.paidHolidays);
   }
   earned = r2(Decimal.max(earned, 0));
-  const otAmount = r2(hourly.mul(D(i.otUnits)));
+  const hourly = hourlyRate(i.payType, base, { otDivisorDays: i.otDivisorDays ?? 30, otHoursPerDay: String(i.otHoursPerDay ?? 8) });
+  const ot = otLinesAmount(hourly, i.otLines);
+  const otAmount = ot.total;
   // นโยบายบริษัท: มาสาย "ไม่หักเงิน" เด็ดขาด (บันทึกนาทีที่สายไว้ดูวินัยเท่านั้น)
   const lateDeduction = D(0);
   const allowance = r2(D(i.allowance));
   const otherIncome = r2(D(i.otherIncome));
+  const bonus = r2(D(i.bonus ?? 0));
   const otherDeduction = r2(D(i.otherDeduction));
-  const gross = earned.plus(otAmount).plus(allowance).plus(otherIncome);
+  const gross = earned.plus(otAmount).plus(allowance).plus(otherIncome).plus(bonus);
+  // ประกันสังคมคิดจากค่าจ้างเท่านั้น (ไม่รวม OT โบนัส รายได้อื่น)
   const sso = i.ssoEnabled ? calcSso(Decimal.max(earned.minus(lateDeduction), 0), i.ssoRate, i.ssoMinBase, i.ssoMaxBase) : D(0);
   const taxable = Decimal.max(gross.minus(lateDeduction), 0);
-  const tax = i.month
-    ? cumulativeWithholding({ month: i.month, taxable, sso, extraAnnualAllowance: i.extraTaxAllowance, ytd: i.ytd })
-    : monthlyWithholding(taxable, sso, i.extraTaxAllowance);
+  const oneOff = Decimal.min(otherIncome.plus(bonus), taxable);
+  const w = withholdingSplit({
+    regular: taxable.minus(oneOff),
+    oneOff,
+    sso,
+    extraAnnualAllowance: i.extraTaxAllowance,
+    ...(i.month ? { month: i.month, ytd: i.ytd } : {}),
+  });
+  const tax = w.tax;
   const net = gross.minus(lateDeduction).minus(sso).minus(tax).minus(otherDeduction);
   const s = (v: Decimal) => v.toFixed(2);
   return {
     earnedSalary: s(earned),
     otAmount: s(otAmount),
+    otDetail: ot.detail,
     allowance: s(allowance),
     otherIncome: s(otherIncome),
+    bonus: s(bonus),
+    bonusTax: s(w.oneOffTax),
+    taxBasis: { annual: s(w.annual0), sso: s(w.ssoYear), extra: s(w.extra) },
     lateDeduction: s(lateDeduction),
     sso: s(sso),
     tax: s(tax),
@@ -148,4 +201,15 @@ export function calcPay(i: PayInput) {
     gross: s(gross),
     net: s(net),
   };
+}
+
+/**
+ * ประมาณภาษีของโบนัสก้อนหนึ่ง จากฐานภาษีทั้งปีของงวด (taxBasis) — ใช้ได้ทั้งฝั่งหน้าเว็บและเซิร์ฟเวอร์
+ * = ภาษีทั้งปีเมื่อรวมโบนัส − ภาษีทั้งปีเมื่อไม่รวม (นับรายได้อื่นของงวดเดียวกันเป็นฐานไว้แล้ว)
+ */
+export function estimateBonusTax(basis: { annual: string; sso: string; extra: string }, otherIncome: number, bonus: number) {
+  if (!(bonus > 0)) return 0;
+  const base = D(basis.annual).plus(otherIncome || 0);
+  const t = (x: Decimal) => annualTaxOf(x, basis.sso, basis.extra).tax;
+  return r2(Decimal.max(t(base.plus(bonus)).minus(t(base)), 0)).toNumber();
 }

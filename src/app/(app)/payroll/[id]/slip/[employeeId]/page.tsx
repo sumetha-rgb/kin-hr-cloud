@@ -31,7 +31,7 @@ function Lines({
   title: string;
   icon: IconName;
   tone: "in" | "out";
-  rows: Array<[string, string | Decimal]>;
+  rows: Array<[string, string | Decimal, string?]>;
   total: string | Decimal;
   totalLabel: string;
 }) {
@@ -45,9 +45,12 @@ function Lines({
         {title}
       </h3>
       <dl className="space-y-2 text-[15px] sm:text-sm">
-        {shown.map(([k, v]) => (
+        {shown.map(([k, v, sub]) => (
           <div key={k} className="flex items-baseline justify-between gap-3">
-            <dt className="text-stone-600">{k}</dt>
+            <dt className="text-stone-600">
+              {k}
+              {sub && <span className="block text-xs whitespace-pre-line text-stone-400">{sub}</span>}
+            </dt>
             <dd className="font-medium text-brand-900 tabular-nums">{fmtMoney(v as string)}</dd>
           </div>
         ))}
@@ -104,18 +107,21 @@ export default async function SlipPage({ params }: { params: Promise<{ id: strin
   };
   const final = run.status === "finalized";
 
-  const incomes: Array<[string, string]> = [
+  // OT แยกตามอัตรา เช่น "2 ชม. × 1.5 เท่า = 437.50"
+  const otSub = (i.otDetail ?? []).map((d) => `${Number(d.hours)} ชม. × ${Number(d.rate)} เท่า = ${fmtMoney(d.amount)}`).join("\n");
+  const incomes: Array<[string, string, string?]> = [
     [i.payType === "monthly" ? "เงินเดือน" : `ค่าจ้างรายวัน (${i.workedDays} วัน)`, i.earnedSalary],
-    [`ค่าล่วงเวลา (OT ${Number(i.otHours)} ชม.)`, i.otAmount],
+    [`ค่าล่วงเวลา (OT ${Number(i.otHours)} ชม.)`, i.otAmount, otSub || undefined],
     ["เงินเพิ่มประจำ", i.allowance],
-    ["รายได้อื่น", i.otherIncome],
+    ["โบนัส", i.bonus, i.bonusNote ?? undefined],
+    ["รายได้อื่น", i.otherIncome, i.otherIncomeNote ?? undefined],
   ];
-  const deductions: Array<[string, string]> = [
+  const deductions: Array<[string, string, string?]> = [
     ["ประกันสังคม", i.sso],
-    ["ภาษีหัก ณ ที่จ่าย", i.tax],
+    ["ภาษีหัก ณ ที่จ่าย", i.tax, Number(i.bonusTax) > 0 ? `รวมภาษีของโบนัส/รายได้อื่น ${fmtMoney(i.bonusTax)}` : undefined],
     // มาสายไม่หักเงิน — แสดงเฉพาะสลิปเก่าที่เคยหักไว้
     ...(Number(i.lateDeduction) > 0 ? [[`หักมาสาย (${i.lateMinutes} นาที)`, i.lateDeduction] as [string, string]] : []),
-    ["รายหักอื่น", i.otherDeduction],
+    ["รายหักอื่น", i.otherDeduction, i.otherDeductionNote ?? undefined],
   ];
   const totalDeduct = deductions.reduce((a, [, v]) => a.plus(v), new Decimal(0));
   const leave = Number(i.paidLeaveDays) + Number(i.unpaidLeaveDays);

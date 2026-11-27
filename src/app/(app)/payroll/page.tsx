@@ -3,11 +3,12 @@ import Link from "next/link";
 import { db } from "@/db";
 import { payrollItems, payrollRuns } from "@/db/schema";
 import { SubmitButton } from "@/components/submit-button";
-import { Badge, Card, Field, Flash, Input, PageHeader, Select, Table, btn } from "@/components/ui";
+import { Badge, Card, Field, Flash, Input, PageHeader, Select, Table } from "@/components/ui";
 import { requireRole } from "@/lib/auth";
 import { bkkDateStr, fmtDateTime, fmtMonth } from "@/lib/time";
 import { fmtMoney } from "@/lib/util";
 import { createRun } from "./actions";
+import { PayrollTabs } from "./payroll-tabs";
 
 export const metadata = { title: "Payroll" };
 
@@ -27,12 +28,8 @@ export default async function PayrollPage({ searchParams }: { searchParams: Prom
       <PageHeader
         title="เงินเดือน"
         subtitle="คำนวณเงินเดือนรายงวด ปิดงวด และออกสลิป"
-        actions={
-          <Link href="/payroll/tax" className={btn.secondary}>
-            ภาษีทั้งปี / 50 ทวิ
-          </Link>
-        }
       />
+      <PayrollTabs />
       <Flash ok={sp.ok} error={sp.error} />
       <div className="grid gap-5 lg:grid-cols-[1fr_320px]">
         <Table head={["งวด", "จำนวนคน", "รายได้รวม", "จ่ายสุทธิ", "สถานะ", "คำนวณล่าสุด"]} empty={!runs.length}>

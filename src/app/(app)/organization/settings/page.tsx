@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { Icon } from "@/components/icons";
 import { SubmitButton } from "@/components/submit-button";
 import { Card, Field, Flash, Input, Textarea } from "@/components/ui";
@@ -45,23 +46,16 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
             </Field>
           </div>
         </Card>
-        <Card title="ประกันสังคม">
-          <div className="grid gap-3 sm:grid-cols-3">
-            <Field label="อัตราเงินสมทบ (%)">
-              <Input name="ssoRate" type="number" step="0.01" defaultValue={s.ssoRate} />
-            </Field>
-            <Field label="ฐานค่าจ้างต่ำสุด (บาท)">
-              <Input name="ssoMinBase" type="number" step="0.01" defaultValue={s.ssoMinBase} />
-            </Field>
-            <Field label="ฐานค่าจ้างสูงสุด (บาท)">
-              <Input name="ssoMaxBase" type="number" step="0.01" defaultValue={s.ssoMaxBase} />
-            </Field>
-          </div>
-          <p className="mt-2 flex items-start gap-1.5 text-xs text-amber-700">
-            <Icon name="alert" className="size-4" />
-            ตรวจสอบเพดานค่าจ้างตามประกาศสำนักงานประกันสังคมฉบับล่าสุดก่อนคำนวณเงินเดือน (มีแผนปรับเพดานขึ้นเป็นขั้น ๆ)
-          </p>
-        </Card>
+        <Link
+          href="/payroll/settings"
+          className="flex items-center justify-between gap-3 rounded-2xl border border-brand-200 bg-brand-50/60 px-4 py-3 text-sm transition hover:bg-brand-50"
+        >
+          <span>
+            <span className="block font-medium text-brand-900">ประกันสังคม วันจ่ายเงินเดือน และ OT</span>
+            <span className="block text-xs text-stone-500">ย้ายไปอยู่ที่ เงินเดือน › ตั้งค่าเงินเดือน</span>
+          </span>
+          <Icon name="chevronRight" className="size-4 text-brand-400" />
+        </Link>
         <Card title="การลงเวลา" subtitle="มาสายไม่หักเงิน — ระบบบันทึกนาทีที่สายไว้ดูประวัติและออกใบเตือนเท่านั้น">
           <div className="space-y-3">
             <Field label="ความแม่นยำ GPS ที่ยอมรับ (เมตร)" hint="ถ้า GPS มือถือคลาดเคลื่อนมากกว่านี้ จะไม่ให้ลงเวลา" className="max-w-xs">

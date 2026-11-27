@@ -1,6 +1,9 @@
-import { asc } from "drizzle-orm";
+import { asc, eq } from "drizzle-orm";
 import { db } from "@/db";
-import { leaveTypes } from "@/db/schema";
+import { employees, leaveTypes } from "@/db/schema";
+import { hourlyRate, normRate, otOptionsOf } from "@/lib/ot";
+import { getSettings } from "@/lib/payroll-run";
+import { OtEstimate } from "./ot-estimate";
 import { SubmitButton } from "@/components/submit-button";
 import { Card, Checkbox, Field, Flash, Input, Select, Tabs, Textarea } from "@/components/ui";
 import { requireUser } from "@/lib/auth";
@@ -14,7 +17,15 @@ export default async function NewRequest({ searchParams }: { searchParams: Promi
   const sp = await searchParams;
   if (!u.employeeId) return <p className="text-stone-500">บัญชีนี้ไม่ได้ผูกกับพนักงาน</p>;
   const type = sp.type === "ot" || sp.type === "time_correction" ? sp.type : "leave";
-  const lts = await db.select().from(leaveTypes).orderBy(asc(leaveTypes.id));
+  const [lts, settings, [me]] = await Promise.all([
+    db.select().from(leaveTypes).orderBy(asc(leaveTypes.id)),
+    getSettings(),
+    db.select({ payType: employees.payType, baseSalary: employees.baseSalary }).from(employees).where(eq(employees.id, u.employeeId)),
+  ]);
+  const otOpts = otOptionsOf(settings)
+    .filter((o) => o.enabled)
+    .map((o) => ({ ...o, rate: normRate(o.rate) }));
+  const hourly = me ? hourlyRate(me.payType, me.baseSalary, settings).toNumber() : 0;
   const today = bkkDateStr();
 
   return (
@@ -61,19 +72,15 @@ export default async function NewRequest({ searchParams }: { searchParams: Promi
                   <Input type="number" name="otHours" step="0.5" min={0.5} max={16} required defaultValue={2} />
                 </Field>
               </div>
-              {/* ค่าอัตราเหมือนเดิม (ใช้คิดเงิน) เปลี่ยนแค่ข้อความให้เลือกจากช่วงที่ทำงาน */}
+              {/* ตัวเลือกและอัตรามาจากหน้า เงินเดือน > ตั้งค่า OT */}
               <Field label="ทำ OT ช่วงไหน">
                 <Select
                   name="otRate"
-                  defaultValue="1.5"
-                  options={[
-                    { value: "1.5", label: "หลังเลิกงาน ในวันทำงานปกติ (1.5 เท่า)" },
-                    { value: "1.0", label: "มาทำงานในวันหยุด — พนักงานรายเดือน (1 เท่า)" },
-                    { value: "2.0", label: "มาทำงานในวันหยุด — พนักงานรายวัน (2 เท่า)" },
-                    { value: "3.0", label: "ทำเกินเวลาในวันหยุด (3 เท่า)" },
-                  ]}
+                  defaultValue={otOpts.some((o) => o.rate === "1.5") ? "1.5" : otOpts[0]?.rate}
+                  options={otOpts.map((o) => ({ value: o.rate, label: `${o.label} (${Number(o.rate)} เท่า)` }))}
                 />
               </Field>
+              {hourly > 0 && <OtEstimate hourly={hourly} />}
               <Field label="งานที่ทำ">
                 <Textarea name="reason" required />
               </Field>

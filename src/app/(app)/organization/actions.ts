@@ -8,7 +8,7 @@ import { branches, companySettings, departments, employees, holidays, leaveTypes
 import { promoteHeads } from "@/lib/approval";
 import { audit } from "@/lib/audit";
 import { requireRole } from "@/lib/auth";
-import { parseForm, zBool, zDate, zMoney, zOptInt, zTime } from "@/lib/form";
+import { parseForm, zBool, zDate, zOptInt, zTime } from "@/lib/form";
 import { withMsg } from "@/lib/util";
 
 const guard = () => requireRole("admin", "hr");
@@ -210,9 +210,6 @@ export async function saveSettings(fd: FormData) {
       name: z.string().min(1),
       taxId: z.string().optional(),
       address: z.string().optional(),
-      ssoRate: z.coerce.number().min(0).max(20).transform((n) => n.toFixed(2)),
-      ssoMinBase: zMoney,
-      ssoMaxBase: zMoney,
       maxGpsAccuracyM: z.coerce.number().int().min(10).max(2000),
     }),
     fd,

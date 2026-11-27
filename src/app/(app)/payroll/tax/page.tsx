@@ -6,6 +6,7 @@ import { Icon } from "@/components/icons";
 import { SubmitButton } from "@/components/submit-button";
 import { StepNav } from "@/components/filter-bar";
 import { Card, Flash, PageHeader } from "@/components/ui";
+import { PayrollTabs } from "../payroll-tabs";
 import { requireRole } from "@/lib/auth";
 import { annualTaxSummary } from "@/lib/payroll-run";
 import { bkkDateStr } from "@/lib/time";
@@ -38,6 +39,7 @@ export default async function TaxYearPage({ searchParams }: { searchParams: Prom
         subtitle="ยอดยกมาก่อนใช้ระบบ · เงินได้และภาษีสะสม · พิมพ์หนังสือรับรองการหักภาษี (50 ทวิ)"
         actions={<StepNav prev={`?year=${year - 1}`} next={`?year=${year + 1}`} label={`ปี ${year + 543}`} />}
       />
+      <PayrollTabs />
       <Flash ok={sp.ok} error={sp.error} />
 
       <Card className="mb-5" title="ระบบหักภาษีอย่างไร">
