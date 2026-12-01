@@ -40,11 +40,15 @@ function getPosition(): Promise<Pos> {
 
 function explain(e: unknown): string {
   if (e instanceof WebAuthnError) {
-    if (e.code === "ERROR_CEREMONY_ABORTED") return "ยังไม่ได้สแกน — กดปุ่มแล้วสแกนนิ้วหรือใบหน้าอีกครั้ง";
+    if (e.code === "ERROR_CEREMONY_ABORTED") return "ยังไม่ได้ยืนยันตัวตน — กดปุ่มแล้วสแกนนิ้ว ใบหน้า หรือใส่รหัสปลดล็อกเครื่องอีกครั้ง";
     if (e.code === "ERROR_AUTHENTICATOR_PREVIOUSLY_REGISTERED") return "มือถือเครื่องนี้ลงทะเบียนไว้แล้ว กดลงเวลาได้เลย";
     if (e.code === "ERROR_INVALID_DOMAIN") return "เปิดลิงก์ไม่ถูกต้อง — เปิดจากไอคอนแอป KIN HR หรือลิงก์ที่ฝ่ายบุคคลส่งให้";
   }
-  if (e instanceof Error && e.name === "NotAllowedError") return "ยังไม่ได้สแกน หรือช้าเกินไป — กดปุ่มแล้วสแกนนิ้วหรือใบหน้าอีกครั้ง";
+  if (e instanceof Error && e.name === "NotAllowedError")
+    return "ยังไม่ได้ยืนยันตัวตน หรือช้าเกินไป — กดปุ่มอีกครั้ง แล้วสแกนนิ้ว ใบหน้า หรือใส่รหัสปลดล็อกเครื่อง · ถ้ามือถือยังไม่ได้ตั้งรหัสล็อกหน้าจอ ต้องตั้งก่อน";
+  // มือถือไม่มีทั้งเซนเซอร์และรหัสล็อกหน้าจอ
+  if (e instanceof Error && (e.name === "NotSupportedError" || e.name === "SecurityError"))
+    return "มือถือเครื่องนี้ยังยืนยันตัวตนไม่ได้ — ตั้งรหัสล็อกหน้าจอ (PIN หรือรูปแบบ) ในการตั้งค่ามือถือก่อน แล้วลองใหม่";
   const msg = e instanceof Error ? e.message : String(e);
   // ข้อความจากระบบเป็นภาษาไทยอยู่แล้ว · ข้อความดิบจากเบราว์เซอร์ (อังกฤษ) ไม่แสดงให้พนักงานเห็น
   if (/[฀-๿]/.test(msg)) return msg;
@@ -170,7 +174,7 @@ export function CheckinClient({
   }
 
   const busy = phase !== "idle";
-  const phaseText = { idle: "", locating: "กำลังหาตำแหน่ง…", scanning: "สแกนนิ้ว หรือสแกนใบหน้า…", saving: "กำลังบันทึก…" }[phase];
+  const phaseText = { idle: "", locating: "กำลังหาตำแหน่ง…", scanning: "สแกนนิ้ว ใบหน้า หรือใส่รหัสปลดล็อกเครื่อง…", saving: "กำลังบันทึก…" }[phase];
   const isOut = next === "out";
   const showDone = !!doneToday && !isOut && !again;
 
@@ -217,7 +221,7 @@ export function CheckinClient({
         <div className="flex gap-3 rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-800">
           <Icon name="alert" className="mt-0.5 size-5" />
           <p>
-            เปิดหน้านี้แล้วสแกนนิ้วหรือใบหน้าไม่ได้ — ใช้มือถือที่ตั้งสแกนนิ้วหรือใบหน้าไว้ และเปิดด้วย Safari หรือ Chrome · ถ้าเปิดจาก LINE ให้กดปุ่มเมนูมุมขวาบน แล้วเลือก
+            เบราว์เซอร์นี้ยืนยันตัวตนไม่ได้ — เปิดด้วย Safari (iPhone) หรือ Chrome (Android) บนมือถือที่ตั้งรหัสล็อกหน้าจอไว้ · ถ้าเปิดจาก LINE ให้กดปุ่มเมนูมุมขวาบน แล้วเลือก
             &quot;เปิดในเบราว์เซอร์&quot;
           </p>
         </div>
@@ -230,7 +234,7 @@ export function CheckinClient({
             <Icon name="finger" className="size-9" />
           </span>
           <h2 className="mt-4 text-lg font-semibold text-brand-900">ลงทะเบียนมือถือเพื่อลงเวลา</h2>
-          <p className="mt-1 text-sm text-stone-500">ทำครั้งเดียวบนมือถือของคุณเอง ใช้นิ้วหรือใบหน้าที่ตั้งไว้ในเครื่อง ข้อมูลไม่ออกจากมือถือ</p>
+          <p className="mt-1 text-sm text-stone-500">ทำครั้งเดียวบนมือถือของคุณเอง ใช้นิ้ว ใบหน้า หรือรหัสปลดล็อกเครื่องที่ตั้งไว้ ข้อมูลไม่ออกจากมือถือ</p>
           <button
             disabled={busy || supported === false}
             onClick={register}
@@ -238,6 +242,7 @@ export function CheckinClient({
           >
             {busy ? phaseText : "ลงทะเบียนมือถือเครื่องนี้"}
           </button>
+          <NoBiometricHelp />
         </section>
       ) : showDone ? (
         /* วันนี้เข้า-ออกครบแล้ว */
@@ -301,7 +306,7 @@ export function CheckinClient({
                   เข้างานเมื่อ <b className="tabular-nums">{inAt} น.</b> · ทำงานมาแล้ว {elapsedSince(inAt, now)}
                 </>
               ) : (
-                "แตะปุ่ม แล้วสแกนนิ้วหรือใบหน้าเพื่อเข้างาน"
+                "แตะปุ่ม แล้วสแกนนิ้ว ใบหน้า หรือใส่รหัสปลดล็อกเครื่อง"
               )}
             </p>
             {again && (
@@ -326,5 +331,28 @@ export function CheckinClient({
         </div>
       )}
     </div>
+  );
+}
+
+/** คำแนะนำสำหรับมือถือที่ไม่มีสแกนนิ้ว/ใบหน้า — ใช้รหัสปลดล็อกเครื่องแทนได้ */
+function NoBiometricHelp() {
+  return (
+    <details className="mt-4 rounded-2xl bg-brand-50/70 px-4 py-3 text-left text-sm text-brand-900 [&_summary::-webkit-details-marker]:hidden">
+      <summary className="flex cursor-pointer list-none items-center justify-between gap-2 font-medium">
+        มือถือไม่มีสแกนนิ้วหรือสแกนใบหน้า?
+        <Icon name="chevronRight" className="size-4 shrink-0 rotate-90 text-brand-500" />
+      </summary>
+      <div className="mt-2 space-y-2 text-[13px] leading-relaxed text-stone-600">
+        <p>
+          ใช้ได้เหมือนกัน — ตอนลงเวลามือถือจะให้ใส่ <b className="text-brand-900">PIN รูปแบบ หรือรหัสผ่านปลดล็อกเครื่อง</b> แทน ขอแค่ตั้งรหัสล็อกหน้าจอไว้
+        </p>
+        <p>
+          <b className="text-brand-900">iPhone:</b> ตั้งค่า › Face ID และรหัส (หรือ Touch ID และรหัส) › เปิดใช้รหัส
+          <br />
+          <b className="text-brand-900">Android:</b> ตั้งค่า › ความปลอดภัย › ล็อกหน้าจอ › เลือก PIN หรือรูปแบบ
+        </p>
+        <p>ตั้งเสร็จแล้วกลับมากด &quot;ลงทะเบียนมือถือเครื่องนี้&quot; · ถ้าไม่มีสมาร์ตโฟน ให้แจ้งฝ่ายบุคคลเพื่อบันทึกเวลาให้</p>
+      </div>
+    </details>
   );
 }

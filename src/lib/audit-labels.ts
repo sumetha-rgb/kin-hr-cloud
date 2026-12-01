@@ -46,6 +46,7 @@ export const AUDIT_ENTITY: Record<string, string> = {
   payroll_run: "งวดเงินเดือน",
   tax_opening: "ยอดยกมาภาษี",
   payroll_bonus: "โบนัส",
+  tax_allowance: "แบบแจ้งค่าลดหย่อน (ล.ย.01)",
   ot_settings: "ตั้งค่า OT",
   license: "ใบอนุญาต/ใบรับรอง",
   certificate: "หนังสือรับรอง",

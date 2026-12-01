@@ -1,17 +1,18 @@
-import { asc, ne, or, gte } from "drizzle-orm";
+import { asc, desc, eq, gte, or } from "drizzle-orm";
 import Link from "next/link";
 import { db } from "@/db";
-import { employees } from "@/db/schema";
+import { employees, taxAllowanceClaims } from "@/db/schema";
 import { Icon } from "@/components/icons";
 import { SubmitButton } from "@/components/submit-button";
 import { StepNav } from "@/components/filter-bar";
-import { Card, Flash, PageHeader } from "@/components/ui";
+import { Badge, Card, Flash, PageHeader } from "@/components/ui";
 import { PayrollTabs } from "../payroll-tabs";
 import { requireRole } from "@/lib/auth";
 import { annualTaxSummary } from "@/lib/payroll-run";
-import { bkkDateStr } from "@/lib/time";
+import { bkkDateStr, fmtDateTime } from "@/lib/time";
+import { CLAIM_STATUS, computeAllowance } from "@/lib/tax-allowance";
 import { fmtMoney, fullName } from "@/lib/util";
-import { saveOpenings } from "../actions";
+import { decideAllowance, saveOpenings } from "../actions";
 import { activeStaff } from "@/lib/scope";
 
 export const metadata = { title: "ภาษีทั้งปี" };
@@ -22,14 +23,21 @@ export default async function TaxYearPage({ searchParams }: { searchParams: Prom
   await requireRole("admin", "hr");
   const sp = await searchParams;
   const year = Number(sp.year) || Number(bkkDateStr().slice(0, 4));
-  const [emps, sum] = await Promise.all([
+  const [emps, sum, claims] = await Promise.all([
     db
       .select()
       .from(employees)
       .where(or(activeStaff, gte(employees.endDate, `${year}-01-01`)))
       .orderBy(asc(employees.code)),
     annualTaxSummary(year),
+    db
+      .select({ c: taxAllowanceClaims, e: employees })
+      .from(taxAllowanceClaims)
+      .innerJoin(employees, eq(taxAllowanceClaims.employeeId, employees.id))
+      .where(eq(taxAllowanceClaims.year, year))
+      .orderBy(desc(taxAllowanceClaims.submittedAt)),
   ]);
+  const pendingClaims = claims.filter(({ c }) => c.status === "pending").length;
   const totals = [...sum.values()].reduce((a, v) => ({ income: a.income + Number(v.total.income), tax: a.tax + Number(v.total.tax) }), { income: 0, tax: 0 });
 
   return (
@@ -41,6 +49,97 @@ export default async function TaxYearPage({ searchParams }: { searchParams: Prom
       />
       <PayrollTabs />
       <Flash ok={sp.ok} error={sp.error} />
+
+      <Card className="mb-5" title={`เอกสารสิ้นปีภาษี ${year + 543}`} subtitle={`ยื่นภายในสิ้นเดือน ก.พ. ${year + 544} · ใช้ข้อมูลจากงวดที่ปิดแล้วและยอดยกมา`}>
+        <div className="grid gap-3 sm:grid-cols-3">
+          {[
+            { href: `/api/reports/pnd1k?year=${year}`, t: "ภ.ง.ด.1ก", d: "สรุปเงินได้และภาษีที่หักทั้งปี ของพนักงานทุกคน (ไฟล์ Excel)" },
+            { href: `/api/reports/wcf?year=${year}`, t: "ค่าจ้างทั้งปี กท.20ก", d: "ยอดค่าจ้างรายคนและรวม สำหรับกองทุนเงินทดแทน (ไม่เกิน 240,000/คน)" },
+            { href: "#employees", t: "50 ทวิ รายคน", d: "พิมพ์จากตารางด้านล่าง หรือพนักงานพิมพ์เองที่หน้าสลิปเงินเดือน" },
+          ].map((x) => (
+            <a key={x.t} href={x.href} className="rounded-2xl border border-brand-200 px-4 py-3 transition hover:border-brand-300 hover:bg-brand-50">
+              <span className="flex items-center gap-1.5 font-semibold text-brand-900">
+                <Icon name="document" className="size-4 text-brand-500" />
+                {x.t}
+              </span>
+              <span className="mt-0.5 block text-xs text-stone-500">{x.d}</span>
+            </a>
+          ))}
+        </div>
+      </Card>
+
+      <Card
+        className="mb-5 scroll-mt-6"
+        title={<span id="allowance">แบบแจ้งค่าลดหย่อน (ล.ย.01) ปี {year + 543}</span>}
+        subtitle="พนักงานกรอกในแอป · ตรวจหลักฐานแล้วอนุมัติ ระบบจะตั้งเป็นค่าลดหย่อนเพิ่มเติมของพนักงาน (กด คำนวณใหม่ ในงวดที่ยังไม่ปิด)"
+        actions={pendingClaims > 0 ? <Badge tone="amber">{`รอตรวจ ${pendingClaims}`}</Badge> : undefined}
+        padded={false}
+      >
+        {claims.length === 0 ? (
+          <p className="px-5 pb-5 text-sm text-stone-500">ยังไม่มีพนักงานแจ้ง · พนักงานแจ้งได้ที่ สลิปเงินเดือน › แจ้งค่าลดหย่อนภาษี</p>
+        ) : (
+          <div className="divide-y divide-brand-100 border-t border-brand-100">
+            {claims.map(({ c, e }) => {
+              const st = CLAIM_STATUS[c.status];
+              const monthly = e.payType === "monthly" ? Number(e.baseSalary) : Number(e.baseSalary) * 26;
+              const { lines } = computeAllowance(c.items, (monthly + Number(e.monthlyAllowance)) * 12);
+              return (
+                <details key={c.id} open={c.status === "pending"} className="px-5 py-3">
+                  <summary className="flex cursor-pointer list-none flex-wrap items-center justify-between gap-2">
+                    <span>
+                      <span className="font-medium text-brand-900">{fullName(e)}</span>{" "}
+                      <span className="text-xs text-stone-500">
+                        {e.code} · ส่ง {fmtDateTime(c.submittedAt)}
+                      </span>
+                    </span>
+                    <span className="flex items-center gap-2">
+                      <b className="tabular-nums text-brand-900">{fmtMoney(c.total)}</b>
+                      <Badge tone={st.tone}>{st.label}</Badge>
+                    </span>
+                  </summary>
+                  <div className="mt-3 grid gap-4 lg:grid-cols-[1fr_320px]">
+                    <div className="text-sm">
+                      <ul className="space-y-1">
+                        {lines.map((l) => (
+                          <li key={l.key} className="flex justify-between gap-3">
+                            <span className="text-stone-600">
+                              {l.label}
+                              {l.allowed < l.claimed && <span className="text-xs text-amber-700"> (ขอ {fmtMoney(l.claimed)} เกินเพดาน)</span>}
+                            </span>
+                            <span className="font-medium tabular-nums">{fmtMoney(l.allowed)}</span>
+                          </li>
+                        ))}
+                      </ul>
+                      {c.otherNote && <p className="mt-2 rounded-xl bg-brand-50 px-3 py-2 text-xs text-brand-900">หมายเหตุพนักงาน: {c.otherNote}</p>}
+                      <p className="mt-2 text-xs text-stone-500">ค่าลดหย่อนเพิ่มเติมที่ใช้อยู่ตอนนี้: {fmtMoney(e.extraTaxAllowance)} บาท/ปี</p>
+                    </div>
+                    <form action={decideAllowance} className="space-y-2 rounded-2xl bg-brand-50/60 p-3">
+                      <input type="hidden" name="claimId" value={c.id} />
+                      <input type="hidden" name="year" value={year} />
+                      <label className="block text-xs text-stone-600">
+                        ยอดที่อนุมัติ (บาท/ปี)
+                        <input name="total" inputMode="decimal" defaultValue={Number(c.total)} className={cell} />
+                      </label>
+                      <label className="block text-xs text-stone-600">
+                        หมายเหตุถึงพนักงาน
+                        <input name="hrNote" defaultValue={c.hrNote ?? ""} maxLength={300} placeholder="เช่น ขาดใบเสร็จเบี้ยประกัน" className={cell.replace("text-right", "text-left")} />
+                      </label>
+                      <div className="flex gap-2">
+                        <SubmitButton name="decision" value="approved">
+                          อนุมัติ
+                        </SubmitButton>
+                        <SubmitButton name="decision" value="rejected" variant="ghost" confirm="ไม่อนุมัติแบบแจ้งค่าลดหย่อนนี้?" confirmLabel="ไม่อนุมัติ">
+                          ไม่อนุมัติ
+                        </SubmitButton>
+                      </div>
+                    </form>
+                  </div>
+                </details>
+              );
+            })}
+          </div>
+        )}
+      </Card>
 
       <Card className="mb-5" title="ระบบหักภาษีอย่างไร">
         <ul className="list-disc space-y-1 pl-5 text-sm text-stone-600">
@@ -58,7 +157,7 @@ export default async function TaxYearPage({ searchParams }: { searchParams: Prom
         </ul>
       </Card>
 
-      <form action={saveOpenings}>
+      <form action={saveOpenings} id="employees" className="scroll-mt-6">
         <input type="hidden" name="year" value={year} />
         <div className="overflow-hidden rounded-3xl border border-brand-200/80 bg-white shadow-card">
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-brand-100 px-4 py-3 sm:px-5">

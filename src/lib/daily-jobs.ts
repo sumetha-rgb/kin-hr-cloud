@@ -1,13 +1,29 @@
-import { and, eq, gte, inArray, isNotNull, lte, ne, or, sql } from "drizzle-orm";
+import {
+  and,
+  eq,
+  gte,
+  inArray,
+  isNotNull,
+  lte,
+  ne,
+  or,
+  sql,
+} from "drizzle-orm";
 import { db } from "@/db";
-import { companySettings, employeeLicenses, employees, requests } from "@/db/schema";
+import {
+  companySettings,
+  employeeLicenses,
+  employees,
+  requests,
+} from "@/db/schema";
 import { pendingWithStage } from "./approval";
 import { loadAttendance } from "./attendance-data";
 import { LICENSE_REMIND_DAYS } from "./license";
 import { hrUserIds, notify, userIdsOfEmployees } from "./notify";
+import { ssoInDue, ssoOutDue } from "./tax-docs";
 import { addDays, bkkDateStr, fmtDate } from "./time";
 import { fullName, REQUEST_TYPE_LABEL } from "./util";
-import { activeStaff } from "@/lib/scope";
+import { activeStaff, branchVisible } from "@/lib/scope";
 
 /** คำขอค้างที่หัวหน้านานกว่านี้ → แจ้ง HR */
 const STALE_DAYS = 2;
@@ -17,6 +33,7 @@ const STALE_DAYS = 2;
  *  1) สรุปคำขอรออนุมัติให้ผู้อนุมัติแต่ละคน + แจ้ง HR เมื่อคำขอค้างที่หัวหน้าเกิน 2 วัน
  *  2) เตือนใบอนุญาต/ใบรับรองใกล้หมดอายุ (60 / 30 / 7 / วันหมดอายุ)
  *  3) เตือนพนักงานที่เมื่อวานสแกนเข้าแต่ไม่ได้สแกนออก ให้ขอแก้เวลา
+ *  4) เตือน HR แจ้งเข้า/ออกประกันสังคม (เหลือ 7 / 3 วัน และวันครบกำหนด)
  * กันรันซ้ำ: จองวันที่ใน company_settings แบบอะตอมมิก — ถ้าวันนี้รันไปแล้วจะไม่ทำซ้ำ
  */
 export async function runDailyJobs(opts: { force?: boolean } = {}) {
@@ -24,12 +41,27 @@ export async function runDailyJobs(opts: { force?: boolean } = {}) {
   const claimed = await db
     .update(companySettings)
     .set({ dailyJobDate: today })
-    .where(and(eq(companySettings.id, 1), opts.force ? undefined : or(sql`${companySettings.dailyJobDate} is null`, sql`${companySettings.dailyJobDate} < ${today}`)))
+    .where(
+      and(
+        eq(companySettings.id, 1),
+        opts.force
+          ? undefined
+          : or(
+              sql`${companySettings.dailyJobDate} is null`,
+              sql`${companySettings.dailyJobDate} < ${today}`,
+            ),
+      ),
+    )
     .returning({ id: companySettings.id });
   if (!claimed.length) return { skipped: true as const };
 
-  const [approvals, licenses, scanOut] = await Promise.all([remindApprovals(), remindLicenses(today), remindMissingScanOut(today)]);
-  return { skipped: false as const, approvals, licenses, scanOut };
+  const [approvals, licenses, scanOut, sso] = await Promise.all([
+    remindApprovals(),
+    remindLicenses(today),
+    remindMissingScanOut(today),
+    remindSsoFiling(today),
+  ]);
+  return { skipped: false as const, approvals, licenses, scanOut, sso };
 }
 
 let checkedOn = "";
@@ -37,7 +69,13 @@ let checkedOn = "";
 export async function maybeRunDailyJobs() {
   const today = bkkDateStr();
   if (checkedOn === today) return;
-  const hour = Number(new Intl.DateTimeFormat("en-GB", { hour: "2-digit", hourCycle: "h23", timeZone: "Asia/Bangkok" }).format(new Date()));
+  const hour = Number(
+    new Intl.DateTimeFormat("en-GB", {
+      hour: "2-digit",
+      hourCycle: "h23",
+      timeZone: "Asia/Bangkok",
+    }).format(new Date()),
+  );
   if (hour < 8) return;
   checkedOn = today;
   try {
@@ -53,11 +91,18 @@ async function remindApprovals() {
   const all = await pendingWithStage();
   if (!all.length) return 0;
   const hr = await hrUserIds();
-  const empUser = await userIdsOfEmployees([...new Set(all.flatMap((x) => [x.headId, x.actingId]).filter((v): v is number => !!v))]);
+  const empUser = await userIdsOfEmployees([
+    ...new Set(
+      all
+        .flatMap((x) => [x.headId, x.actingId])
+        .filter((v): v is number => !!v),
+    ),
+  ]);
 
   // นับว่าแต่ละคนมีคำขอรอตัดสินกี่รายการ
   const countBy = new Map<number, number>();
-  const add = (uid: number | undefined) => uid && countBy.set(uid, (countBy.get(uid) ?? 0) + 1);
+  const add = (uid: number | undefined) =>
+    uid && countBy.set(uid, (countBy.get(uid) ?? 0) + 1);
   for (const x of all) {
     if (x.stage === "head") {
       add(empUser.get(x.headId!));
@@ -65,19 +110,34 @@ async function remindApprovals() {
     } else for (const h of hr) if (h !== empUser.get(x.e.id)) add(h);
   }
   for (const [uid, n] of countBy)
-    await notify([uid], { kind: "request_new", title: `มีคำขอรอคุณอนุมัติ ${n} รายการ`, body: "สรุปประจำเช้า · ลา OT แก้เวลา", href: "/requests/inbox" });
+    await notify([uid], {
+      kind: "request_new",
+      title: `มีคำขอรอคุณอนุมัติ ${n} รายการ`,
+      body: "สรุปประจำเช้า · ลา OT แก้เวลา",
+      href: "/requests/inbox",
+    });
 
   // ค้างที่หัวหน้าเกิน 2 วัน → แจ้ง HR พร้อมชื่อหัวหน้า
   const cutoff = new Date(Date.now() - STALE_DAYS * 86_400_000);
   const stale = all.filter((x) => x.stage === "head" && x.r.createdAt < cutoff);
   if (stale.length) {
     const heads = await db
-      .select({ id: employees.id, firstName: employees.firstName, lastName: employees.lastName })
+      .select({
+        id: employees.id,
+        firstName: employees.firstName,
+        lastName: employees.lastName,
+      })
       .from(employees)
       .where(inArray(employees.id, [...new Set(stale.map((x) => x.headId!))]));
-    const name = new Map(heads.map((h) => [h.id, `${h.firstName} ${h.lastName}`]));
+    const name = new Map(
+      heads.map((h) => [h.id, `${h.firstName} ${h.lastName}`]),
+    );
     const byHead = new Map<string, number>();
-    for (const x of stale) byHead.set(name.get(x.headId!) ?? "-", (byHead.get(name.get(x.headId!) ?? "-") ?? 0) + 1);
+    for (const x of stale)
+      byHead.set(
+        name.get(x.headId!) ?? "-",
+        (byHead.get(name.get(x.headId!) ?? "-") ?? 0) + 1,
+      );
     await notify(hr, {
       kind: "request_new",
       title: `คำขอค้างที่หัวหน้าเกิน ${STALE_DAYS} วัน: ${stale.length} รายการ`,
@@ -106,16 +166,38 @@ async function remindLicenses(today: string) {
     .select({ l: employeeLicenses, e: employees })
     .from(employeeLicenses)
     .innerJoin(employees, eq(employeeLicenses.employeeId, employees.id))
-    .where(and(isNotNull(employeeLicenses.expiresAt), inArray(employeeLicenses.expiresAt, targets), activeStaff));
+    .where(
+      and(
+        isNotNull(employeeLicenses.expiresAt),
+        inArray(employeeLicenses.expiresAt, targets),
+        activeStaff,
+      ),
+    );
   if (!rows.length) return 0;
   const hr = await hrUserIds();
   const userOf = await userIdsOfEmployees(rows.map((r) => r.e.id));
   for (const { l, e } of rows) {
-    const days = Math.round((Date.parse(l.expiresAt!) - Date.parse(today)) / 86_400_000);
-    const when = days === 0 ? "หมดอายุวันนี้" : `จะหมดอายุในอีก ${days} วัน (${fmtDate(l.expiresAt)})`;
+    const days = Math.round(
+      (Date.parse(l.expiresAt!) - Date.parse(today)) / 86_400_000,
+    );
+    const when =
+      days === 0
+        ? "หมดอายุวันนี้"
+        : `จะหมดอายุในอีก ${days} วัน (${fmtDate(l.expiresAt)})`;
     const self = userOf.get(e.id);
-    if (self) await notify([self], { kind: "system", title: `${l.name} ${when}`, body: "กรุณาต่ออายุและส่งสำเนาให้ฝ่ายบุคคล", href: "/account" });
-    await notify(hr, { kind: "system", title: `ใบอนุญาตใกล้หมดอายุ: ${fullName(e)}`, body: `${l.name} ${when}`, href: `/personnel/${e.id}#licenses` });
+    if (self)
+      await notify([self], {
+        kind: "system",
+        title: `${l.name} ${when}`,
+        body: "กรุณาต่ออายุและส่งสำเนาให้ฝ่ายบุคคล",
+        href: "/account",
+      });
+    await notify(hr, {
+      kind: "system",
+      title: `ใบอนุญาตใกล้หมดอายุ: ${fullName(e)}`,
+      body: `${l.name} ${when}`,
+      href: `/personnel/${e.id}#licenses`,
+    });
   }
   return rows.length;
 }
@@ -124,7 +206,9 @@ async function remindLicenses(today: string) {
 async function remindMissingScanOut(today: string) {
   const y = addDays(today, -1);
   const att = await loadAttendance({ start: y, end: y });
-  const missing = att.filter((a) => a.days[0]?.firstIn && !a.days[0]?.lastOut).map((a) => a.employee);
+  const missing = att
+    .filter((a) => a.days[0]?.firstIn && !a.days[0]?.lastOut)
+    .map((a) => a.employee);
   if (!missing.length) return 0;
   // ข้ามคนที่ยื่นขอแก้เวลาวันนั้นไว้แล้ว
   const already = await db
@@ -156,4 +240,59 @@ async function remindMissingScanOut(today: string) {
     n++;
   }
   return n;
+}
+
+/* -------------------- 4) แจ้งเข้า-ออก ประกันสังคม -------------------- */
+const SSO_REMIND_DAYS = [7, 3, 0];
+async function remindSsoFiling(today: string) {
+  const since = addDays(today, -60);
+  const rows = await db
+    .select()
+    .from(employees)
+    .where(
+      and(
+        branchVisible,
+        or(
+          and(
+            eq(employees.ssoEnabled, true),
+            sql`${employees.ssoInFiledAt} is null`,
+            gte(employees.startDate, since),
+            lte(employees.startDate, today),
+          ),
+          and(
+            sql`${employees.ssoOutFiledAt} is null`,
+            isNotNull(employees.endDate),
+            gte(employees.endDate, since),
+            lte(employees.endDate, today),
+          ),
+        ),
+      ),
+    );
+  const due = (d: string) =>
+    Math.round((Date.parse(d) - Date.parse(today)) / 86_400_000);
+  const items: string[] = [];
+  for (const e of rows) {
+    if (e.ssoEnabled && !e.ssoInFiledAt && e.startDate >= since) {
+      const d = due(ssoInDue(e.startDate));
+      if (SSO_REMIND_DAYS.includes(d))
+        items.push(
+          `แจ้งเข้า ${fullName(e)} ${d ? `เหลือ ${d} วัน` : "ครบกำหนดวันนี้"}`,
+        );
+    }
+    if (e.endDate && !e.ssoOutFiledAt) {
+      const d = due(ssoOutDue(e.endDate));
+      if (SSO_REMIND_DAYS.includes(d))
+        items.push(
+          `แจ้งออก ${fullName(e)} ${d ? `เหลือ ${d} วัน` : "ครบกำหนดวันนี้"}`,
+        );
+    }
+  }
+  if (!items.length) return 0;
+  await notify(await hrUserIds(), {
+    kind: "system",
+    title: `ใกล้ครบกำหนดแจ้งประกันสังคม ${items.length} คน`,
+    body: items.join(" · "),
+    href: "/payroll/sso",
+  });
+  return items.length;
 }

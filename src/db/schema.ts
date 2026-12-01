@@ -167,6 +167,9 @@ export const employees = pgTable(
     // ผู้อนุมัติแทน (หัวหน้าตั้งไว้ระหว่างลา) — มีผลถึงวันที่ actingUntil
     actingApproverId: integer("acting_approver_id").references((): AnyPgColumn => employees.id, { onDelete: "set null" }),
     actingUntil: date("acting_until"),
+    // วันที่ HR แจ้งประกันสังคมแล้ว: ขึ้นทะเบียนผู้ประกันตน (สปส.1-03) / แจ้งออก (สปส.6-09)
+    ssoInFiledAt: date("sso_in_filed_at"),
+    ssoOutFiledAt: date("sso_out_filed_at"),
     createdAt: createdAt(),
   },
   (t) => [index("employees_branch_idx").on(t.branchId), index("employees_manager_idx").on(t.managerId)],
@@ -435,6 +438,27 @@ export const taxOpeningBalances = pgTable(
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [uniqueIndex("tax_opening_uq").on(t.employeeId, t.year)],
+);
+
+/** ล.ย.01 — พนักงานแจ้งค่าลดหย่อนภาษีของปี · HR ตรวจหลักฐานแล้วอนุมัติ → ตั้งเป็นค่าลดหย่อนเพิ่มเติมของพนักงาน */
+export const taxAllowanceClaims = pgTable(
+  "tax_allowance_claims",
+  {
+    id: serial("id").primaryKey(),
+    employeeId: integer("employee_id")
+      .notNull()
+      .references(() => employees.id, { onDelete: "cascade" }),
+    year: integer("year").notNull(),
+    items: jsonb("items").$type<Record<string, number>>().notNull().default({}),
+    otherNote: text("other_note"),
+    total: money("total"),
+    status: text("status").notNull().default("pending"), // pending | approved | rejected
+    hrNote: text("hr_note"),
+    submittedAt: timestamp("submitted_at", { withTimezone: true }).notNull().defaultNow(),
+    decidedBy: integer("decided_by").references(() => users.id, { onDelete: "set null" }),
+    decidedAt: timestamp("decided_at", { withTimezone: true }),
+  },
+  (t) => [uniqueIndex("tax_allowance_claim_uq").on(t.employeeId, t.year)],
 );
 
 /**

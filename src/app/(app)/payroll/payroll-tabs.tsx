@@ -8,6 +8,7 @@ const TABS = [
   { href: "/payroll", label: "งวดเงินเดือน", match: (p: string) => p === "/payroll" || /^\/payroll\/\d+/.test(p) },
   { href: "/payroll/bonus", label: "จ่ายโบนัส", match: (p: string) => p.startsWith("/payroll/bonus") },
   { href: "/payroll/tax", label: "ภาษีทั้งปี / 50 ทวิ", match: (p: string) => p.startsWith("/payroll/tax") },
+  { href: "/payroll/sso", label: "แจ้งเข้า-ออก ประกันสังคม", match: (p: string) => p.startsWith("/payroll/sso") },
   { href: "/payroll/settings", label: "ตั้งค่าเงินเดือน", match: (p: string) => p.startsWith("/payroll/settings") },
 ];
 

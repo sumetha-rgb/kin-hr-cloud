@@ -3,13 +3,13 @@
 import { and, eq } from "drizzle-orm";
 import { redirect } from "next/navigation";
 import { db } from "@/db";
-import { companySettings, payrollItems, payrollRuns, taxOpeningBalances } from "@/db/schema";
+import { companySettings, employees, payrollItems, payrollRuns, taxAllowanceClaims, taxOpeningBalances } from "@/db/schema";
 import { audit } from "@/lib/audit";
 import { requireRole } from "@/lib/auth";
 import { notify, userIdsOfEmployees } from "@/lib/notify";
 import { calculateRun, recalcItemTotals, setBonuses } from "@/lib/payroll-run";
 import { DEFAULT_OT_OPTIONS, normRate, type OtOption } from "@/lib/ot";
-import { fmtMonth } from "@/lib/time";
+import { bkkDateStr, fmtMonth } from "@/lib/time";
 import { withMsg } from "@/lib/util";
 
 const fail = (p: string, error: string): never => redirect(withMsg(p, { error }));
@@ -217,7 +217,7 @@ export async function savePaySettings(fd: FormData) {
   const ssoMinBase = num("ssoMinBase");
   const ssoMaxBase = num("ssoMaxBase");
   const payDay = num("payDay");
-  const digits = (k: string) => String(fd.get(k) ?? "").replace(/D/g, "");
+  const digits = (k: string) => String(fd.get(k) ?? "").replace(/\D/g, "");
   if (!(ssoRate >= 0 && ssoRate <= 20)) return fail(P, "อัตราเงินสมทบต้องอยู่ระหว่าง 0–20%");
   if (!(ssoMinBase >= 0 && ssoMaxBase >= 0)) return fail(P, "ฐานค่าจ้างต้องไม่ติดลบ");
   if (ssoMaxBase > 0 && ssoMinBase > ssoMaxBase) return fail(P, "ฐานค่าจ้างต่ำสุดต้องไม่มากกว่าฐานสูงสุด");
@@ -234,4 +234,53 @@ export async function savePaySettings(fd: FormData) {
   await db.update(companySettings).set(values).where(eq(companySettings.id, 1));
   await audit(u.id, "update", "settings", 1, values);
   redirect(withMsg(P, { ok: "บันทึกประกันสังคมและการจ่ายเงินแล้ว — งวดที่ยังไม่ปิดจะใช้ค่าใหม่เมื่อกด \"คำนวณใหม่\"" }));
+}
+
+/** ทำเครื่องหมายว่าแจ้งประกันสังคมแล้ว (เข้า = สปส.1-03 · ออก = สปส.6-09) */
+export async function markSsoFiled(fd: FormData) {
+  const u = await requireRole("admin", "hr");
+  const id = Number(fd.get("employeeId"));
+  const kind = fd.get("kind") === "out" ? "out" : "in";
+  const undo = fd.get("undo") === "1";
+  const value = undo ? null : bkkDateStr();
+  await db
+    .update(employees)
+    .set(kind === "in" ? { ssoInFiledAt: value } : { ssoOutFiledAt: value })
+    .where(eq(employees.id, id));
+  await audit(u.id, undo ? "sso_unfile" : "sso_file", "employee", id, { kind });
+  const back = String(fd.get("back") ?? "");
+  const P = back.startsWith("/payroll/sso") ? back : "/payroll/sso";
+  redirect(withMsg(P, { ok: undo ? "ยกเลิกสถานะแจ้งแล้ว" : kind === "in" ? "บันทึกว่าแจ้งขึ้นทะเบียนแล้ว" : "บันทึกว่าแจ้งออกแล้ว" }));
+}
+
+/** HR ตรวจ ล.ย.01: อนุมัติ → ตั้งค่าลดหย่อนเพิ่มเติมของพนักงาน · ไม่อนุมัติ → แจ้งพนักงาน */
+export async function decideAllowance(fd: FormData) {
+  const u = await requireRole("admin", "hr");
+  const id = Number(fd.get("claimId"));
+  const year = Number(fd.get("year"));
+  const P = `/payroll/tax?year=${year}#allowance`;
+  const decision = fd.get("decision") === "rejected" ? "rejected" : "approved";
+  const total = Number(String(fd.get("total") ?? "").replace(/,/g, ""));
+  const hrNote = String(fd.get("hrNote") ?? "").trim().slice(0, 300) || null;
+  if (decision === "approved" && !(Number.isFinite(total) && total >= 0 && total < 5_000_000)) return fail(P, "ยอดที่อนุมัติไม่ถูกต้อง");
+  const [c] = await db.select().from(taxAllowanceClaims).where(eq(taxAllowanceClaims.id, id));
+  if (!c) return fail(P, "ไม่พบแบบแจ้งค่าลดหย่อน");
+  await db
+    .update(taxAllowanceClaims)
+    .set({ status: decision, hrNote, decidedBy: u.id, decidedAt: new Date(), ...(decision === "approved" ? { total: total.toFixed(2) } : {}) })
+    .where(eq(taxAllowanceClaims.id, id));
+  if (decision === "approved") await db.update(employees).set({ extraTaxAllowance: total.toFixed(2) }).where(eq(employees.id, c.employeeId));
+  await audit(u.id, decision === "approved" ? "approve" : "reject", "tax_allowance", id, { total, hrNote });
+  const uid = (await userIdsOfEmployees([c.employeeId])).get(c.employeeId);
+  if (uid)
+    await notify([uid], {
+      kind: "request_decided",
+      title: decision === "approved" ? `ฝ่ายบุคคลอนุมัติค่าลดหย่อนภาษี ปี ${year + 543} แล้ว` : `แบบแจ้งค่าลดหย่อนภาษี ปี ${year + 543} ไม่ผ่าน`,
+      body:
+        decision === "approved"
+          ? `ยอด ${total.toLocaleString("th-TH", { minimumFractionDigits: 2 })} บาท/ปี${hrNote ? ` · ${hrNote}` : ""}`
+          : (hrNote ?? "ดูรายละเอียดและส่งใหม่ได้"),
+      href: `/payroll/allowance?year=${year}`,
+    });
+  redirect(withMsg(P, { ok: decision === "approved" ? "อนุมัติแล้ว — กด คำนวณใหม่ ในงวดที่ยังไม่ปิด ให้ภาษีใช้ยอดใหม่" : "บันทึกว่าไม่อนุมัติ และแจ้งพนักงานแล้ว" }));
 }

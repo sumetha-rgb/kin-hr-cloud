@@ -4,8 +4,9 @@ import { branches, departments, employees, leaveTypes, payrollItems, payrollRuns
 import { getCurrentUser } from "@/lib/auth";
 import { loadAttendance } from "@/lib/attendance-data";
 import { csvResponse } from "@/lib/csv";
-import { getSettings } from "@/lib/payroll-run";
-import { bkkDateStr } from "@/lib/time";
+import { annualTaxSummary, getSettings } from "@/lib/payroll-run";
+import { addressLine, annualWages, ssoInDue, ssoOutDue, WCF_ANNUAL_CAP } from "@/lib/tax-docs";
+import { bkkDateStr, monthRange } from "@/lib/time";
 import { fullName, STATUS_LABEL } from "@/lib/util";
 import { branchVisible } from "@/lib/staff";
 
@@ -227,6 +228,65 @@ export async function GET(req: Request, ctx: { params: Promise<{ type: string }>
           i.sso,
           i.sso,
         ]),
+      ]);
+    }
+
+    case "pnd1k": {
+      // ภ.ง.ด.1ก (ใบแนบ) — สรุปเงินได้ตามมาตรา 40(1) และภาษีที่หักทั้งปี ยื่นภายในสิ้นเดือน ก.พ. ของปีถัดไป
+      const year = Number(q.get("year")) || Number(bkkDateStr().slice(0, 4)) - 1;
+      const [sum, emps] = await Promise.all([annualTaxSummary(year), db.select().from(employees).orderBy(asc(employees.code))]);
+      const list = emps.filter((e) => Number(sum.get(e.id)?.total.income ?? 0) > 0);
+      const totalIncome = list.reduce((a, e) => a + Number(sum.get(e.id)!.total.income), 0);
+      const totalTax = list.reduce((a, e) => a + Number(sum.get(e.id)!.total.tax), 0);
+      const missingId = list.filter((e) => !e.nationalId).length;
+      const missingAddr = list.filter((e) => !addressLine(e)).length;
+      return csvResponse(`pnd1k-${year}.csv`, [
+        ["ลำดับ", "เลขประจำตัวผู้เสียภาษี", "คำนำหน้า", "ชื่อ", "นามสกุล", "ที่อยู่", "จำนวนเงินได้ทั้งปี", "ภาษีที่หักและนำส่งทั้งปี", "เงื่อนไข"],
+        ...list.map((e, n) => {
+          const t = sum.get(e.id)!.total;
+          return [n + 1, e.nationalId, e.prefix, e.firstName, e.lastName, addressLine(e), t.income.toFixed(2), t.tax.toFixed(2), 1];
+        }),
+        [],
+        ["", "", "", "", "รวม", `${list.length} ราย`, totalIncome.toFixed(2), totalTax.toFixed(2), ""],
+        ["", `ภ.ง.ด.1ก ปีภาษี ${year + 543} · เงื่อนไข 1 = หัก ณ ที่จ่าย · ยื่นภายในสิ้นเดือน ก.พ. ${year + 544} · รวมงวดที่ปิดแล้วและยอดยกมา`],
+        ...(missingId ? [["", `คำเตือน: ไม่มีเลขประจำตัวผู้เสียภาษี ${missingId} คน — กรอกในข้อมูลพนักงานก่อนยื่น`]] : []),
+        ...(missingAddr ? [["", `คำเตือน: ไม่มีที่อยู่ ${missingAddr} คน — กรอกที่อยู่ในข้อมูลพนักงานก่อนยื่น`]] : []),
+      ]);
+    }
+
+    case "wcf": {
+      // ค่าจ้างทั้งปีสำหรับแบบ กท.20ก (กองทุนเงินทดแทน) ยื่นภายใน 28 ก.พ. ของปีถัดไป
+      const year = Number(q.get("year")) || Number(bkkDateStr().slice(0, 4)) - 1;
+      const [rows, emps] = await Promise.all([annualWages(year), db.select().from(employees)]);
+      const byId = new Map(emps.map((e) => [e.id, e]));
+      const list = rows.filter((r) => r.wage.gt(0) && byId.has(r.employeeId)).sort((a, b) => byId.get(a.employeeId)!.code.localeCompare(byId.get(b.employeeId)!.code));
+      const total = list.reduce((a, r) => a + r.wage.toNumber(), 0);
+      const totalCapped = list.reduce((a, r) => a + r.capped.toNumber(), 0);
+      return csvResponse(`wcf-kt20k-${year}.csv`, [
+        ["ลำดับ", "รหัส", "เลขประจำตัวประชาชน", "ชื่อ-สกุล", "จำนวนเดือน", "ค่าจ้างทั้งปี", `ค่าจ้างที่ใช้คำนวณ (ไม่เกิน ${WCF_ANNUAL_CAP.toLocaleString()})`, "OT (แยกไว้ดู)", "โบนัส/รายได้อื่น (แยกไว้ดู)"],
+        ...list.map((r, n) => {
+          const e = byId.get(r.employeeId)!;
+          return [n + 1, e.code, e.nationalId, fullName(e), r.months, r.wage.toFixed(2), r.capped.toFixed(2), r.ot.toFixed(2), r.extra.toFixed(2)];
+        }),
+        [],
+        ["", "", "", "รวม", `${list.length} คน`, total.toFixed(2), totalCapped.toFixed(2), "", ""],
+        ["", `ใช้กรอกแบบ กท.20ก ปี ${year + 543} (ยื่นภายใน 28 ก.พ. ${year + 544}) · ค่าจ้าง = เงินเดือน + เงินเพิ่มประจำ จากงวดที่ปิดแล้ว · ตรวจเพดานและนิยามค่าจ้างกับสำนักงานประกันสังคมก่อนยื่น`],
+      ]);
+    }
+
+    case "sso-movement": {
+      // รายชื่อแจ้งเข้า (สปส.1-03) / แจ้งออก (สปส.6-09) ของเดือน
+      const m = q.get("m") ?? "";
+      if (!/^\d{4}-\d{2}$/.test(m)) return new Response("เดือนไม่ถูกต้อง", { status: 400 });
+      const [y, mm] = m.split("-").map(Number);
+      const { start, end } = monthRange(y, mm);
+      const emps = await db.select().from(employees).where(branchVisible).orderBy(asc(employees.code));
+      const ins = emps.filter((e) => e.ssoEnabled && e.startDate >= start && e.startDate <= end);
+      const outs = emps.filter((e) => e.endDate && e.endDate >= start && e.endDate <= end);
+      return csvResponse(`sso-movement-${m}.csv`, [
+        ["ประเภท", "เลขประจำตัวประชาชน", "คำนำหน้า", "ชื่อ", "นามสกุล", "วันเกิด", "วันเริ่มงาน", "วันสิ้นสุด", "ค่าจ้าง", "กำหนดแจ้ง", "แจ้งแล้วเมื่อ"],
+        ...ins.map((e) => ["แจ้งเข้า (สปส.1-03)", e.nationalId, e.prefix, e.firstName, e.lastName, e.birthDate, e.startDate, "", e.baseSalary, ssoInDue(e.startDate), e.ssoInFiledAt ?? ""]),
+        ...outs.map((e) => ["แจ้งออก (สปส.6-09)", e.nationalId, e.prefix, e.firstName, e.lastName, e.birthDate, e.startDate, e.endDate, e.baseSalary, ssoOutDue(e.endDate!), e.ssoOutFiledAt ?? ""]),
       ]);
     }
   }

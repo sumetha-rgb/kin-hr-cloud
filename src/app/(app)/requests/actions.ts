@@ -31,7 +31,7 @@ const otSchema = z.object({
   type: z.literal("ot"),
   otDate: zDate,
   otHours: z.coerce.number().min(0.5).max(16),
-  otRate: z.string().regex(/^d{1,2}(.d+)?$/, "อัตรา OT ไม่ถูกต้อง"),
+  otRate: z.string().regex(/^\d{1,2}(\.\d+)?$/, "อัตรา OT ไม่ถูกต้อง"),
   reason: z.string().min(1, "กรุณาระบุงานที่ทำ"),
 });
 const correctionSchema = z.object({
