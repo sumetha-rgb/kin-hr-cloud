@@ -2,6 +2,7 @@ import { and, asc, desc, eq, isNull, ne } from "drizzle-orm";
 import Link from "next/link";
 import { db } from "@/db";
 import { branches, departments, employeeLicenses, employees, employmentContracts, positions, shifts, users, warnings, webauthnCredentials } from "@/db/schema";
+import { DateInput } from "@/components/date-time-input";
 import { EmployeePicker } from "@/components/employee-picker";
 import { headOf, teamOf } from "@/lib/approval";
 import { licenseStatus } from "@/lib/license";
@@ -170,7 +171,7 @@ export default async function AccountPage({ searchParams }: { searchParams: Prom
                   />
                 </div>
                 <Field label="ถึงวันที่">
-                  <Input name="actingUntil" type="date" min={today} defaultValue={actingActive ? (e?.actingUntil ?? "") : ""} />
+                  <DateInput name="actingUntil" min={today} defaultValue={actingActive ? (e?.actingUntil ?? "") : ""} />
                 </Field>
                 <SubmitButton>บันทึกผู้อนุมัติแทน</SubmitButton>
               </form>

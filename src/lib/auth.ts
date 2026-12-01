@@ -14,6 +14,8 @@ export type CurrentUser = {
   nickname: string | null;
   /** เวลาอัปเดตรูปโปรไฟล์ (ms) ใช้เป็น cache-buster · null = ยังไม่มีรูป */
   photoVersion: number | null;
+  /** ต้องเปลี่ยนรหัสผ่านก่อนใช้งาน (เข้าสู่ระบบครั้งแรก หรือ HR ตั้งรหัสให้ใหม่) */
+  mustChangePassword: boolean;
 };
 
 /** ดึงผู้ใช้จาก DB ทุก request (role/สถานะล่าสุดเสมอ) — cache() กันยิงซ้ำใน request เดียว */
@@ -26,6 +28,7 @@ export const getCurrentUser = cache(async (): Promise<CurrentUser | null> => {
       username: users.username,
       role: users.role,
       active: users.active,
+      mustChangePassword: users.mustChangePassword,
       employeeId: users.employeeId,
       firstName: employees.firstName,
       lastName: employees.lastName,
@@ -47,12 +50,14 @@ export const getCurrentUser = cache(async (): Promise<CurrentUser | null> => {
     displayName: row.firstName ? `${row.firstName} ${row.lastName}` : row.username,
     nickname: row.nickname,
     photoVersion: row.photoAt ? row.photoAt.getTime() : null,
+    mustChangePassword: row.mustChangePassword,
   };
 });
 
 export async function requireUser(): Promise<CurrentUser> {
   const u = await getCurrentUser();
   if (!u) redirect("/login");
+  if (u.mustChangePassword) redirect("/change-password");
   return u;
 }
 

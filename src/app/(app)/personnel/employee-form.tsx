@@ -1,6 +1,7 @@
 import { asc, eq, ne, or } from "drizzle-orm";
 import { db } from "@/db";
 import { branches, departments, employees, positions, shifts, type Employee } from "@/db/schema";
+import { DateInput } from "@/components/date-time-input";
 import { EmployeePicker } from "@/components/employee-picker";
 import { SubmitButton } from "@/components/submit-button";
 import { Card, Checkbox, Field, Input, Select, Textarea } from "@/components/ui";
@@ -47,7 +48,7 @@ export async function EmployeeForm({ employee: e, suggestedCode }: { employee?: 
             <Input name="nationalId" inputMode="numeric" maxLength={13} defaultValue={e?.nationalId ?? ""} />
           </Field>
           <Field label="วันเกิด">
-            <Input name="birthDate" type="date" defaultValue={e?.birthDate ?? ""} />
+            <DateInput name="birthDate" defaultValue={e?.birthDate ?? ""} />
           </Field>
           <Field label="เบอร์โทร">
             <Input name="phone" type="tel" defaultValue={e?.phone ?? ""} />
@@ -96,13 +97,13 @@ export async function EmployeeForm({ employee: e, suggestedCode }: { employee?: 
       <Card title="การจ้างงาน">
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
           <Field label="วันเริ่มงาน">
-            <Input name="startDate" type="date" required defaultValue={e?.startDate ?? bkkDateStr()} />
+            <DateInput name="startDate" required defaultValue={e?.startDate ?? bkkDateStr()} />
           </Field>
           <Field label="สถานะ">
             <Select name="status" defaultValue={e?.status ?? "probation"} options={Object.entries(STATUS_LABEL).map(([value, label]) => ({ value, label }))} />
           </Field>
           <Field label="วันที่พ้นสภาพ" hint="กรอกเมื่อลาออก">
-            <Input name="endDate" type="date" defaultValue={e?.endDate ?? ""} />
+            <DateInput name="endDate" defaultValue={e?.endDate ?? ""} />
           </Field>
           <Field label="สาขา">
             <Select name="branchId" placeholder="- เลือก -" defaultValue={e?.branchId ?? ""} options={br.map((b) => ({ value: b.id, label: `${b.code} ${b.name}${b.active ? "" : " (ปิดใช้งาน)"}` }))} />

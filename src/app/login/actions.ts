@@ -24,10 +24,10 @@ export async function login(_prev: { error?: string } | undefined, fd: FormData)
     return { error: SYSTEM_DOWN };
   }
 
-  let u: { id: number; hash: string; active: boolean; empStatus: string | null } | undefined;
+  let u: { id: number; hash: string; active: boolean; mustChange: boolean; empStatus: string | null } | undefined;
   try {
     [u] = await db
-      .select({ id: users.id, hash: users.passwordHash, active: users.active, empStatus: employees.status })
+      .select({ id: users.id, hash: users.passwordHash, active: users.active, mustChange: users.mustChangePassword, empStatus: employees.status })
       .from(users)
       .leftJoin(employees, eq(users.employeeId, employees.id))
       .where(eq(users.username, username))
@@ -57,6 +57,7 @@ export async function login(_prev: { error?: string } | undefined, fd: FormData)
   await createSession(u.id);
   await db.update(users).set({ lastLoginAt: new Date() }).where(eq(users.id, u.id));
   await audit(u.id, "login", "user", username);
+  if (u.mustChange) redirect("/change-password");
   redirect(next.startsWith("/") && !next.startsWith("//") ? next : "/");
 }
 

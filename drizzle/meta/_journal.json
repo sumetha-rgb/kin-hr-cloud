@@ -99,6 +99,13 @@
       "when": 1796098743423,
       "tag": "0013_tutorial_video",
       "breakpoints": true
+    },
+    {
+      "idx": 14,
+      "version": "7",
+      "when": 1796103602480,
+      "tag": "0014_must_change_password",
+      "breakpoints": true
     }
   ]
 }

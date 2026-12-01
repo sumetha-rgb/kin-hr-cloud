@@ -2,6 +2,7 @@ import { asc, eq, ne } from "drizzle-orm";
 import Link from "next/link";
 import { db } from "@/db";
 import { contractTemplates, departments, employees, positions } from "@/db/schema";
+import { DateInput } from "@/components/date-time-input";
 import { EmployeePicker } from "@/components/employee-picker";
 import { SubmitButton } from "@/components/submit-button";
 import { Card, Field, Flash, Input, PageHeader, Select, Textarea, btn } from "@/components/ui";
@@ -84,7 +85,7 @@ export default async function NewContract({ searchParams }: { searchParams: Prom
           <Card title={`2. รายละเอียดการจ้าง · ${fullName(e)} · แม่แบบ ${tpl.name}`}>
             <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
               <Field label="วันที่ทำสัญญา">
-                <Input name="contractDate" type="date" required defaultValue={bkkDateStr()} />
+                <DateInput name="contractDate" required defaultValue={bkkDateStr()} />
               </Field>
               <Field label="ลักษณะการจ้าง">
                 <Select
@@ -97,13 +98,13 @@ export default async function NewContract({ searchParams }: { searchParams: Prom
                 />
               </Field>
               <Field label="วันเริ่มงาน">
-                <Input name="startDate" type="date" required defaultValue={e.startDate} />
+                <DateInput name="startDate" required defaultValue={e.startDate} />
               </Field>
               <Field label="ทดลองงาน (วัน)" hint="พนักงานประจำ">
                 <Input name="probationDays" type="number" min={0} max={365} defaultValue={tpl.probationDays} />
               </Field>
               <Field label="สิ้นสุดการจ้าง" hint="เฉพาะพนักงานชั่วคราว">
-                <Input name="endDate" type="date" />
+                <DateInput name="endDate" />
               </Field>
               <Field label="ตำแหน่ง">
                 <Input name="position" defaultValue={picked?.pos ?? ""} />

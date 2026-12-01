@@ -1,6 +1,7 @@
 import { desc } from "drizzle-orm";
 import { db } from "@/db";
 import { payrollRuns } from "@/db/schema";
+import { DateInput } from "@/components/date-time-input";
 import { Card, Field, Input, PageHeader, Select, Table, btn } from "@/components/ui";
 import { requireRole } from "@/lib/auth";
 import { loadAttendance } from "@/lib/attendance-data";
@@ -33,10 +34,10 @@ export default async function ReportsPage({ searchParams }: { searchParams: Prom
           <form action="/api/reports/attendance" className="space-y-2">
             <div className="grid grid-cols-2 gap-2">
               <Field label="ตั้งแต่">
-                <Input type="date" name="start" defaultValue={start} required />
+                <DateInput name="start" defaultValue={start} required />
               </Field>
               <Field label="ถึง">
-                <Input type="date" name="end" defaultValue={end} required />
+                <DateInput name="end" defaultValue={end} required />
               </Field>
             </div>
             <div className="flex flex-wrap gap-2">
@@ -85,8 +86,8 @@ export default async function ReportsPage({ searchParams }: { searchParams: Prom
         padded={false}
         actions={
           <form className="flex flex-wrap items-end gap-2">
-            <Input type="date" name="start" defaultValue={start} className="w-auto" />
-            <Input type="date" name="end" defaultValue={end} className="w-auto" />
+            <DateInput name="start" defaultValue={start} className="w-auto" />
+            <DateInput name="end" defaultValue={end} className="w-auto" />
             <button className={btn.secondary}>แสดง</button>
           </form>
         }

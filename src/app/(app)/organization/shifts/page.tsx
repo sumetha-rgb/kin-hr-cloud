@@ -2,10 +2,12 @@ import { asc } from "drizzle-orm";
 import Link from "next/link";
 import { db } from "@/db";
 import { shifts } from "@/db/schema";
+import { TimeInput } from "@/components/date-time-input";
 import { SubmitButton } from "@/components/submit-button";
 import { Badge, Card, Field, Flash, Input, Table, btn } from "@/components/ui";
 import { WEEKDAY_TH } from "@/lib/time";
 import { deleteShift, saveShift } from "../actions";
+import { ShiftNameSync } from "./shift-name-sync";
 
 export const metadata = { title: "กะการทำงาน" };
 
@@ -53,15 +55,16 @@ export default async function ShiftsPage({ searchParams }: { searchParams: Promi
       <Card title={edit ? "แก้ไขกะ" : "เพิ่มกะ"} actions={edit && <Link href="?" className="text-sm text-stone-500">ยกเลิก</Link>}>
         <form action={saveShift} className="space-y-3" key={edit?.id ?? "new"}>
           {edit && <input type="hidden" name="id" value={edit.id} />}
-          <Field label="ชื่อกะ">
+          <ShiftNameSync />
+          <Field label="ชื่อกะ" hint="ถ้าชื่อมีเวลา (เช่น 08:00-17:00) หรือวัน (เช่น (จ-ศ)) จะเปลี่ยนตามที่ตั้งด้านล่างให้เอง">
             <Input name="name" required defaultValue={edit?.name} />
           </Field>
           <div className="grid grid-cols-2 gap-3">
             <Field label="เวลาเข้า">
-              <Input name="startTime" type="time" required defaultValue={edit?.startTime ?? "08:00"} />
+              <TimeInput name="startTime" required defaultValue={edit?.startTime ?? "08:00"} />
             </Field>
             <Field label="เวลาออก" hint="น้อยกว่าเวลาเข้า = กะข้ามวัน">
-              <Input name="endTime" type="time" required defaultValue={edit?.endTime ?? "17:00"} />
+              <TimeInput name="endTime" required defaultValue={edit?.endTime ?? "17:00"} />
             </Field>
             <Field label="พัก (นาที)">
               <Input name="breakMinutes" type="number" min={0} defaultValue={edit?.breakMinutes ?? 60} />

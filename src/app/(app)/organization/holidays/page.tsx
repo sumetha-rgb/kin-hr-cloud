@@ -1,6 +1,7 @@
 import { and, asc, gte, lte } from "drizzle-orm";
 import { db } from "@/db";
 import { holidays } from "@/db/schema";
+import { DateInput } from "@/components/date-time-input";
 import { SubmitButton } from "@/components/submit-button";
 import { StepNav } from "@/components/filter-bar";
 import { Card, Field, Flash, Input, Table } from "@/components/ui";
@@ -49,7 +50,7 @@ export default async function HolidaysPage({ searchParams }: { searchParams: Pro
       <Card title="เพิ่มวันหยุด">
         <form action={saveHoliday} className="space-y-3">
           <Field label="วันที่">
-            <Input name="date" type="date" required />
+            <DateInput name="date" required />
           </Field>
           <Field label="ชื่อวันหยุด">
             <Input name="name" required placeholder="เช่น วันสงกรานต์" />

@@ -1,6 +1,7 @@
 import { and, asc, desc, eq, gte, lt, ne } from "drizzle-orm";
 import { db } from "@/db";
 import { attendanceLogs, branches, employees, users } from "@/db/schema";
+import { DateInput, TimeInput } from "@/components/date-time-input";
 import { SubmitButton } from "@/components/submit-button";
 import { EmployeePicker } from "@/components/employee-picker";
 import { DateRangeNav, FilterBar } from "@/components/filter-bar";
@@ -134,11 +135,11 @@ export default async function LogsPage({ searchParams }: { searchParams: Promise
               />
             </Field>
             <Field label="วันที่" className="col-span-2">
-              <Input type="date" name="date" required defaultValue={date} />
+              <DateInput name="date" required defaultValue={date} />
             </Field>
           </div>
           <Field label="เวลา">
-            <Input type="time" name="time" required />
+            <TimeInput name="time" required />
           </Field>
           <Field label="เหตุผล">
             <Input name="note" required placeholder="เช่น มือถือพนักงานเสีย" />

@@ -1,4 +1,5 @@
 import type { employeeLicenses } from "@/db/schema";
+import { DateInput } from "@/components/date-time-input";
 import { SubmitButton } from "@/components/submit-button";
 import { Badge, Field, Input } from "@/components/ui";
 import { LICENSE_PRESETS, licenseStatus } from "@/lib/license";
@@ -25,10 +26,10 @@ export function LicenseForm({ employeeId, back, picker }: { employeeId?: number;
         <Input name="licenseNo" />
       </Field>
       <Field label="วันออก">
-        <Input name="issuedAt" type="date" />
+        <DateInput name="issuedAt" />
       </Field>
       <Field label="วันหมดอายุ" hint="เว้นว่าง = ไม่มีวันหมดอายุ">
-        <Input name="expiresAt" type="date" />
+        <DateInput name="expiresAt" />
       </Field>
       <Field label="หมายเหตุ">
         <Input name="note" />

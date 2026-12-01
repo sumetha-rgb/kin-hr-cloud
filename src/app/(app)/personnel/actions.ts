@@ -130,7 +130,7 @@ export async function saveAccount(fd: FormData) {
         username: v.username,
         role: v.role,
         active: v.active,
-        ...(v.password ? { passwordHash: await bcrypt.hash(v.password, 12) } : {}),
+        ...(v.password ? { passwordHash: await bcrypt.hash(v.password, 12), mustChangePassword: true } : {}),
       })
       .where(eq(users.id, existing.id));
     await audit(u.id, v.password ? "update_with_password" : "update", "user", existing.id, { role: v.role, active: v.active });
@@ -138,7 +138,7 @@ export async function saveAccount(fd: FormData) {
     if (!v.password) return fail(P, "กรุณาตั้งรหัสผ่านเริ่มต้น");
     const [row] = await db
       .insert(users)
-      .values({ username: v.username, role: v.role, active: v.active, employeeId: empId, passwordHash: await bcrypt.hash(v.password, 12) })
+      .values({ username: v.username, role: v.role, active: v.active, employeeId: empId, passwordHash: await bcrypt.hash(v.password, 12), mustChangePassword: true })
       .returning({ id: users.id });
     await audit(u.id, "create", "user", row.id, { role: v.role });
   }

@@ -4,8 +4,9 @@ import { and, eq, inArray, ne } from "drizzle-orm";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import { db } from "@/db";
-import { branches, companySettings, departments, employees, holidays, leaveTypes, positions, shifts } from "@/db/schema";
+import { branches, companySettings, departments, employees, holidays, leaveTypes, positions, shifts, users } from "@/db/schema";
 import { promoteHeads } from "@/lib/approval";
+import { syncShiftName } from "@/lib/shift-name";
 import { audit } from "@/lib/audit";
 import { requireRole } from "@/lib/auth";
 import { parseForm, zBool, zDate, zOptInt, zTime } from "@/lib/form";
@@ -71,7 +72,8 @@ export async function deleteBranch(fd: FormData) {
 /* ----------------------------- แผนก / ตำแหน่ง ---------------------------- */
 export async function saveDepartment(fd: FormData) {
   const u = await guard();
-  const P = "/organization/departments";
+  const back = String(fd.get("back") ?? "");
+  const P = back.startsWith("/organization/departments/") ? back : "/organization/departments";
   const r = parseForm(z.object({ id: zOptInt, name: z.string().min(1), parentId: zOptInt, headEmployeeId: zOptInt }), fd);
   if (!r.ok) fail(P, r.error);
   const { id, name, parentId, headEmployeeId } = r.data;
@@ -92,7 +94,10 @@ export async function saveDepartment(fd: FormData) {
 
 export async function deleteDepartment(fd: FormData) {
   await guard();
-  await db.delete(departments).where(eq(departments.id, Number(fd.get("id"))));
+  const id = Number(fd.get("id"));
+  const [m] = await db.select({ id: employees.id }).from(employees).where(and(eq(employees.departmentId, id), ne(employees.status, "resigned"))).limit(1);
+  if (m) fail(`/organization/departments/${id}`, "แผนกนี้ยังมีพนักงาน — ย้ายทุกคนไปแผนกอื่นหรือนำออกจากแผนกก่อน แล้วจึงลบ");
+  await db.delete(departments).where(eq(departments.id, id));
   done("/organization/departments", "ลบแผนกแล้ว");
 }
 
@@ -133,7 +138,8 @@ export async function saveShift(fd: FormData) {
   if (!r.ok) fail(P, r.error);
   if (!days.length) fail(P, "เลือกวันทำงานอย่างน้อย 1 วัน");
   const { id, ...v } = r.data;
-  const values = { ...v, workDays: days.sort().join(",") };
+  // ชื่อกะที่มีเวลา/วันอยู่ในชื่อ → ให้ตรงกับเวลาจริงเสมอ
+  const values = { ...v, name: syncShiftName(v.name, v.startTime, v.endTime, days.map(Number)), workDays: days.sort().join(",") };
   if (id) await db.update(shifts).set(values).where(eq(shifts.id, id));
   else await db.insert(shifts).values(values);
   await audit(u.id, id ? "update" : "create", "shift", id, values);
@@ -250,4 +256,64 @@ export async function assignHeads(fd: FormData) {
       (skipped ? " (ข้ามตัวหัวหน้าเอง)" : "") +
       (promoted ? " · ปรับสิทธิ์หัวหน้าเป็น “หัวหน้างาน” ให้เห็นเมนูอนุมัติแล้ว" : ""),
   );
+}
+
+/* ------------------------- จัดการแผนก (หน้ารายละเอียด) ------------------------- */
+/** ลดสิทธิ์ "หัวหน้า" กลับเป็น "พนักงาน" เมื่อไม่ได้เป็นหัวหน้าแผนกไหน และไม่มีลูกทีมรายคนแล้ว (ไม่แตะ HR/admin) */
+async function demoteIfNoTeam(employeeId: number) {
+  const [dept] = await db.select({ id: departments.id }).from(departments).where(eq(departments.headEmployeeId, employeeId)).limit(1);
+  const [member] = await db.select({ id: employees.id }).from(employees).where(eq(employees.managerId, employeeId)).limit(1);
+  if (dept || member) return false;
+  const r = await db
+    .update(users)
+    .set({ role: "employee" })
+    .where(and(eq(users.employeeId, employeeId), eq(users.role, "manager")))
+    .returning({ id: users.id });
+  return r.length > 0;
+}
+
+/** เปลี่ยน / ลบหัวหน้าแผนก */
+export async function setDepartmentHead(fd: FormData) {
+  const u = await guard();
+  const id = Number(fd.get("deptId"));
+  const P = `/organization/departments/${id}`;
+  const headId = fd.get("remove") === "1" ? null : Number(fd.get("headEmployeeId")) || null;
+  const [d] = await db.select().from(departments).where(eq(departments.id, id));
+  if (!d) fail("/organization/departments", "ไม่พบแผนก");
+  if (fd.get("remove") !== "1" && !headId) fail(P, "เลือกพนักงานที่จะเป็นหัวหน้าแผนก");
+  await db.update(departments).set({ headEmployeeId: headId }).where(eq(departments.id, id));
+  const promoted = headId ? (await promoteHeads([headId])) > 0 : false;
+  const demoted = d.headEmployeeId && d.headEmployeeId !== headId ? await demoteIfNoTeam(d.headEmployeeId) : false;
+  await audit(u.id, "set_department_head", "department", id, { from: d.headEmployeeId, to: headId, promoted, demoted });
+  done(
+    P,
+    headId
+      ? `ตั้งหัวหน้าแผนกแล้ว${promoted ? " — ปรับสิทธิ์เป็น “หัวหน้า” ให้แล้ว" : ""}${demoted ? " · หัวหน้าคนเดิมกลับเป็นสิทธิ์พนักงาน" : ""}`
+      : `นำหัวหน้าแผนกออกแล้ว — คำขอของแผนกนี้จะส่งตรงถึงฝ่ายบุคคล${demoted ? " · หัวหน้าคนเดิมกลับเป็นสิทธิ์พนักงาน" : ""}`,
+  );
+}
+
+/** ย้ายพนักงาน (หลายคน) เข้าแผนกนี้ / ไปแผนกอื่น / นำออกจากแผนก */
+export async function moveEmployeesDept(fd: FormData) {
+  const u = await guard();
+  const from = Number(fd.get("deptId"));
+  const P = `/organization/departments/${from}`;
+  const ids = [...new Set(fd.getAll("ids").map(Number).filter((n) => Number.isInteger(n) && n > 0))];
+  const raw = String(fd.get("toDept") ?? "");
+  const to = raw === "none" ? null : Number(raw) || null;
+  if (!ids.length) fail(P, "เลือกพนักงานอย่างน้อย 1 คน");
+  if (raw !== "none" && !to) fail(P, "เลือกแผนกปลายทาง");
+  // ตำแหน่งที่ผูกกับแผนกเดิม → ล้างออกเมื่อย้ายแผนก (ตำแหน่งที่ไม่ผูกแผนกคงไว้)
+  const moving = await db.select({ id: employees.id, positionId: employees.positionId }).from(employees).where(inArray(employees.id, ids));
+  const posDept = new Map((await db.select({ id: positions.id, departmentId: positions.departmentId }).from(positions)).map((p) => [p.id, p.departmentId]));
+  for (const m of moving) {
+    const keepPos = !m.positionId || !posDept.get(m.positionId) || posDept.get(m.positionId) === to;
+    await db
+      .update(employees)
+      .set({ departmentId: to, ...(keepPos ? {} : { positionId: null }) })
+      .where(eq(employees.id, m.id));
+  }
+  await audit(u.id, "move_department", "employee", ids.join(","), { from, to });
+  const [toName] = to ? await db.select({ name: departments.name }).from(departments).where(eq(departments.id, to)) : [];
+  done(P, to === from ? `เพิ่ม ${ids.length} คนเข้าแผนกแล้ว` : to ? `ย้าย ${ids.length} คนไปแผนก ${toName?.name ?? ""} แล้ว` : `นำ ${ids.length} คนออกจากแผนกแล้ว (ยังไม่มีแผนก)`);
 }

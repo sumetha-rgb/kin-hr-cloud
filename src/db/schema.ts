@@ -185,6 +185,7 @@ export const users = pgTable("users", {
     .unique()
     .references(() => employees.id, { onDelete: "set null" }),
   active: boolean("active").notNull().default(true),
+  mustChangePassword: boolean("must_change_password").notNull().default(false), // ต้องตั้งรหัสใหม่ก่อนใช้งาน (เข้าครั้งแรก / HR รีเซ็ต)
   lastLoginAt: timestamp("last_login_at", { withTimezone: true }),
   createdAt: createdAt(),
 });

@@ -2,6 +2,7 @@ import { and, asc, desc, eq, ne, or } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { db } from "@/db";
 import { employees, holidays, shiftSwaps, shifts } from "@/db/schema";
+import { DateInput } from "@/components/date-time-input";
 import { EmployeePicker } from "@/components/employee-picker";
 import { SubmitButton } from "@/components/submit-button";
 import { Badge, Card, Field, Flash, Input, PageHeader } from "@/components/ui";
@@ -117,10 +118,10 @@ export default async function MyRoster({ searchParams }: { searchParams: Promise
                   <EmployeePicker name="partnerId" options={peers.map((p) => ({ id: p.id, code: p.code, name: fullName(p), nickname: p.nickname }))} />
                 </div>
                 <Field label="เวรของฉันวันที่">
-                  <Input name="requesterDate" type="date" required min={today} defaultValue={today} />
+                  <DateInput name="requesterDate" required min={today} defaultValue={today} />
                 </Field>
                 <Field label="แลกกับเวรของเพื่อนวันที่" hint="วันเดียวกัน = สลับกะกัน · คนละวัน = ทำแทนกัน">
-                  <Input name="partnerDate" type="date" min={today} />
+                  <DateInput name="partnerDate" min={today} />
                 </Field>
                 <Field label="เหตุผล">
                   <Input name="reason" placeholder="เช่น ติดธุระครอบครัว" />

@@ -4,6 +4,7 @@ import { employees, leaveTypes } from "@/db/schema";
 import { hourlyRate, normRate, otOptionsOf } from "@/lib/ot";
 import { getSettings } from "@/lib/payroll-run";
 import { OtEstimate } from "./ot-estimate";
+import { DateInput, TimeInput } from "@/components/date-time-input";
 import { SubmitButton } from "@/components/submit-button";
 import { Card, Checkbox, Field, Flash, Input, Select, Tabs, Textarea } from "@/components/ui";
 import { requireUser } from "@/lib/auth";
@@ -49,10 +50,10 @@ export default async function NewRequest({ searchParams }: { searchParams: Promi
               </Field>
               <div className="grid grid-cols-2 gap-3">
                 <Field label="ตั้งแต่วันที่">
-                  <Input type="date" name="startDate" required defaultValue={today} />
+                  <DateInput name="startDate" required defaultValue={today} />
                 </Field>
                 <Field label="ถึงวันที่">
-                  <Input type="date" name="endDate" required defaultValue={today} />
+                  <DateInput name="endDate" required defaultValue={today} />
                 </Field>
               </div>
               <Checkbox name="halfDay" label="ลาครึ่งวัน (เฉพาะลาวันเดียว)" />
@@ -66,7 +67,7 @@ export default async function NewRequest({ searchParams }: { searchParams: Promi
             <>
               <div className="grid grid-cols-2 gap-3">
                 <Field label="วันที่ทำ OT">
-                  <Input type="date" name="otDate" required defaultValue={today} />
+                  <DateInput name="otDate" required defaultValue={today} />
                 </Field>
                 <Field label="จำนวนชั่วโมง">
                   <Input type="number" name="otHours" step="0.5" min={0.5} max={16} required defaultValue={2} />
@@ -88,8 +89,8 @@ export default async function NewRequest({ searchParams }: { searchParams: Promi
           )}
           {type === "time_correction" && (
             <>
-              <div className="grid grid-cols-3 gap-3">
-                <Field label="ประเภท">
+              <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+                <Field label="ประเภท" className="col-span-2 sm:col-span-1">
                   <Select
                     name="correctionType"
                     defaultValue={sp.kind === "out" ? "out" : "in"}
@@ -100,10 +101,10 @@ export default async function NewRequest({ searchParams }: { searchParams: Promi
                   />
                 </Field>
                 <Field label="วันที่">
-                  <Input type="date" name="date" required defaultValue={/^\d{4}-\d{2}-\d{2}$/.test(sp.date ?? "") && sp.date! <= today ? sp.date : today} max={today} />
+                  <DateInput name="date" required defaultValue={/^\d{4}-\d{2}-\d{2}$/.test(sp.date ?? "") && sp.date! <= today ? sp.date : today} max={today} />
                 </Field>
                 <Field label="เวลา">
-                  <Input type="time" name="time" required />
+                  <TimeInput name="time" required />
                 </Field>
               </div>
               <Field label="เหตุผล">

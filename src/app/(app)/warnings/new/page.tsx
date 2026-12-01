@@ -1,6 +1,7 @@
 import { and, asc, desc, eq, ne } from "drizzle-orm";
 import { db } from "@/db";
 import { branches, employees, warnings } from "@/db/schema";
+import { DateInput } from "@/components/date-time-input";
 import { EmployeePicker } from "@/components/employee-picker";
 import { Icon } from "@/components/icons";
 import { SubmitButton } from "@/components/submit-button";
@@ -69,7 +70,7 @@ export default async function NewWarningPage({ searchParams }: { searchParams: P
               <Select name="category" required placeholder="- เลือก -" defaultValue="" options={cfg.activeCategories.map((c) => ({ value: c, label: c }))} />
             </Field>
             <Field label="วันที่เกิดเหตุ" hint="ใบเตือนนับระยะเวลามีผลจากวันนี้">
-              <Input name="incidentDate" type="date" required max={bkkDateStr()} defaultValue={bkkDateStr()} />
+              <DateInput name="incidentDate" required max={bkkDateStr()} defaultValue={bkkDateStr()} />
             </Field>
           </div>
         </Card>
