@@ -54,7 +54,7 @@ export async function login(_prev: { error?: string } | undefined, fd: FormData)
   }
   if (!u.active || u.empStatus === "resigned") return { error: "บัญชีนี้ถูกระงับการใช้งาน — ติดต่อฝ่ายบุคคล" };
 
-  await createSession(u.id);
+  await createSession(u.id, fd.get("remember") === "on");
   await db.update(users).set({ lastLoginAt: new Date() }).where(eq(users.id, u.id));
   await audit(u.id, "login", "user", username);
   if (u.mustChange) redirect("/change-password");

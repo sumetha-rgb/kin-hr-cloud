@@ -1,9 +1,12 @@
 "use client";
 
-import { startTransition, useActionState, useState } from "react";
+import { startTransition, useActionState, useEffect, useState } from "react";
 import { login } from "./actions";
 import { Icon } from "@/components/icons";
 import { cn } from "@/lib/util";
+
+const SAVED_USER = "kinhr:lastUser";
+const SAVED_REMEMBER = "kinhr:remember";
 
 export type DemoAccount = { key: "hr" | "emp"; username: string; password: string; label: string; desc: string };
 
@@ -33,6 +36,22 @@ export function LoginForm({ next, demo }: { next: string; demo: DemoAccount[] })
   const [show, setShow] = useState(false);
   // ควบคุมค่าเองเพื่อไม่ให้ชื่อผู้ใช้ถูกล้างเมื่อรหัสผ่านผิด (React ล้างฟอร์มหลังส่งทุกครั้ง)
   const [username, setUsername] = useState("");
+  const [remember, setRemember] = useState(true);
+  // จำรหัสพนักงานไว้ในเครื่องนี้ (ไม่เก็บรหัสผ่าน) — เปิดครั้งหน้าไม่ต้องพิมพ์รหัสพนักงานใหม่
+  useEffect(() => {
+    try {
+      const saved = localStorage.getItem(SAVED_USER);
+      if (saved) setUsername((u) => u || saved);
+      if (localStorage.getItem(SAVED_REMEMBER) === "0") setRemember(false);
+    } catch {}
+  }, []);
+  const rememberUser = () => {
+    try {
+      if (remember && username && !demo.some((d) => d.username === username)) localStorage.setItem(SAVED_USER, username.trim());
+      else if (!remember) localStorage.removeItem(SAVED_USER);
+      localStorage.setItem(SAVED_REMEMBER, remember ? "1" : "0");
+    } catch {}
+  };
 
   function loginAsDemo(d: DemoAccount) {
     setUsername(d.username);
@@ -40,11 +59,12 @@ export function LoginForm({ next, demo }: { next: string; demo: DemoAccount[] })
     fd.set("next", next);
     fd.set("username", d.username);
     fd.set("password", d.password);
+    fd.set("remember", "on");
     startTransition(() => action(fd));
   }
 
   return (
-    <form action={action} className="space-y-4">
+    <form action={action} onSubmit={rememberUser} className="space-y-4">
       <input type="hidden" name="next" value={next} />
 
       <label className="block">
@@ -69,6 +89,14 @@ export function LoginForm({ next, demo }: { next: string; demo: DemoAccount[] })
             {show ? "ซ่อน" : "แสดง"}
           </button>
         </span>
+      </label>
+
+      <label className="flex cursor-pointer items-center justify-between gap-3 rounded-2xl px-1 py-0.5">
+        <span className="flex items-center gap-2.5 text-[15px] text-brand-900 sm:text-sm">
+          <input type="checkbox" name="remember" checked={remember} onChange={(e) => setRemember(e.target.checked)} className="size-5 rounded border-brand-300 accent-brand-600" />
+          จดจำการเข้าสู่ระบบ
+        </span>
+        <span className="text-xs text-stone-500">{remember ? "ไม่ต้องเข้าใหม่ 90 วัน" : "ออกเมื่อปิดเบราว์เซอร์"}</span>
       </label>
 
       {state?.error && (

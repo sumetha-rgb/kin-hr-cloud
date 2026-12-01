@@ -26,14 +26,18 @@ async function verify<T>(token: string | undefined): Promise<T | null> {
 }
 
 /* --------------------------------- Session -------------------------------- */
-export async function createSession(uid: number) {
-  const token = await sign({ uid }, "30d");
+/**
+ * remember = จดจำการเข้าสู่ระบบ 90 วัน (ปิดเบราว์เซอร์/แอปแล้วยังอยู่)
+ * ไม่จดจำ = ออกจากระบบเมื่อปิดเบราว์เซอร์ และหมดอายุใน 12 ชม. (เหมาะกับเครื่องที่ใช้ร่วมกัน)
+ */
+export async function createSession(uid: number, remember = true) {
+  const token = await sign({ uid }, remember ? "90d" : "12h");
   (await cookies()).set(SESSION_COOKIE, token, {
     httpOnly: true,
     secure: isProd,
     sameSite: "lax",
     path: "/",
-    maxAge: 60 * 60 * 24 * 30,
+    ...(remember ? { maxAge: 60 * 60 * 24 * 90 } : {}),
   });
 }
 
