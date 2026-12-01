@@ -43,6 +43,7 @@ export default async function SystemSettings({ searchParams }: { searchParams: P
               <Input name="tutorialVideoUrl" type="url" inputMode="url" defaultValue={s.tutorialVideoUrl ?? ""} placeholder="https://youtu.be/..." />
             </Field>
             <Checkbox name="demoLogin" label="แสดงปุ่มทดลองใช้งาน (บัญชี HR / พนักงานทดลอง) — ปิดเมื่อเริ่มใช้งานจริง" defaultChecked={s.demoLogin} />
+            <Checkbox name="loginLock" label={`ล็อกบัญชีชั่วคราว ${LOCK_MIN} นาที เมื่อใส่รหัสผิด ${LOCK_MAX} ครั้ง (กันคนเดารหัส) — ปิดไว้ช่วงพนักงานเพิ่งเริ่มใช้`} defaultChecked={s.loginLock} />
             <div className="flex flex-wrap items-center gap-3">
               <SubmitButton>บันทึก</SubmitButton>
               <Link href="/login" target="_blank" className="text-sm font-medium text-brand-600 underline underline-offset-4">
@@ -54,7 +55,8 @@ export default async function SystemSettings({ searchParams }: { searchParams: P
 
         <Card title="การเข้าสู่ระบบ">
           <div className="rounded-2xl border border-brand-100 bg-brand-50/60 p-4 text-sm text-brand-800">
-            <b>ล็อกบัญชีอัตโนมัติ:</b> ใส่รหัสผิด {LOCK_MAX} ครั้งภายใน {LOCK_MIN} นาที บัญชีจะถูกล็อก {LOCK_MIN} นาที — HR ปลดล็อกได้ที่{" "}
+            <b>ล็อกบัญชีอัตโนมัติ: {s.loginLock ? "เปิดอยู่" : "ปิดอยู่"}</b> ·{" "}
+            {s.loginLock ? `ใส่รหัสผิด ${LOCK_MAX} ครั้งภายใน ${LOCK_MIN} นาที บัญชีจะถูกล็อก ${LOCK_MIN} นาที — HR ปลดล็อกได้ที่ ` : "ใส่รหัสผิดกี่ครั้งก็ไม่ล็อก (เปิดได้ที่การ์ดหน้าเข้าสู่ระบบ) · ดูบัญชีได้ที่ "}
             <Link href="/admin/users?filter=locked" className="font-medium text-brand-600 underline underline-offset-4">
               บัญชีผู้ใช้
             </Link>

@@ -9,14 +9,14 @@ import { branches, employees, positions, users, warnings } from "@/db/schema";
 import { Icon } from "@/components/icons";
 import { PrintButton } from "@/components/print-button";
 import { SubmitButton } from "@/components/submit-button";
-import { Badge, Card, Field, Flash, Textarea } from "@/components/ui";
+import { Badge, Card, Field, Flash, Input, Textarea } from "@/components/ui";
 import { isHR, requireUser } from "@/lib/auth";
 import { getSettings } from "@/lib/payroll-run";
 import { fmtDateLong, fmtDateTime } from "@/lib/time";
 import { cn, fullName } from "@/lib/util";
 import { effectiveUntil, WARNING_STATUS, warningStatus } from "@/lib/warning";
 import { getWarningConfig } from "@/lib/warning-config";
-import { acknowledgeWarning, voidWarning } from "../actions";
+import { acknowledgeWarning, updateWarningSubject, voidWarning } from "../actions";
 
 export const metadata = { title: "หนังสือเตือน" };
 
@@ -62,6 +62,8 @@ export default async function WarningPage({ params, searchParams }: { params: Pr
   const until = fmtDateLong(effectiveUntil(w));
   const lv = (await getWarningConfig()).level[w.level];
   const TITLE = { [w.level]: lv.docTitle } as Record<string, string>;
+  // null = ใช้ค่าเริ่มต้น · "" = เว้นเส้นประไว้เขียนด้วยมือ
+  const subject = w.subject ?? `ตักเตือนกรณี${w.category}`;
 
   return (
     <div className="mx-auto max-w-6xl">
@@ -90,7 +92,7 @@ export default async function WarningPage({ params, searchParams }: { params: Pr
 
           {/* หัวกระดาษ */}
           <header className="flex items-center gap-4 border-b-2 border-stone-800 pb-4">
-            <img src="/kin-logo.png" alt="" width={64} height={64} className="shrink-0" />
+            <img src="/kin-logo.png?v=2" alt="" width={88} height={88} className="shrink-0" />
             <div className="min-w-0 leading-snug">
               <p className="text-[17px] font-bold">{company.name}</p>
               {company.address && <p className="text-[13px] text-stone-700">{company.address}</p>}
@@ -109,7 +111,27 @@ export default async function WarningPage({ params, searchParams }: { params: Pr
             <tbody>
               <tr>
                 <td className="w-16 font-semibold">เรื่อง</td>
-                <td>ตักเตือนกรณี{w.category}</td>
+                <td>
+                  {hr ? (
+                    <>
+                      <form action={updateWarningSubject} className="no-print flex flex-wrap items-center gap-2">
+                        <input type="hidden" name="id" value={w.id} />
+                        <input
+                          name="subject"
+                          maxLength={150}
+                          defaultValue={subject}
+                          placeholder="พิมพ์หัวข้อเรื่อง หรือกด “เว้นไว้เขียนมือ”"
+                          className="min-w-0 flex-1 border-0 border-b border-dashed border-brand-300 bg-brand-50/40 px-1 py-0.5 outline-none focus:border-brand-600 focus:bg-brand-50"
+                        />
+                        <button className="rounded-md bg-brand-700 px-2.5 py-1 font-sans text-xs font-medium text-white hover:bg-brand-800">บันทึก</button>
+                        <button name="blank" value="1" className="rounded-md border border-stone-300 px-2.5 py-1 font-sans text-xs text-stone-700 hover:bg-stone-50">เว้นไว้เขียนมือ</button>
+                      </form>
+                      <span className="hidden print:inline">{subject || <span className="inline-block w-[85%] border-b border-dotted border-stone-500">&nbsp;</span>}</span>
+                    </>
+                  ) : (
+                    subject || <span className="inline-block w-[85%] border-b border-dotted border-stone-500">&nbsp;</span>
+                  )}
+                </td>
               </tr>
               <tr>
                 <td className="font-semibold">เรียน</td>
@@ -147,7 +169,8 @@ export default async function WarningPage({ params, searchParams }: { params: Pr
           </div>
 
           {/* ผู้ออกหนังสือ */}
-          <div className="mt-10 flex justify-end print:mt-6 print:break-inside-avoid">
+          <div className="mt-10 grid items-end gap-8 sm:grid-cols-2 print:mt-6 print:grid-cols-2 print:break-inside-avoid">
+            <Signature role="หัวหน้างาน" sub="ตำแหน่ง" />
             <div className="text-center">
               <p className="mb-8 print:mb-6">ขอแสดงความนับถือ</p>
               <Signature role="ผู้ออกหนังสือ" name={issuerName} sub="ฝ่ายบุคคล" />
@@ -229,6 +252,14 @@ export default async function WarningPage({ params, searchParams }: { params: Pr
           {/* HR */}
           {hr && (
             <>
+              <Card title="หัวข้อเรื่อง" subtitle="แสดงในบรรทัด “เรื่อง” ของหนังสือ">
+                <form action={updateWarningSubject} className="space-y-2">
+                  <input type="hidden" name="id" value={w.id} />
+                  <Input name="subject" maxLength={150} defaultValue={w.subject ?? ""} placeholder={`ตักเตือนกรณี${w.category}`} />
+                  <p className="text-xs text-stone-500">แก้บนตัวหนังสือได้เลย · เว้นว่างแล้วบันทึก = “ตักเตือนกรณี{w.category}”</p>
+                  <SubmitButton variant="secondary">บันทึกหัวข้อ</SubmitButton>
+                </form>
+              </Card>
               <Card title="ประวัติของพนักงานคนนี้">
                 <p className="text-sm text-stone-600">มีใบเตือนอื่นอีก {others} ใบ</p>
                 <div className="mt-3 flex flex-wrap gap-2">

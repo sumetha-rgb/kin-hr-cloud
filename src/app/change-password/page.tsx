@@ -21,7 +21,7 @@ export default async function ChangePasswordPage({ searchParams }: { searchParam
       <div className="mx-auto flex w-full max-w-[400px] flex-1 flex-col justify-center">
         <div className="mb-6 flex flex-col items-center text-center">
           <span className="flex size-16 items-center justify-center rounded-[20px] bg-white shadow-[0_8px_24px_-12px_rgba(94,72,48,0.35)] ring-1 ring-brand-100">
-            <img src="/kin-logo.png" alt="" width={46} height={46} />
+            <img src="/kin-mark.png?v=2" alt="" width={40} height={40} />
           </span>
         </div>
         <section className="rounded-[28px] bg-white p-6 shadow-[0_24px_48px_-28px_rgba(94,72,48,0.35)] ring-1 ring-brand-100 sm:p-7">

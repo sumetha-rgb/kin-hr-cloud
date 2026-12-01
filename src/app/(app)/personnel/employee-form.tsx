@@ -151,6 +151,18 @@ export async function EmployeeForm({ employee: e, suggestedCode }: { employee?: 
           <Field label="เงินเพิ่มประจำ/เดือน" hint="เช่น ค่าตำแหน่ง ค่าเดินทาง">
             <Input name="monthlyAllowance" type="number" step="0.01" min={0} defaultValue={e?.monthlyAllowance ?? "0"} />
           </Field>
+          <Field label="วิธีหักภาษี ณ ที่จ่าย" hint="พยาบาล Part Time / ผู้รับจ้าง มักหัก 3%">
+            <Select
+              name="whtRate"
+              defaultValue={e?.whtRate ? String(Number(e.whtRate)) : ""}
+              options={[
+                { value: "", label: "คำนวณตามขั้นบันได (40(1))" },
+                { value: "3", label: "หัก 3% ทุกงวด" },
+                { value: "1", label: "หัก 1% ทุกงวด" },
+                { value: "5", label: "หัก 5% ทุกงวด" },
+              ]}
+            />
+          </Field>
           <Field label="ค่าลดหย่อนภาษีเพิ่มเติม/ปี" hint="นอกจากส่วนตัว 60,000 และประกันสังคม">
             <Input name="extraTaxAllowance" type="number" step="0.01" min={0} defaultValue={e?.extraTaxAllowance ?? "0"} />
           </Field>

@@ -144,6 +144,8 @@ export type PayInput = {
   /** ไม่ใช้แล้ว — มาสายไม่หักเงิน */
   deductLate?: boolean;
   extraTaxAllowance: Decimal.Value;
+  /** หักภาษี ณ ที่จ่ายอัตราคงที่ (%) เช่น 3 — ไม่ส่ง/null = คำนวณขั้นบันได */
+  whtRate?: Decimal.Value | null;
   /** เดือนของงวด (1-12) และยอดสะสมต้นปี — ถ้าไม่ส่งมาใช้วิธีประมาณ × 12 แบบเดิม */
   month?: number;
   ytd?: Ytd;
@@ -182,6 +184,13 @@ export function calcPay(i: PayInput) {
     extraAnnualAllowance: i.extraTaxAllowance,
     ...(i.month ? { month: i.month, ytd: i.ytd } : {}),
   });
+  // หัก ณ ที่จ่ายอัตราคงที่ (เช่น 3% สำหรับผู้รับจ้าง/พยาบาล Part Time) — แทนการคำนวณขั้นบันได
+  const flat = i.whtRate != null && D(i.whtRate).gt(0) ? D(i.whtRate) : null;
+  if (flat) {
+    w.oneOffTax = r2(oneOff.mul(flat).div(100));
+    w.regularTax = r2(taxable.minus(oneOff).mul(flat).div(100));
+    w.tax = w.regularTax.plus(w.oneOffTax);
+  }
   const tax = w.tax;
   const net = gross.minus(lateDeduction).minus(sso).minus(tax).minus(otherDeduction);
   const s = (v: Decimal) => v.toFixed(2);
@@ -193,7 +202,7 @@ export function calcPay(i: PayInput) {
     otherIncome: s(otherIncome),
     bonus: s(bonus),
     bonusTax: s(w.oneOffTax),
-    taxBasis: { annual: s(w.annual0), sso: s(w.ssoYear), extra: s(w.extra) },
+    taxBasis: { annual: s(w.annual0), sso: s(w.ssoYear), extra: s(w.extra), ...(flat ? { flat: flat.toString() } : {}) },
     lateDeduction: s(lateDeduction),
     sso: s(sso),
     tax: s(tax),
@@ -207,8 +216,9 @@ export function calcPay(i: PayInput) {
  * ประมาณภาษีของโบนัสก้อนหนึ่ง จากฐานภาษีทั้งปีของงวด (taxBasis) — ใช้ได้ทั้งฝั่งหน้าเว็บและเซิร์ฟเวอร์
  * = ภาษีทั้งปีเมื่อรวมโบนัส − ภาษีทั้งปีเมื่อไม่รวม (นับรายได้อื่นของงวดเดียวกันเป็นฐานไว้แล้ว)
  */
-export function estimateBonusTax(basis: { annual: string; sso: string; extra: string }, otherIncome: number, bonus: number) {
+export function estimateBonusTax(basis: { annual: string; sso: string; extra: string; flat?: string }, otherIncome: number, bonus: number) {
   if (!(bonus > 0)) return 0;
+  if (basis.flat) return r2(D(bonus).mul(basis.flat).div(100)).toNumber();
   const base = D(basis.annual).plus(otherIncome || 0);
   const t = (x: Decimal) => annualTaxOf(x, basis.sso, basis.extra).tax;
   return r2(Decimal.max(t(base.plus(bonus)).minus(t(base)), 0)).toNumber();

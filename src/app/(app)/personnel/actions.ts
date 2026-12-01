@@ -41,6 +41,8 @@ const employeeSchema = z.object({
   monthlyAllowance: zMoney,
   extraTaxAllowance: zMoney,
   ssoEnabled: zBool,
+  // "" = ขั้นบันได 40(1) · "3" = หัก ณ ที่จ่าย 3%
+  whtRate: z.enum(["", "1", "3", "5"]).optional().transform((x) => (x ? x : undefined)),
   bankName: z.string().optional(),
   bankAccount: z.string().optional(),
   allowRemoteCheckin: zBool,
@@ -187,4 +189,27 @@ export async function deleteLicense(fd: FormData) {
   await db.delete(employeeLicenses).where(eq(employeeLicenses.id, id));
   await audit(u.id, "delete", "license", id);
   redirect(withMsg(back, { ok: "ลบใบอนุญาตแล้ว" }));
+}
+
+/** รีเซ็ตรหัสผ่านเป็น 5 ตัวท้ายบัตรประชาชน (หรือพาสปอร์ต) + บังคับเปลี่ยนตอนเข้าครั้งถัดไป + ปลดล็อกถ้าถูกล็อกอยู่ */
+export async function resetPasswordToId(fd: FormData) {
+  const u = await requireRole("admin", "hr");
+  const empId = Number(fd.get("employeeId"));
+  const P = `/personnel/${empId}`;
+  const [row] = await db
+    .select({ userId: users.id, username: users.username, nationalId: employees.nationalId })
+    .from(employees)
+    .leftJoin(users, eq(users.employeeId, employees.id))
+    .where(eq(employees.id, empId));
+  if (!row?.userId) return fail(P, "พนักงานคนนี้ยังไม่มีบัญชีเข้าใช้งาน — สร้างบัญชีก่อน");
+  const last5 = String(row.nationalId ?? "").replace(/[^0-9A-Za-z]/g, "").slice(-5);
+  if (last5.length < 5) return fail(P, "ยังไม่มีเลขบัตรประชาชนในข้อมูลพนักงาน — กรอกเลขบัตรก่อน หรือตั้งรหัสชั่วคราวเอง");
+  await db
+    .update(users)
+    .set({ passwordHash: await bcrypt.hash(last5, 12), mustChangePassword: true })
+    .where(eq(users.id, row.userId));
+  // ปลดล็อก (ถ้าใส่ผิดจนถูกล็อก) — ระบบล็อกนับจากบันทึกล่าสุด
+  await audit(u.id, "unlock", "user", row.username!, { userId: row.userId, reason: "reset_password" });
+  await audit(u.id, "reset_password", "user", row.userId);
+  redirect(withMsg(P, { ok: `รีเซ็ตรหัสผ่านแล้ว — บอกพนักงานให้เข้าด้วยชื่อผู้ใช้ ${row.username} และรหัส 5 ตัวท้ายบัตรประชาชน ระบบจะให้ตั้งรหัสใหม่ทันที` }));
 }

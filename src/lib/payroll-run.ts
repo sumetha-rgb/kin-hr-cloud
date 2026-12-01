@@ -101,6 +101,7 @@ export async function calculateRun(runId: number) {
       ssoMinBase: settings.ssoMinBase,
       ssoMaxBase: settings.ssoMaxBase,
       extraTaxAllowance: e.extraTaxAllowance,
+      whtRate: e.whtRate,
       ...((ytd) => (ytd ? { month: run.month, ytd } : {}))(ytdFor(e)),
     });
     return {

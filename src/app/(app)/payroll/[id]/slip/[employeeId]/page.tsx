@@ -27,6 +27,7 @@ function Lines({
   rows,
   total,
   totalLabel,
+  keep = 1,
 }: {
   title: string;
   icon: IconName;
@@ -34,8 +35,10 @@ function Lines({
   rows: Array<[string, string | Decimal, string?]>;
   total: string | Decimal;
   totalLabel: string;
+  /** จำนวนบรรทัดแรกที่แสดงเสมอแม้เป็น 0 */
+  keep?: number;
 }) {
-  const shown = rows.filter(([, v], i) => i === 0 || !new Decimal(v).isZero()); // บรรทัดแรกแสดงเสมอ ที่เหลือซ่อนถ้าเป็น 0
+  const shown = rows.filter(([, v], i) => i < keep || !new Decimal(v).isZero()); // บรรทัดแรก ๆ แสดงเสมอ ที่เหลือซ่อนถ้าเป็น 0
   return (
     <section className="rounded-2xl border border-brand-100 p-4 print:break-inside-avoid">
       <h3 className={cn("mb-3 flex items-center gap-2 text-sm font-semibold", tone === "in" ? "text-emerald-700" : "text-rose-700")}>
@@ -118,13 +121,12 @@ export default async function SlipPage({ params }: { params: Promise<{ id: strin
   ];
   const deductions: Array<[string, string, string?]> = [
     ["ประกันสังคม", i.sso],
-    ["ภาษีหัก ณ ที่จ่าย", i.tax, Number(i.bonusTax) > 0 ? `รวมภาษีของโบนัส/รายได้อื่น ${fmtMoney(i.bonusTax)}` : undefined],
-    // มาสายไม่หักเงิน — แสดงเฉพาะสลิปเก่าที่เคยหักไว้
-    ...(Number(i.lateDeduction) > 0 ? [[`หักมาสาย (${i.lateMinutes} นาที)`, i.lateDeduction] as [string, string]] : []),
+    // แสดงทั้ง 2 บรรทัดเสมอ — คนที่หักแบบอัตราคงที่ใช้บรรทัดบน คนอื่นใช้บรรทัด 40(1)
+    [`ภาษีหัก ณ ที่จ่าย ${Number(i.taxBasis?.flat ?? 3)}%`, i.taxBasis?.flat ? i.tax : "0", i.taxBasis?.flat && Number(i.bonusTax) > 0 ? `รวมภาษีของโบนัส/รายได้อื่น ${fmtMoney(i.bonusTax)}` : undefined],
+    ["ภาษีเงินได้บุคคลธรรมดา 40(1)", i.taxBasis?.flat ? "0" : i.tax, !i.taxBasis?.flat && Number(i.bonusTax) > 0 ? `รวมภาษีของโบนัส/รายได้อื่น ${fmtMoney(i.bonusTax)}` : undefined],
     ["รายหักอื่น", i.otherDeduction, i.otherDeductionNote ?? undefined],
   ];
   const totalDeduct = deductions.reduce((a, [, v]) => a.plus(v), new Decimal(0));
-  const leave = Number(i.paidLeaveDays) + Number(i.unpaidLeaveDays);
 
   return (
     <div className="mx-auto max-w-3xl">
@@ -140,8 +142,8 @@ export default async function SlipPage({ params }: { params: Promise<{ id: strin
         {/* หัวเอกสาร */}
         <header className="flex flex-col gap-4 border-b border-brand-100 bg-gradient-to-b from-brand-50/70 to-white px-6 pt-6 pb-5 sm:flex-row sm:items-start sm:justify-between sm:px-8">
           <div className="flex items-start gap-3">
-            <span className="flex size-12 shrink-0 items-center justify-center rounded-2xl bg-white shadow-sm ring-1 ring-brand-200">
-              <img src="/kin-logo.png" alt="" width={40} height={40} />
+            <span className="flex size-20 shrink-0 items-center justify-center rounded-2xl bg-white shadow-sm ring-1 ring-brand-200 print:shadow-none">
+              <img src="/kin-logo.png?v=2" alt="" width={68} height={68} />
             </span>
             <div className="min-w-0">
               <p className="font-semibold leading-snug text-brand-900">{company.name}</p>
@@ -202,23 +204,8 @@ export default async function SlipPage({ params }: { params: Promise<{ id: strin
           {/* รายได้ / รายการหัก */}
           <div className="grid gap-4 sm:grid-cols-2">
             <Lines title="รายได้" icon="logIn" tone="in" rows={incomes} total={i.gross} totalLabel="รวมรายได้" />
-            <Lines title="รายการหัก" icon="logOut" tone="out" rows={deductions} total={totalDeduct} totalLabel="รวมรายการหัก" />
+            <Lines title="รายการหัก" icon="logOut" tone="out" rows={deductions} total={totalDeduct} totalLabel="รวมรายการหัก" keep={3} />
           </div>
-
-          {/* สรุปการทำงาน */}
-          <section className="grid grid-cols-4 divide-x divide-brand-100 rounded-2xl border border-brand-100 py-3 text-center print:break-inside-avoid">
-            {[
-              ["วันทำงาน", `${i.workedDays}/${i.scheduledDays}`],
-              ["ลา (วัน)", leave],
-              ["ขาด (วัน)", i.absentDays],
-              ["สาย (นาที)", i.lateMinutes],
-            ].map(([k, v]) => (
-              <div key={String(k)} className="px-1">
-                <p className="text-xs text-stone-500">{k}</p>
-                <p className="mt-0.5 text-lg font-semibold text-brand-900 tabular-nums">{v}</p>
-              </div>
-            ))}
-          </section>
 
           {/* ยอดสะสมทั้งปี */}
           <section className="rounded-2xl border border-brand-100 px-4 py-3 print:break-inside-avoid">
@@ -239,7 +226,7 @@ export default async function SlipPage({ params }: { params: Promise<{ id: strin
         </div>
 
         <footer className="flex flex-col gap-1 border-t border-brand-100 bg-brand-50/40 px-6 py-4 text-xs text-stone-500 sm:flex-row sm:justify-between sm:px-8">
-          <span>เอกสารนี้ออกโดยระบบ KIN HR ไม่ต้องลงลายมือชื่อ</span>
+          <span>เอกสารนี้ออกโดยระบบ KIN HR ไม่ต้องลงลายมือชื่อหรือตราประทับ</span>
           <span>ข้อมูลเงินเดือนเป็นความลับเฉพาะบุคคล</span>
         </footer>
       </article>

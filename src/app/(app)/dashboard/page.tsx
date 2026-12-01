@@ -12,7 +12,7 @@ import { bkkDateStr, fmtMonth, monthRange } from "@/lib/time";
 import { cn, fmtMoney, fullName } from "@/lib/util";
 import { branchVisible } from "@/lib/staff";
 
-export const metadata = { title: "ภาพรวมผู้บริหาร" };
+export const metadata = { title: "แดชบอร์ด HR" };
 
 const pct = (a: number, b: number) => (b ? Math.round((a / b) * 1000) / 10 : 0);
 /** คีย์แผนกใน URL (ไม่มีแผนก = none) */
@@ -119,7 +119,7 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
   return (
     <>
       <PageHeader
-        title="ภาพรวมผู้บริหาร"
+        title="แดชบอร์ด HR"
         subtitle="กำลังคน ค่า OT มาสาย/ขาด และการลา แยกตามแผนก · กดที่แผนกเพื่อดูรายคน"
         actions={<StepNav prev={`?m=${ym(y, m - 1)}${sel ? `&d=${sel}` : ""}`} next={`?m=${ym(y, m + 1)}${sel ? `&d=${sel}` : ""}`} label={fmtMonth(y, m)} />}
       />

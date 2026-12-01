@@ -1,12 +1,23 @@
 import { and, count, eq, gte, sql } from "drizzle-orm";
 import { db } from "@/db";
-import { auditLogs } from "@/db/schema";
+import { auditLogs, companySettings } from "@/db/schema";
 
 export const LOCK_MAX = 5; // ใส่รหัสผิดได้กี่ครั้ง
 export const LOCK_MIN = 15; // ภายในกี่นาที (และล็อกนานเท่านี้)
 
+/** เปิดใช้การล็อกบัญชีหรือไม่ (ดูแลระบบ › ตั้งค่าระบบ) */
+export async function lockEnabled(): Promise<boolean> {
+  try {
+    const [s] = await db.select({ on: companySettings.loginLock }).from(companySettings).where(eq(companySettings.id, 1));
+    return !!s?.on;
+  } catch {
+    return false;
+  }
+}
+
 /** ชื่อผู้ใช้ที่ถูกล็อกอยู่ตอนนี้: ผิด ≥ LOCK_MAX ครั้งใน LOCK_MIN นาที นับเฉพาะหลังการปลดล็อกครั้งล่าสุด */
 export async function lockedUsernames(): Promise<Set<string>> {
+  if (!(await lockEnabled())) return new Set();
   const rows = await db
     .select({ username: auditLogs.entityId })
     .from(auditLogs)

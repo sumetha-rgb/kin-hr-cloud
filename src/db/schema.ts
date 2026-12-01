@@ -42,6 +42,7 @@ export const companySettings = pgTable("company_settings", {
   maxGpsAccuracyM: integer("max_gps_accuracy_m").notNull().default(150),
   // ตั้งค่าระบบ (หน้า ดูแลระบบ)
   demoLogin: boolean("demo_login").notNull().default(true), // แสดงปุ่มบัญชีทดลองที่หน้า login
+  loginLock: boolean("login_lock").notNull().default(false), // ล็อกบัญชีชั่วคราวเมื่อใส่รหัสผิดหลายครั้ง (ปิดไว้ช่วงเริ่มใช้งาน)
   tutorialVideoUrl: text("tutorial_video_url"), // ลิงก์วิดีโอสอนใช้งาน (เช่น YouTube ไม่เป็นสาธารณะ) — แสดงปุ่มที่หน้า login
   selfProfileEdit: boolean("self_profile_edit").notNull().default(true), // พนักงานแก้โปรไฟล์/รูปของตัวเองได้
   announcement: text("announcement"), // ประกาศถึงพนักงาน แสดงที่หน้าหลัก
@@ -146,6 +147,8 @@ export const employees = pgTable(
     monthlyAllowance: money("monthly_allowance"),
     extraTaxAllowance: money("extra_tax_allowance"), // ค่าลดหย่อนเพิ่มเติมต่อปี (นอกจากส่วนตัว/ประกันสังคม)
     ssoEnabled: boolean("sso_enabled").notNull().default(true),
+    // ภาษีหัก ณ ที่จ่ายแบบอัตราคงที่ (%) เช่น 3 = หัก 3% ของเงินได้ทุกงวด · null = คำนวณแบบขั้นบันได 40(1)
+    whtRate: numeric("wht_rate", { precision: 5, scale: 2 }),
     bankName: text("bank_name"),
     bankAccount: text("bank_account"),
     allowRemoteCheckin: boolean("allow_remote_checkin").notNull().default(false),
@@ -325,7 +328,7 @@ export const payrollItems = pgTable(
     bonusTax: money("bonus_tax"), // ภาษีส่วนที่เกิดจากโบนัส + รายได้อื่น (รายได้ครั้งเดียว) — รวมอยู่ใน tax แล้ว
     otDetail: jsonb("ot_detail").$type<Array<{ rate: string; hours: string; amount: string }>>(),
     // ฐานคิดภาษีทั้งปี (ไม่รวมรายได้ครั้งเดียว) — ใช้ประมาณภาษีโบนัสก่อนบันทึก
-    taxBasis: jsonb("tax_basis").$type<{ annual: string; sso: string; extra: string }>(),
+    taxBasis: jsonb("tax_basis").$type<{ annual: string; sso: string; extra: string; flat?: string }>(),
     lateDeduction: money("late_deduction"),
     sso: money("sso"),
     tax: money("tax"),
@@ -391,6 +394,7 @@ export const warnings = pgTable(
       .references(() => employees.id, { onDelete: "cascade" }),
     level: warningLevelEnum("level").notNull(),
     category: text("category").notNull(), // มาสาย / ขาดงาน / ระเบียบ / พฤติกรรม / การปฏิบัติงาน / อื่น ๆ
+    subject: text("subject"), // หัวข้อ "เรื่อง" ในหนังสือเตือน (ว่าง = "ตักเตือนกรณี" + ประเภท)
     incidentDate: date("incident_date").notNull(),
     reason: text("reason").notNull(), // เหตุผล/รายละเอียดที่ HR กรอก
     action: text("action"), // สิ่งที่ต้องปรับปรุง / มาตรการ

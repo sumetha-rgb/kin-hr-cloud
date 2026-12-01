@@ -151,7 +151,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
       : []),
     { href: "/account", label: "โปรไฟล์ของฉัน", icon: "user", section: ME },
     // งานจัดการ
-    ...(hr ? [{ href: "/dashboard", label: "ภาพรวมผู้บริหาร", sub: "OT มาสาย การลา อัตราลาออก", icon: "chart", section: MANAGE }] : []),
+    ...(hr ? [{ href: "/dashboard", label: "แดชบอร์ด HR", sub: "OT · มาสาย · การลา · ลาออก", icon: "chart", section: MANAGE }] : []),
     ...(mgr ? [approve, teamAttendance, { href: "/roster", label: "ตารางเวร", sub: "จัดเวร อนุมัติแลกเวร", icon: "calendar", section: MANAGE }] : []),
     ...(hr
       ? [

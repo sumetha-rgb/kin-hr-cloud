@@ -87,8 +87,9 @@ export async function saveLoginSettings(fd: FormData) {
     }
   }
   const demoLogin = fd.get("demoLogin") === "on";
-  await db.update(companySettings).set({ tutorialVideoUrl, demoLogin, updatedAt: new Date() }).where(eq(companySettings.id, 1));
-  await audit(u.id, "update", "settings", 1, { tutorialVideoUrl, demoLogin });
+  const loginLock = fd.get("loginLock") === "on";
+  await db.update(companySettings).set({ tutorialVideoUrl, demoLogin, loginLock, updatedAt: new Date() }).where(eq(companySettings.id, 1));
+  await audit(u.id, "update", "settings", 1, { tutorialVideoUrl, demoLogin, loginLock });
   revalidatePath("/login");
   redirect(withMsg(P, { ok: "บันทึกการตั้งค่าหน้าเข้าสู่ระบบแล้ว" }));
 }

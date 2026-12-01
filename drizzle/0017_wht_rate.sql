@@ -1,0 +1,1 @@
+ALTER TABLE "employees" ADD COLUMN "wht_rate" numeric(5, 2);

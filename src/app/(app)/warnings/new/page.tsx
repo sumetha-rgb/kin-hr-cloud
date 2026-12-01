@@ -72,6 +72,9 @@ export default async function NewWarningPage({ searchParams }: { searchParams: P
             <Field label="วันที่เกิดเหตุ" hint="ใบเตือนนับระยะเวลามีผลจากวันนี้">
               <DateInput name="incidentDate" required max={bkkDateStr()} defaultValue={bkkDateStr()} />
             </Field>
+            <Field label="เรื่อง (หัวข้อในหนังสือ)" hint="เว้นว่าง = ใช้ “ตักเตือนกรณี” + ประเภทความผิด" className="sm:col-span-2">
+              <Input name="subject" maxLength={150} placeholder="เช่น ตักเตือนเรื่องพฤติกรรมก้าวร้าวต่อผู้รับบริการ" />
+            </Field>
           </div>
         </Card>
 

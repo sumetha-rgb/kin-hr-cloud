@@ -12,7 +12,7 @@ import { fmtDate, fmtDateTime } from "@/lib/time";
 import { fullName, ROLE_LABEL } from "@/lib/util";
 import { isActiveWarning, WARNING_STATUS, WARNING_TONE, warningStatus } from "@/lib/warning";
 import { getWarningConfig } from "@/lib/warning-config";
-import { removeCredential, saveAccount } from "../actions";
+import { removeCredential, resetPasswordToId, saveAccount } from "../actions";
 import { EmployeeForm } from "../employee-form";
 import { LicenseForm, LicenseList } from "../licenses/license-ui";
 
@@ -118,6 +118,18 @@ export default async function EmployeePage({ params, searchParams }: { params: P
                 <SubmitButton>{account ? "บันทึกบัญชี" : "สร้างบัญชี"}</SubmitButton>
               </div>
             </form>
+            {account && (
+              <form action={resetPasswordToId} className="mt-4 flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-brand-50/70 px-4 py-3">
+                <input type="hidden" name="employeeId" value={e.id} />
+                <span className="text-sm leading-snug text-brand-900">
+                  <b className="block">ลืมรหัสผ่าน?</b>
+                  <span className="text-xs text-stone-600">รีเซ็ตเป็น 5 ตัวท้ายบัตรประชาชน{e.nationalId ? ` (…${String(e.nationalId).replace(/[^0-9A-Za-z]/g, "").slice(-5).replace(/./g, "•")})` : ""} · ปลดล็อกให้ด้วย · เข้าแล้วต้องตั้งรหัสใหม่</span>
+                </span>
+                <SubmitButton variant="secondary" confirm={`รีเซ็ตรหัสผ่านของ ${e.firstName} เป็น 5 ตัวท้ายบัตรประชาชน? รหัสเดิมจะใช้ไม่ได้ทันที`} confirmLabel="รีเซ็ต">
+                  รีเซ็ตรหัสผ่าน
+                </SubmitButton>
+              </form>
+            )}
           </Card>
 
           <Card title="สัญญาจ้าง" actions={<MoreLink href={`/contracts/new?employee=${e.id}`}>+ ออกสัญญา</MoreLink>}>

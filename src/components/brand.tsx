@@ -9,7 +9,7 @@ export function KinLogo({ size = 40, dark = false, showText = true, className }:
         className={cn("inline-flex shrink-0 items-center justify-center rounded-xl", dark ? "bg-white/5 ring-1 ring-brand-400/30" : "bg-white ring-1 ring-brand-200 shadow-sm")}
         style={{ width: size, height: size }}
       >
-        <img src="/kin-logo.png" alt="KIN Rehabilitation & Homecare" width={size * 0.86} height={size * 0.86} />
+        <img src="/kin-mark.png?v=2" alt="KIN Rehabilitation & Homecare" width={size * 0.74} height={size * 0.74} />
       </span>
       {showText && (
         <span className="leading-tight">

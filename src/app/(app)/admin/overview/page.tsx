@@ -5,7 +5,7 @@ import { auditLogs, branches, departments, employeePhotos, employees, holidays, 
 import { headFrom } from "@/lib/approval";
 import { Icon } from "@/components/icons";
 import { Card, Stat } from "@/components/ui";
-import { lockedUsernames, LOCK_MAX, LOCK_MIN } from "@/lib/lockout";
+import { lockEnabled, lockedUsernames, LOCK_MAX, LOCK_MIN } from "@/lib/lockout";
 import { getSettings } from "@/lib/payroll-run";
 import { bkkDateStr, fmtDateTime } from "@/lib/time";
 import { cn } from "@/lib/util";
@@ -70,7 +70,7 @@ export default async function AdminOverview() {
       ok: lockedRows.length === 0,
       level: "danger",
       title: lockedRows.length ? `มี ${lockedRows.length} บัญชีถูกล็อกชั่วคราว (ใส่รหัสผิดเกิน ${LOCK_MAX} ครั้ง)` : "ไม่มีบัญชีถูกล็อก",
-      detail: lockedRows.length ? lockedRows.join(", ") : `ระบบล็อกอัตโนมัติ ${LOCK_MIN} นาทีเมื่อใส่รหัสผิด ${LOCK_MAX} ครั้ง`,
+      detail: lockedRows.length ? lockedRows.join(", ") : (await lockEnabled()) ? `ระบบล็อกอัตโนมัติ ${LOCK_MIN} นาทีเมื่อใส่รหัสผิด ${LOCK_MAX} ครั้ง` : "ปิดการล็อกบัญชีอยู่ (ดูแลระบบ › ตั้งค่าระบบ)",
       href: "/admin/users?filter=locked",
       cta: "ดู / ปลดล็อก",
     },

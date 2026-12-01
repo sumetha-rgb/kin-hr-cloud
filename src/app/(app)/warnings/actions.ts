@@ -20,6 +20,7 @@ const issueSchema = z.object({
   employeeId: z.coerce.number().int().positive("เลือกพนักงาน"),
   level: z.enum(["verbal", "written", "final"]),
   category: z.string().min(1, "เลือกประเภทความผิด").max(80),
+  subject: z.string().max(150).optional(),
   incidentDate: zDate,
   reason: z.string().min(10, "กรอกเหตุผล/รายละเอียดอย่างน้อย 10 ตัวอักษร").max(2000),
   action: z.string().max(1000).optional(),
@@ -47,6 +48,7 @@ export async function issueWarning(fd: FormData) {
       employeeId: v.employeeId,
       level: v.level,
       category: v.category,
+      subject: v.subject?.trim() || null,
       incidentDate: v.incidentDate,
       validUntil: validUntil(v.incidentDate, lv.validityMonths), // เก็บไว้ตอนออก — แก้การตั้งค่าภายหลังไม่กระทบใบนี้
       reason: v.reason,
@@ -104,4 +106,16 @@ export async function voidWarning(fd: FormData) {
   await db.update(warnings).set({ voidedAt: new Date(), voidReason: reason.slice(0, 500) }).where(and(eq(warnings.id, id), isNull(warnings.voidedAt)));
   await audit(u.id, "void_warning", "warning", id, { reason });
   redirect(withMsg(P, { ok: "ยกเลิกใบเตือนแล้ว" }));
+}
+
+/** แก้หัวข้อ "เรื่อง" ของหนังสือเตือน (ว่าง = กลับไปใช้ "ตักเตือนกรณี" + ประเภท) */
+export async function updateWarningSubject(fd: FormData) {
+  const u = await requireRole("admin", "hr");
+  const id = Number(fd.get("id"));
+  const P = `/warnings/${id}`;
+  // "blank" = เว้นเส้นประไว้เขียนด้วยมือ (เก็บเป็นค่าว่าง) · ว่างเฉย ๆ = กลับไปใช้ค่าเริ่มต้น (null)
+  const subject = fd.get("blank") ? "" : String(fd.get("subject") ?? "").trim().slice(0, 150) || null;
+  await db.update(warnings).set({ subject }).where(eq(warnings.id, id));
+  await audit(u.id, "update_warning_subject", "warning", id, { subject });
+  redirect(withMsg(P, { ok: "แก้หัวข้อเรื่องแล้ว" }));
 }

@@ -1,0 +1,1 @@
+ALTER TABLE "company_settings" ADD COLUMN "login_lock" boolean DEFAULT false NOT NULL;
