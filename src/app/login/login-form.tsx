@@ -103,22 +103,24 @@ export function LoginForm({ next, demo }: { next: string; demo: DemoAccount[] })
         <span className="h-px flex-1 bg-brand-100" />
       </div>
 
-      <div className="grid grid-cols-2 gap-2.5">
+      <div className="grid grid-cols-2 gap-2">
         {demo.map((d) => (
           <button
             key={d.key}
             type="button"
             disabled={pending}
             onClick={() => loginAsDemo(d)}
-            className="flex flex-col items-center gap-1 rounded-2xl border border-dashed border-brand-300 bg-brand-50/60 px-2 py-3 transition hover:border-brand-400 hover:bg-brand-100/70 active:scale-[.98] disabled:opacity-50"
+            className="flex items-center gap-2.5 rounded-2xl border border-brand-100 bg-brand-50/50 px-3 py-2.5 text-left transition hover:border-brand-200 hover:bg-brand-50 active:scale-[.98] disabled:opacity-50"
           >
-            <span className={cn("flex size-9 items-center justify-center rounded-full text-white shadow-sm", d.key === "hr" ? "bg-brand-700" : "bg-emerald-600")}>
-              <svg viewBox="0 0 24 24" className="size-5" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+            <span className={cn("flex size-8 shrink-0 items-center justify-center rounded-xl text-white", d.key === "hr" ? "bg-brand-600" : "bg-emerald-600")}>
+              <svg viewBox="0 0 24 24" className="size-[18px]" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
                 <path d={d.key === "hr" ? "M16 19v-1a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v1m20 0v-1a4 4 0 0 0-3-3.9M16 3.1a4 4 0 0 1 0 7.8M9 10a4 4 0 1 0 0-8 4 4 0 0 0 0 8" : "M12 11v6m-4-4c0-2.2 1.8-4 4-4s4 1.8 4 4v1m-12-1a8 8 0 0 1 16 0v2M7 19a10 10 0 0 0 1-4"} />
               </svg>
             </span>
-            <span className="text-[15px] font-semibold text-brand-900">{d.label} (ทดลอง)</span>
-            <span className="text-xs text-stone-500">{d.desc}</span>
+            <span className="min-w-0 leading-tight">
+              <span className="block text-sm font-semibold text-brand-900">{d.label}</span>
+              <span className="block truncate text-[11px] text-stone-500">ทดลองใช้งาน</span>
+            </span>
           </button>
         ))}
       </div>

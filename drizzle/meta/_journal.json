@@ -92,6 +92,13 @@
       "when": 1796093238213,
       "tag": "0012_tax_docs_sso",
       "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "7",
+      "when": 1796098743423,
+      "tag": "0013_tutorial_video",
+      "breakpoints": true
     }
   ]
 }

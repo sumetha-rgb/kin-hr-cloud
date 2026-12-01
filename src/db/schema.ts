@@ -42,6 +42,7 @@ export const companySettings = pgTable("company_settings", {
   maxGpsAccuracyM: integer("max_gps_accuracy_m").notNull().default(150),
   // ตั้งค่าระบบ (หน้า ดูแลระบบ)
   demoLogin: boolean("demo_login").notNull().default(true), // แสดงปุ่มบัญชีทดลองที่หน้า login
+  tutorialVideoUrl: text("tutorial_video_url"), // ลิงก์วิดีโอสอนใช้งาน (เช่น YouTube ไม่เป็นสาธารณะ) — แสดงปุ่มที่หน้า login
   selfProfileEdit: boolean("self_profile_edit").notNull().default(true), // พนักงานแก้โปรไฟล์/รูปของตัวเองได้
   announcement: text("announcement"), // ประกาศถึงพนักงาน แสดงที่หน้าหลัก
   // กุญแจ Web Push (VAPID) — ระบบสร้างให้เองครั้งแรกที่ใช้ ไม่ต้องตั้งใน Vercel

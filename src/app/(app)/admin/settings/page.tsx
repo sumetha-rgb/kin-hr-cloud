@@ -1,11 +1,11 @@
 import Link from "next/link";
 import { Icon } from "@/components/icons";
 import { SubmitButton } from "@/components/submit-button";
-import { Card, Flash, Textarea } from "@/components/ui";
+import { Card, Checkbox, Field, Flash, Input, Textarea } from "@/components/ui";
 import { LOCK_MAX, LOCK_MIN } from "@/lib/lockout";
 import { getSettings } from "@/lib/payroll-run";
 import { fmtDateTime } from "@/lib/time";
-import { clearAnnouncement, publishAnnouncement } from "../actions";
+import { clearAnnouncement, publishAnnouncement, saveLoginSettings } from "../actions";
 
 export const metadata = { title: "ดูแลระบบ · ตั้งค่าระบบ" };
 
@@ -34,6 +34,21 @@ export default async function SystemSettings({ searchParams }: { searchParams: P
               <Icon name="megaphone" className="size-4" />
               ประกาศ
             </SubmitButton>
+          </form>
+        </Card>
+
+        <Card title="หน้าเข้าสู่ระบบ" subtitle="ปุ่มที่พนักงานเห็นก่อนเข้าระบบ">
+          <form action={saveLoginSettings} className="space-y-3" key={s.updatedAt.getTime()}>
+            <Field label="ลิงก์วิดีโอสอนใช้งาน" hint="เช่น ลิงก์ YouTube แบบไม่เป็นสาธารณะ · เว้นว่าง = ใช้วิดีโอที่อยู่ในแอป">
+              <Input name="tutorialVideoUrl" type="url" inputMode="url" defaultValue={s.tutorialVideoUrl ?? ""} placeholder="https://youtu.be/..." />
+            </Field>
+            <Checkbox name="demoLogin" label="แสดงปุ่มทดลองใช้งาน (บัญชี HR / พนักงานทดลอง) — ปิดเมื่อเริ่มใช้งานจริง" defaultChecked={s.demoLogin} />
+            <div className="flex flex-wrap items-center gap-3">
+              <SubmitButton>บันทึก</SubmitButton>
+              <Link href="/login" target="_blank" className="text-sm font-medium text-brand-600 underline underline-offset-4">
+                ดูหน้าเข้าสู่ระบบ
+              </Link>
+            </div>
           </form>
         </Card>
 

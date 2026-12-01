@@ -70,3 +70,25 @@ export async function unlockUser(fd: FormData) {
   await audit(me.id, "unlock", "user", username, { userId: target?.id ?? null });
   redirect(withMsg(P, { ok: `ปลดล็อก ${username} แล้ว` }));
 }
+
+/** หน้าเข้าสู่ระบบ: ลิงก์วิดีโอสอนใช้งาน + เปิด/ปิดปุ่มบัญชีทดลอง */
+export async function saveLoginSettings(fd: FormData) {
+  const u = await requireRole("admin", "hr");
+  const P = "/admin/settings";
+  const raw = String(fd.get("tutorialVideoUrl") ?? "").trim();
+  let tutorialVideoUrl: string | null = null;
+  if (raw) {
+    try {
+      const url = new URL(raw);
+      if (url.protocol !== "https:") throw new Error();
+      tutorialVideoUrl = url.toString();
+    } catch {
+      redirect(withMsg(P, { error: "ลิงก์วิดีโอไม่ถูกต้อง — คัดลอกลิงก์จากปุ่ม แชร์ ใน YouTube (ขึ้นต้นด้วย https://)" }));
+    }
+  }
+  const demoLogin = fd.get("demoLogin") === "on";
+  await db.update(companySettings).set({ tutorialVideoUrl, demoLogin, updatedAt: new Date() }).where(eq(companySettings.id, 1));
+  await audit(u.id, "update", "settings", 1, { tutorialVideoUrl, demoLogin });
+  revalidatePath("/login");
+  redirect(withMsg(P, { ok: "บันทึกการตั้งค่าหน้าเข้าสู่ระบบแล้ว" }));
+}

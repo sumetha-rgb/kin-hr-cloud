@@ -83,7 +83,8 @@ const PLATFORM_LABEL: Record<Platform, string> = { ios: "iPhone / iPad", android
  * กล่อง "ติดตั้งแอป" (หน้าเข้าสู่ระบบ) — มีปุ่มแยก iPhone / Android กดแล้วเปิดวิธีติดตั้งของระบบนั้น
  * Android + Chrome กดติดตั้งได้ทันทีในหน้าต่างวิธีติดตั้ง
  */
-export function InstallApp({ className }: { className?: string }) {
+/** variant="link" = ปุ่มเล็กบรรทัดเดียว (หน้าเข้าสู่ระบบ) · กดแล้วเปิดวิธีติดตั้งแบบเดียวกัน */
+export function InstallApp({ className, variant = "box", label = "ติดตั้งแอปบนมือถือ" }: { className?: string; variant?: "box" | "link"; label?: string }) {
   const [open, setOpen] = useState(false);
   const [tab, setTab] = useState<Platform>("ios");
   const [env, setEnv] = useState<ReturnType<typeof detect> | null>(null);
@@ -132,6 +133,18 @@ export function InstallApp({ className }: { className?: string }) {
 
   return (
     <>
+      {variant === "link" ? (
+        <button
+          type="button"
+          onClick={() => openFor(mine ?? "ios")}
+          className={cn("inline-flex shrink-0 items-center gap-1.5 rounded-full whitespace-nowrap border border-brand-200 bg-white px-3.5 py-2 text-sm font-medium text-brand-800 transition hover:border-brand-300 hover:bg-brand-50", className)}
+        >
+          <svg viewBox="0 0 24 24" className="size-4 text-brand-500" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+            <path d="M8 2h8a2 2 0 0 1 2 2v16a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2zM12 7v7M9 11l3 3 3-3" />
+          </svg>
+          {label}
+        </button>
+      ) : (
       <div className={cn("rounded-2xl border border-brand-200 bg-white p-3 shadow-sm", className)}>
         <div className="flex items-center gap-3">
           <span className="flex size-11 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-brand-400 to-brand-700 text-white shadow-sm">
@@ -163,6 +176,7 @@ export function InstallApp({ className }: { className?: string }) {
           ))}
         </div>
       </div>
+      )}
 
       {/* portal ไปที่ body — ถ้าอยู่ใต้กล่องที่มี animation/transform, position:fixed จะไม่เต็มจอ */}
       {open &&

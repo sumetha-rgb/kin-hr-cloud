@@ -1,6 +1,7 @@
 "use client";
 
 import { browserSupportsWebAuthn, platformAuthenticatorIsAvailable, startAuthentication, startRegistration, WebAuthnError } from "@simplewebauthn/browser";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { Icon } from "@/components/icons";
@@ -352,6 +353,9 @@ function NoBiometricHelp() {
           <b className="text-brand-900">Android:</b> ตั้งค่า › ความปลอดภัย › ล็อกหน้าจอ › เลือก PIN หรือรูปแบบ
         </p>
         <p>ตั้งเสร็จแล้วกลับมากด &quot;ลงทะเบียนมือถือเครื่องนี้&quot; · ถ้าไม่มีสมาร์ตโฟน ให้แจ้งฝ่ายบุคคลเพื่อบันทึกเวลาให้</p>
+        <Link href="/help/checkin" className="inline-flex items-center gap-1 font-medium text-brand-700 underline-offset-4 hover:underline">
+          ดูวิธีแบบละเอียด พร้อมภาพตัวอย่าง <Icon name="chevronRight" className="size-4" />
+        </Link>
       </div>
     </details>
   );
