@@ -149,6 +149,8 @@ export const employees = pgTable(
     ssoEnabled: boolean("sso_enabled").notNull().default(true),
     // ภาษีหัก ณ ที่จ่ายแบบอัตราคงที่ (%) เช่น 3 = หัก 3% ของเงินได้ทุกงวด · null = คำนวณแบบขั้นบันได 40(1)
     whtRate: numeric("wht_rate", { precision: 5, scale: 2 }),
+    // บัญชีทดสอบ — คำนวณเงินเดือนได้ตามปกติ แต่ไม่ออกในไฟล์โอนธนาคาร/ภ.ง.ด./ประกันสังคม
+    isTest: boolean("is_test").notNull().default(false),
     bankName: text("bank_name"),
     bankAccount: text("bank_account"),
     allowRemoteCheckin: boolean("allow_remote_checkin").notNull().default(false),
@@ -244,7 +246,11 @@ export const attendanceLogs = pgTable(
     createdBy: integer("created_by").references(() => users.id, { onDelete: "set null" }),
     createdAt: createdAt(),
   },
-  (t) => [index("attendance_emp_time_idx").on(t.employeeId, t.punchedAt)],
+  (t) => [
+    index("attendance_emp_time_idx").on(t.employeeId, t.punchedAt),
+    // ค้นตามช่วงเวลาทั้งสาขา (คำนวณเงินเดือน/รายงาน/บอร์ดเวลาทำงาน) — ไม่ระบุพนักงาน
+    index("attendance_time_idx").on(t.punchedAt),
+  ],
 );
 
 /* ------------------------------ Approve Center ---------------------------- */
@@ -280,7 +286,13 @@ export const requests = pgTable(
     decisionNote: text("decision_note"),
     createdAt: createdAt(),
   },
-  (t) => [index("requests_emp_idx").on(t.employeeId), index("requests_status_idx").on(t.status)],
+  (t) => [
+    index("requests_emp_idx").on(t.employeeId),
+    index("requests_status_idx").on(t.status),
+    // OT ที่อนุมัติในเดือน (คำนวณเงินเดือน) และใบลาที่คาบเกี่ยวช่วงวันที่
+    index("requests_ot_date_idx").on(t.type, t.otDate),
+    index("requests_leave_range_idx").on(t.type, t.startDate),
+  ],
 );
 
 /* --------------------------------- Payroll -------------------------------- */

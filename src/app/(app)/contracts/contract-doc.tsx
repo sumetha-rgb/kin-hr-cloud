@@ -112,7 +112,7 @@ function ContractCopy({ c, company, label }: { c: Contract; company: Company; la
         <tr>
           <td>
             <div className="mb-3 flex items-start gap-3 border-b-2 border-stone-800 pb-2">
-              <img src="/kin-logo.png?v=2" alt="" width={52} height={52} className="shrink-0" />
+              <img src="/kin-logo.png?v=3" alt="" width={52} height={52} className="shrink-0" />
               <div className="min-w-0 flex-1 text-[13px] leading-snug">
                 <p className="text-[15px] font-bold">{company.name}</p>
                 {company.address && <p>{company.address}</p>}

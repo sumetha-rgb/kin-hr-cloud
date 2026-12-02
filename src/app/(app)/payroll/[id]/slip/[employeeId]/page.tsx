@@ -142,9 +142,7 @@ export default async function SlipPage({ params }: { params: Promise<{ id: strin
         {/* หัวเอกสาร */}
         <header className="flex flex-col gap-4 border-b border-brand-100 bg-gradient-to-b from-brand-50/70 to-white px-6 pt-6 pb-5 sm:flex-row sm:items-start sm:justify-between sm:px-8">
           <div className="flex items-start gap-3">
-            <span className="flex size-20 shrink-0 items-center justify-center rounded-2xl bg-white shadow-sm ring-1 ring-brand-200 print:shadow-none">
-              <img src="/kin-logo.png?v=2" alt="" width={68} height={68} />
-            </span>
+            <img src="/kin-logo.png?v=3" alt="" width={80} height={80} className="shrink-0" />
             <div className="min-w-0">
               <p className="font-semibold leading-snug text-brand-900">{company.name}</p>
               {company.address && <p className="mt-0.5 text-xs leading-relaxed text-stone-500">{company.address}</p>}

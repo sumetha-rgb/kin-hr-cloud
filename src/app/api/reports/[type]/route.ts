@@ -129,7 +129,8 @@ export async function GET(req: Request, ctx: { params: Promise<{ type: string }>
         .select({ i: payrollItems, e: employees })
         .from(payrollItems)
         .innerJoin(employees, eq(payrollItems.employeeId, employees.id))
-        .where(eq(payrollItems.runId, runId))
+        // บัญชีทดสอบไม่ออกในไฟล์ส่งธนาคาร/สรรพากร/ประกันสังคม
+        .where(and(eq(payrollItems.runId, runId), eq(employees.isTest, false)))
         .orderBy(asc(employees.code));
       const period = `${run.year}-${String(run.month).padStart(2, "0")}`;
 
@@ -234,7 +235,7 @@ export async function GET(req: Request, ctx: { params: Promise<{ type: string }>
     case "pnd1k": {
       // ภ.ง.ด.1ก (ใบแนบ) — สรุปเงินได้ตามมาตรา 40(1) และภาษีที่หักทั้งปี ยื่นภายในสิ้นเดือน ก.พ. ของปีถัดไป
       const year = Number(q.get("year")) || Number(bkkDateStr().slice(0, 4)) - 1;
-      const [sum, emps] = await Promise.all([annualTaxSummary(year), db.select().from(employees).orderBy(asc(employees.code))]);
+      const [sum, emps] = await Promise.all([annualTaxSummary(year), db.select().from(employees).where(eq(employees.isTest, false)).orderBy(asc(employees.code))]);
       const list = emps.filter((e) => Number(sum.get(e.id)?.total.income ?? 0) > 0);
       const totalIncome = list.reduce((a, e) => a + Number(sum.get(e.id)!.total.income), 0);
       const totalTax = list.reduce((a, e) => a + Number(sum.get(e.id)!.total.tax), 0);
@@ -257,7 +258,7 @@ export async function GET(req: Request, ctx: { params: Promise<{ type: string }>
     case "wcf": {
       // ค่าจ้างทั้งปีสำหรับแบบ กท.20ก (กองทุนเงินทดแทน) ยื่นภายใน 28 ก.พ. ของปีถัดไป
       const year = Number(q.get("year")) || Number(bkkDateStr().slice(0, 4)) - 1;
-      const [rows, emps] = await Promise.all([annualWages(year), db.select().from(employees)]);
+      const [rows, emps] = await Promise.all([annualWages(year), db.select().from(employees).where(eq(employees.isTest, false))]);
       const byId = new Map(emps.map((e) => [e.id, e]));
       const list = rows.filter((r) => r.wage.gt(0) && byId.has(r.employeeId)).sort((a, b) => byId.get(a.employeeId)!.code.localeCompare(byId.get(b.employeeId)!.code));
       const total = list.reduce((a, r) => a + r.wage.toNumber(), 0);
@@ -280,7 +281,7 @@ export async function GET(req: Request, ctx: { params: Promise<{ type: string }>
       if (!/^\d{4}-\d{2}$/.test(m)) return new Response("เดือนไม่ถูกต้อง", { status: 400 });
       const [y, mm] = m.split("-").map(Number);
       const { start, end } = monthRange(y, mm);
-      const emps = await db.select().from(employees).where(branchVisible).orderBy(asc(employees.code));
+      const emps = await db.select().from(employees).where(and(branchVisible, eq(employees.isTest, false))).orderBy(asc(employees.code));
       const ins = emps.filter((e) => e.ssoEnabled && e.startDate >= start && e.startDate <= end);
       const outs = emps.filter((e) => e.endDate && e.endDate >= start && e.endDate <= end);
       return csvResponse(`sso-movement-${m}.csv`, [

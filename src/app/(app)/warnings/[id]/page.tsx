@@ -92,7 +92,7 @@ export default async function WarningPage({ params, searchParams }: { params: Pr
 
           {/* หัวกระดาษ */}
           <header className="flex items-center gap-4 border-b-2 border-stone-800 pb-4">
-            <img src="/kin-logo.png?v=2" alt="" width={88} height={88} className="shrink-0" />
+            <img src="/kin-logo.png?v=3" alt="" width={88} height={88} className="shrink-0" />
             <div className="min-w-0 leading-snug">
               <p className="text-[17px] font-bold">{company.name}</p>
               {company.address && <p className="text-[13px] text-stone-700">{company.address}</p>}

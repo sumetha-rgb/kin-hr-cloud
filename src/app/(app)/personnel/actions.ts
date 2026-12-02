@@ -41,6 +41,7 @@ const employeeSchema = z.object({
   monthlyAllowance: zMoney,
   extraTaxAllowance: zMoney,
   ssoEnabled: zBool,
+  isTest: zBool,
   // "" = ขั้นบันได 40(1) · "3" = หัก ณ ที่จ่าย 3%
   whtRate: z.enum(["", "1", "3", "5"]).optional().transform((x) => (x ? x : undefined)),
   bankName: z.string().optional(),

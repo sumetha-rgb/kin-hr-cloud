@@ -109,6 +109,7 @@ export default async function PersonnelPage({ searchParams }: { searchParams: Pr
                 <div className="truncate text-base font-semibold text-brand-900">
                   {fullName(e)}
                   {e.nickname && <span className="font-normal text-stone-500"> ({e.nickname})</span>}
+                  {e.isTest && <span className="ml-1.5 rounded-full bg-amber-100 px-2 py-0.5 align-middle text-[11px] font-medium text-amber-800">ทดสอบ</span>}
                 </div>
                 <div className="text-sm text-stone-600">
                   {e.code} · {pos ?? "-"}
@@ -136,6 +137,7 @@ export default async function PersonnelPage({ searchParams }: { searchParams: Pr
                   <span>
                     {fullName(e)}
                     {e.nickname && <span className="text-stone-400"> ({e.nickname})</span>}
+                    {e.isTest && <span className="ml-1.5 rounded-full bg-amber-100 px-2 py-0.5 align-middle text-[11px] font-medium text-amber-800">ทดสอบ</span>}
                     <LicenseFlag id={e.id} />
                   </span>
                 </Link>

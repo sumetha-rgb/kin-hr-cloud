@@ -114,7 +114,10 @@ export default async function RunPage({ params, searchParams }: { params: Promis
           return (
             <tr key={i.id} data-href={`/payroll/${run.id}/slip/${e.id}`}>
               <td>
-                <span className="block font-medium text-brand-900">{fullName(e)}</span>
+                <span className="block font-medium text-brand-900">
+                  {fullName(e)}
+                  {e.isTest && <span className="ml-1.5 rounded-full bg-amber-100 px-2 py-0.5 align-middle text-[11px] font-medium text-amber-800">ทดสอบ</span>}
+                </span>
                 <span className="block text-xs font-normal text-stone-500">
                   {e.code} · {i.payType === "monthly" ? "รายเดือน" : "รายวัน"} {fmtMoney(i.baseSalary)}
                 </span>

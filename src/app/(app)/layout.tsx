@@ -1,15 +1,13 @@
-import { and, count, eq, isNotNull, isNull, lte, ne, sql } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { db } from "@/db";
-import { certificateRequests, employeeLicenses, employees, notifications, shifts, warnings } from "@/db/schema";
-import { addDays, bkkDateStr } from "@/lib/time";
+import { employees, shifts } from "@/db/schema";
 import { Sidebar, type NavItem } from "@/components/sidebar";
 import { after } from "next/server";
-import { pendingForUser } from "@/lib/approval";
+import { navCounts } from "@/lib/nav-badges";
 import { maybeRunDailyJobs } from "@/lib/daily-jobs";
 import { requireUser } from "@/lib/auth";
 import { ROLE_LABEL } from "@/lib/util";
 import { logout } from "../login/actions";
-import { activeStaff } from "@/lib/scope";
 
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
   const user = await requireUser();
@@ -17,26 +15,9 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   after(maybeRunDailyJobs);
   const hr = user.role === "admin" || user.role === "hr";
   const mgr = hr || user.role === "manager";
-  const [[{ n: unread }], myWarn] = await Promise.all([
-    db
-      .select({ n: count() })
-      .from(notifications)
-      .where(and(eq(notifications.userId, user.id), isNull(notifications.readAt))),
-    // ใบเตือนของตัวเอง (ไม่นับที่ยกเลิก) — มีเมื่อไหร่จึงแสดงเมนู "ใบเตือนของฉัน"
-    !hr && user.employeeId
-      ? db
-          .select({
-            total: count(),
-            pending: count(sql`case when ${warnings.acknowledgedAt} is null then 1 end`),
-          })
-          .from(warnings)
-          .where(and(eq(warnings.employeeId, user.employeeId), isNull(warnings.voidedAt)))
-      : Promise.resolve([{ total: 0, pending: 0 }]),
-  ]);
-  const myWarnings = myWarn[0];
-  // ตัวเลขบนเมนู "อนุมัติคำขอ" = คำขอที่รอ "คุณ" ตัดสิน ณ ขั้นปัจจุบัน
-  const [pendingApprovals, [shiftRow], [certPending], [licenseDue]] = await Promise.all([
-    mgr ? pendingForUser(user).then((x) => x.length) : 0,
+  // ดึงตัวเลขบนเมนูทั้งหมดพร้อมกันในรอบเดียว (ไม่ cache — เห็นตัวเลขล่าสุดเสมอ) · หน้าจอเช็กซ้ำเองทุก 2 นาทีผ่าน /api/badges
+  const [counts, [shiftRow]] = await Promise.all([
+    navCounts(user),
     // เมนู "ตารางเวรของฉัน" แสดงเมื่อกะประจำทำงานเกิน 5 วัน/สัปดาห์ (งานเวร) หรือเคยถูกจัดเวร
     user.employeeId
       ? db
@@ -48,16 +29,11 @@ export default async function AppLayout({ children }: { children: React.ReactNod
           .leftJoin(shifts, eq(employees.shiftId, shifts.id))
           .where(eq(employees.id, user.employeeId))
       : Promise.resolve([]),
-    hr ? db.select({ n: count() }).from(certificateRequests).where(eq(certificateRequests.status, "pending")) : Promise.resolve([{ n: 0 }]),
-    hr
-      ? db
-          .select({ n: count() })
-          .from(employeeLicenses)
-          .innerJoin(employees, eq(employeeLicenses.employeeId, employees.id))
-          .where(and(isNotNull(employeeLicenses.expiresAt), lte(employeeLicenses.expiresAt, addDays(bkkDateStr(), 30)), activeStaff))
-      : Promise.resolve([{ n: 0 }]),
   ]);
-  const shiftWorker = !!shiftRow && (shiftRow.days.split(",").filter(Boolean).length > 5 || shiftRow.assigned > 0);
+  const { unread, myWarnings, approvals: pendingApprovals } = counts;
+  const certPending = { n: counts.certs };
+  const licenseDue = { n: counts.licenses };
+  const shiftWorker = !!shiftRow &&(shiftRow.days.split(",").filter(Boolean).length > 5 || shiftRow.assigned > 0);
 
   // ชื่อเมนูภาษาไทยล้วน บอกว่ากดแล้วทำอะไรได้ (บรรทัดรองเป็นตัวอย่างสิ่งที่อยู่ข้างใน)
   // หัวหน้า/HR แบ่ง 2 หมวด: "ของฉัน" (เรื่องของตัวเอง) กับ "งานจัดการ" (ทำให้คนอื่น) — พนักงานทั่วไปไม่มีหมวด

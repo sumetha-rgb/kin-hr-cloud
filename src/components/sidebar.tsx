@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Fragment, useEffect, useState } from "react";
+import { Fragment, useEffect, useRef, useState } from "react";
 import { cn } from "@/lib/util";
 import { Avatar } from "./avatar";
 import { KinLogo } from "./brand";
@@ -50,6 +50,68 @@ function CountBadge({ n, className, inverted }: { n?: number; className?: string
   );
 }
 
+/** เช็กตัวเลขบนเมนูซ้ำทุก 2 นาที */
+const BADGE_POLL_MS = 120_000;
+/** เว้นระยะขั้นต่ำระหว่างการเช็ก (กันยิงถี่ตอนสลับหน้าจอ/เปลี่ยนหน้าไปมา) */
+const BADGE_MIN_GAP_MS = 20_000;
+
+type LiveBadges = { unread: number; byHref: Record<string, number> };
+
+/**
+ * ตัวเลขบนเมนูแบบสด: เช็ก /api/badges ทุก 2 นาที "เฉพาะตอนหน้าจอเปิดอยู่"
+ * — สลับแอป/ล็อกจอ/ย่อหน้าต่าง = หยุดเช็ก · กลับมาที่หน้าจอ หรือเปลี่ยนหน้า = เช็กทันที 1 ครั้ง
+ * ไม่ cache (ดึงสดทุกครั้ง) และไม่ต่ออายุการเข้าสู่ระบบ · หมดเวลาเข้าระบบแล้ว (401) = หยุดเช็ก
+ */
+function useLiveBadges(path: string, resetKey: unknown) {
+  const [live, setLive] = useState<LiveBadges | null>(null);
+  const last = useRef(Date.now()); // เพิ่งได้ตัวเลขสดจากตอนสร้างหน้า
+  const stopped = useRef(false);
+  const checkRef = useRef<() => void>(() => {});
+
+  // หน้าเพิ่งสร้างใหม่จากเซิร์ฟเวอร์ (เช่น หลังกดบันทึก/อนุมัติ) = ตัวเลขใน props สดกว่า → ใช้ของใหม่
+  useEffect(() => {
+    setLive(null);
+    last.current = Date.now();
+  }, [resetKey]);
+
+  useEffect(() => {
+    const check = async () => {
+      if (stopped.current || document.visibilityState !== "visible") return;
+      if (Date.now() - last.current < BADGE_MIN_GAP_MS) return;
+      last.current = Date.now();
+      try {
+        const r = await fetch("/api/badges", { cache: "no-store" });
+        if (r.status === 401) {
+          stopped.current = true;
+          return;
+        }
+        if (r.ok) setLive(await r.json());
+      } catch {
+        // เน็ตหลุดชั่วคราว — รอบหน้าค่อยลองใหม่
+      }
+    };
+    checkRef.current = check;
+    const timer = setInterval(check, BADGE_POLL_MS);
+    const onVisible = () => {
+      if (document.visibilityState === "visible") check();
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    window.addEventListener("focus", onVisible);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange", onVisible);
+      window.removeEventListener("focus", onVisible);
+    };
+  }, []);
+
+  // เปลี่ยนหน้าในระบบ = ผู้ใช้กำลังใช้งาน → เช็กเลย (ถ้าเกินระยะขั้นต่ำแล้ว)
+  useEffect(() => {
+    checkRef.current();
+  }, [path]);
+
+  return live;
+}
+
 export function Sidebar({
   items,
   mobileItems,
@@ -73,6 +135,10 @@ export function Sidebar({
   const path = usePathname();
   const [open, setOpen] = useState(false);
   useEffect(() => setOpen(false), [path]);
+  const live = useLiveBadges(path, items);
+  // ตัวเลขล่าสุด: ใช้ค่าจากการเช็กซ้ำถ้ามี ไม่งั้นใช้ค่าตอนสร้างหน้า (เฉพาะเมนูที่มีตัวเลขอยู่แล้ว)
+  const badgeOf = (it: NavItem) => (it.badge !== undefined && live && it.href in live.byHref ? live.byHref[it.href] : it.badge);
+  const unreadNow = live?.unread ?? unread;
   const current = activeHref(items, path);
   const currentMobile = activeHref(mobileItems, path);
   const hasSections = items.some((it) => it.section);
@@ -107,7 +173,7 @@ export function Sidebar({
                 {it.label}
                 {it.sub && <span className={cn("block text-[11px] font-normal", active ? "text-white/85" : "text-stone-400")}>{it.sub}</span>}
               </span>
-              <CountBadge n={it.badge} inverted={active} />
+              <CountBadge n={badgeOf(it)} inverted={active} />
             </Link>
           </Fragment>
         );
@@ -120,15 +186,15 @@ export function Sidebar({
       {/* แถบบนมือถือ */}
       <header className="no-print sticky top-0 z-30 flex items-center justify-between border-b border-brand-200/70 bg-white/85 px-4 py-2.5 backdrop-blur-md lg:hidden">
         <Link href="/">
-          <KinLogo size={36} />
+          <KinLogo size={42} />
         </Link>
         <Link
           href="/notifications"
           className="relative ml-auto flex size-10 items-center justify-center rounded-full text-brand-700 active:bg-brand-50"
-          aria-label={`การแจ้งเตือน${unread ? ` (${unread} ใหม่)` : ""}`}
+          aria-label={`การแจ้งเตือน${unreadNow ? ` (${unreadNow} ใหม่)` : ""}`}
         >
           <Icon name="bell" className="size-[22px]" />
-          <CountBadge n={unread} className="absolute -top-0.5 -right-0.5 h-[18px] min-w-[18px] px-1 text-[10px] ring-2 ring-white" />
+          <CountBadge n={unreadNow} className="absolute -top-0.5 -right-0.5 h-[18px] min-w-[18px] px-1 text-[10px] ring-2 ring-white" />
         </Link>
         <Link href="/account" className="flex max-w-[50%] items-center gap-2 rounded-full py-1 pr-1 pl-2 active:bg-brand-50" aria-label="โปรไฟล์ของฉัน">
           <span className="hidden truncate text-right text-sm leading-tight text-brand-800 min-[420px]:block">
@@ -149,7 +215,7 @@ export function Sidebar({
       >
         <div className="flex items-center justify-between px-5 pt-5 pb-3">
           <Link href="/">
-            <KinLogo size={42} />
+            <KinLogo size={54} />
           </Link>
           <button onClick={() => setOpen(false)} className="rounded-xl p-2 text-brand-700 hover:bg-brand-50 lg:hidden" aria-label="ปิดเมนู">
             <Icon name="x" className="size-5" />
@@ -193,7 +259,7 @@ export function Sidebar({
               ) : (
                 <span className={cn("relative flex h-7 w-12 items-center justify-center rounded-full transition", active && "bg-brand-100")}>
                   <Icon name={it.icon} className="size-[22px]" />
-                  <CountBadge n={it.badge} className="absolute -top-1.5 right-0.5 h-[18px] min-w-[18px] px-1 text-[10px] ring-2 ring-white" />
+                  <CountBadge n={badgeOf(it)} className="absolute -top-1.5 right-0.5 h-[18px] min-w-[18px] px-1 text-[10px] ring-2 ring-white" />
                 </span>
               )}
               <span className="leading-none">{it.short ?? it.label}</span>

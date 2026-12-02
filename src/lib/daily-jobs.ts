@@ -14,6 +14,7 @@ import {
   companySettings,
   employeeLicenses,
   employees,
+  notifications,
   requests,
 } from "@/db/schema";
 import { pendingWithStage } from "./approval";
@@ -55,13 +56,14 @@ export async function runDailyJobs(opts: { force?: boolean } = {}) {
     .returning({ id: companySettings.id });
   if (!claimed.length) return { skipped: true as const };
 
-  const [approvals, licenses, scanOut, sso] = await Promise.all([
+  const [approvals, licenses, scanOut, sso, cleaned] = await Promise.all([
     remindApprovals(),
     remindLicenses(today),
     remindMissingScanOut(today),
     remindSsoFiling(today),
+    cleanOldNotifications(),
   ]);
-  return { skipped: false as const, approvals, licenses, scanOut, sso };
+  return { skipped: false as const, approvals, licenses, scanOut, sso, cleaned };
 }
 
 let checkedOn = "";
@@ -244,6 +246,20 @@ async function remindMissingScanOut(today: string) {
 
 /* -------------------- 4) แจ้งเข้า-ออก ประกันสังคม -------------------- */
 const SSO_REMIND_DAYS = [7, 3, 0];
+/** ล้างการแจ้งเตือนเก่า: อ่านแล้วเกิน 6 เดือน · ยังไม่อ่านแต่เก่าเกิน 1 ปี (กันตารางโตไม่หยุด) */
+async function cleanOldNotifications() {
+  const gone = await db
+    .delete(notifications)
+    .where(
+      or(
+        and(isNotNull(notifications.readAt), sql`${notifications.createdAt} < now() - interval '180 days'`),
+        sql`${notifications.createdAt} < now() - interval '365 days'`,
+      ),
+    )
+    .returning({ id: notifications.id });
+  return gone.length;
+}
+
 async function remindSsoFiling(today: string) {
   const since = addDays(today, -60);
   const rows = await db
@@ -252,6 +268,7 @@ async function remindSsoFiling(today: string) {
     .where(
       and(
         branchVisible,
+        eq(employees.isTest, false),
         or(
           and(
             eq(employees.ssoEnabled, true),

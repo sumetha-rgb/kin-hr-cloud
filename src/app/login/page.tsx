@@ -30,9 +30,7 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
         <div>
           {/* โลโก้ */}
           <div className="mb-7 flex flex-col items-center text-center">
-            <span className="flex size-16 items-center justify-center rounded-[20px] bg-white shadow-[0_8px_24px_-12px_rgba(94,72,48,0.35)] ring-1 ring-brand-100">
-              <img src="/kin-mark.png?v=2" alt="" width={40} height={40} />
-            </span>
+            <img src="/kin-logo.png?v=3" alt="KIN Rehabilitation & Homecare" width={96} height={96} />
             <p className="mt-3 text-lg font-semibold tracking-wide text-brand-900">KIN HR</p>
             <p className="text-xs text-brand-500">Rehabilitation &amp; Homecare</p>
           </div>

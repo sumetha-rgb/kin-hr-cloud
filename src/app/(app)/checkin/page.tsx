@@ -5,7 +5,7 @@ import { attendanceLogs, branches, employees, webauthnCredentials } from "@/db/s
 import { Icon } from "@/components/icons";
 import { Card } from "@/components/ui";
 import { requireUser } from "@/lib/auth";
-import { lastRecentPunch, nextPunchType } from "@/lib/punch";
+import { nextPunchType, OPEN_PUNCH_HOURS } from "@/lib/punch";
 import { addDays, atBkk, bkkDateStr, bkkTimeStr } from "@/lib/time";
 import { cn } from "@/lib/util";
 import { CheckinClient } from "./checkin-client";
@@ -16,25 +16,30 @@ export default async function CheckinPage() {
   const user = await requireUser();
   if (!user.employeeId) redirect("/?error=" + encodeURIComponent("บัญชีนี้ไม่ได้ผูกกับพนักงาน จึงลงเวลาไม่ได้"));
   const today = bkkDateStr();
-  const last = await lastRecentPunch(user.employeeId);
-  const next = nextPunchType(last);
-  // แสดงรายการตั้งแต่ต้นวัน — หรือตั้งแต่ตอนสแกนเข้า ถ้าเข้างานตั้งแต่เมื่อวาน (กะข้ามวัน)
+  const employeeId = user.employeeId;
   const dayStart = atBkk(today);
-  const listFrom = next === "out" && last && last.punchedAt < dayStart ? last.punchedAt : dayStart;
-
-  const [creds, br, [emp], logs] = await Promise.all([
+  const openFrom = new Date(Date.now() - OPEN_PUNCH_HOURS * 3_600_000);
+  // ดึงทุกอย่างพร้อมกันในรอบเดียว: สแกนตั้งแต่ (ต้นวัน หรือ 18 ชม.ก่อน แล้วแต่อันไหนก่อน) ถึงสิ้นวัน
+  // + เครื่องที่ลงทะเบียน + สาขา + สิทธิ์ลงเวลานอกสถานที่ — ไม่ cache ข้อมูลล่าสุดเสมอ
+  const [punches, creds, br, [emp]] = await Promise.all([
+    db
+      .select()
+      .from(attendanceLogs)
+      .where(and(eq(attendanceLogs.employeeId, employeeId), gte(attendanceLogs.punchedAt, openFrom < dayStart ? openFrom : dayStart), lt(attendanceLogs.punchedAt, atBkk(addDays(today, 1)))))
+      .orderBy(asc(attendanceLogs.punchedAt)),
     db.select({ id: webauthnCredentials.id }).from(webauthnCredentials).where(eq(webauthnCredentials.userId, user.id)),
     db
       .select({ id: branches.id, name: branches.name, latitude: branches.latitude, longitude: branches.longitude, radiusM: branches.radiusM })
       .from(branches)
       .where(eq(branches.active, true)),
-    db.select({ allowRemoteCheckin: employees.allowRemoteCheckin }).from(employees).where(eq(employees.id, user.employeeId)),
-    db
-      .select()
-      .from(attendanceLogs)
-      .where(and(eq(attendanceLogs.employeeId, user.employeeId), gte(attendanceLogs.punchedAt, listFrom), lt(attendanceLogs.punchedAt, atBkk(addDays(today, 1)))))
-      .orderBy(asc(attendanceLogs.punchedAt)),
+    db.select({ allowRemoteCheckin: employees.allowRemoteCheckin }).from(employees).where(eq(employees.id, employeeId)),
   ]);
+  // สแกนล่าสุดภายใน 18 ชม. (เหมือน lastRecentPunch) — "in" = กำลังทำงานอยู่ ต้องสแกนออก
+  const last = punches.findLast((x) => x.punchedAt >= openFrom) ?? null;
+  const next = nextPunchType(last);
+  // แสดงรายการตั้งแต่ต้นวัน — หรือตั้งแต่ตอนสแกนเข้า ถ้าเข้างานตั้งแต่เมื่อวาน (กะข้ามวัน)
+  const listFrom = next === "out" && last && last.punchedAt < dayStart ? last.punchedAt : dayStart;
+  const logs = punches.filter((x) => x.punchedAt >= listFrom);
   const lastIn = logs.findLast((l) => l.type === "in");
   const lastOut = logs.findLast((l) => l.type === "out");
 

@@ -20,9 +20,7 @@ export default async function ChangePasswordPage({ searchParams }: { searchParam
     <main className="flex min-h-dvh flex-col bg-[radial-gradient(70%_50%_at_50%_0%,#f6ede1_0%,transparent_70%),linear-gradient(#fbf8f4,#f7f2ec)] px-5 py-8">
       <div className="mx-auto flex w-full max-w-[400px] flex-1 flex-col justify-center">
         <div className="mb-6 flex flex-col items-center text-center">
-          <span className="flex size-16 items-center justify-center rounded-[20px] bg-white shadow-[0_8px_24px_-12px_rgba(94,72,48,0.35)] ring-1 ring-brand-100">
-            <img src="/kin-mark.png?v=2" alt="" width={40} height={40} />
-          </span>
+          <img src="/kin-logo.png?v=3" alt="KIN Rehabilitation & Homecare" width={88} height={88} />
         </div>
         <section className="rounded-[28px] bg-white p-6 shadow-[0_24px_48px_-28px_rgba(94,72,48,0.35)] ring-1 ring-brand-100 sm:p-7">
           <h1 className="text-2xl font-semibold text-brand-900">ตั้งรหัสผ่านใหม่</h1>

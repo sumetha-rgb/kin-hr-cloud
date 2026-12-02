@@ -1,4 +1,4 @@
-import { asc, eq } from "drizzle-orm";
+import { and, asc, eq } from "drizzle-orm";
 import { db } from "@/db";
 import { branches, employees } from "@/db/schema";
 import { StepNav } from "@/components/filter-bar";
@@ -55,7 +55,7 @@ export default async function SsoMovementPage({ searchParams }: { searchParams: 
     .select({ e: employees, branch: branches.name })
     .from(employees)
     .leftJoin(branches, eq(employees.branchId, branches.id))
-    .where(branchVisible)
+    .where(and(branchVisible, eq(employees.isTest, false)))
     .orderBy(asc(employees.code));
   const ins = all.filter(({ e }) => e.ssoEnabled && e.startDate >= start && e.startDate <= end);
   const outs = all.filter(({ e }) => e.endDate && e.endDate >= start && e.endDate <= end);

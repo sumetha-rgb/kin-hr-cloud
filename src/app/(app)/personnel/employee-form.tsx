@@ -176,6 +176,9 @@ export async function EmployeeForm({ employee: e, suggestedCode }: { employee?: 
         <div className="mt-3">
           <Checkbox name="ssoEnabled" label="หักเงินประกันสังคม" defaultChecked={e?.ssoEnabled ?? true} />
         </div>
+        <div className="mt-2">
+          <Checkbox name="isTest" label="บัญชีทดสอบ (คำนวณเงินเดือนได้ แต่ไม่ออกในไฟล์โอนธนาคาร / ภ.ง.ด. / ประกันสังคม)" defaultChecked={e?.isTest ?? false} />
+        </div>
       </Card>
       <SubmitButton>บันทึกข้อมูลพนักงาน</SubmitButton>
     </form>

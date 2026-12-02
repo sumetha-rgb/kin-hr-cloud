@@ -5,12 +5,8 @@ import { cn } from "@/lib/util";
 export function KinLogo({ size = 40, dark = false, showText = true, className }: { size?: number; dark?: boolean; showText?: boolean; className?: string }) {
   return (
     <span className={cn("inline-flex items-center gap-2.5", className)}>
-      <span
-        className={cn("inline-flex shrink-0 items-center justify-center rounded-xl", dark ? "bg-white/5 ring-1 ring-brand-400/30" : "bg-white ring-1 ring-brand-200 shadow-sm")}
-        style={{ width: size, height: size }}
-      >
-        <img src="/kin-mark.png?v=2" alt="KIN Rehabilitation & Homecare" width={size * 0.74} height={size * 0.74} />
-      </span>
+      {/* โลโก้วางตรง ๆ ไม่มีกรอบ */}
+      <img src="/kin-logo.png?v=3" alt="KIN Rehabilitation & Homecare" width={size} height={size} className="shrink-0" />
       {showText && (
         <span className="leading-tight">
           <span className={cn("block font-semibold tracking-wide", dark ? "text-brand-100" : "text-brand-900")}>KIN HR</span>
