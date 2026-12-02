@@ -10,6 +10,7 @@ import { getSettings } from "@/lib/payroll-run";
 import { bkkDateStr, fmtDateTime } from "@/lib/time";
 import { cn } from "@/lib/util";
 import { activeStaff } from "@/lib/scope";
+import { usageSummary } from "@/lib/usage-status";
 
 export const metadata = { title: "ดูแลระบบ · ภาพรวม" };
 
@@ -20,6 +21,7 @@ export default async function AdminOverview() {
   const dayAgo = new Date(Date.now() - 86_400_000);
   const weekAgo = new Date(Date.now() - 7 * 86_400_000);
   const active = activeStaff;
+  const usageP = usageSummary(); // วิ่งพร้อมกับ query ด้านล่าง
 
   const [
     s,
@@ -65,6 +67,8 @@ export default async function AdminOverview() {
   ]);
 
   const noDevice = Math.max(0, empCount - withDevice);
+  const usage = await usageP;
+  const apprMissing = usage.approversNoPush;
   const checks: Check[] = [
     {
       ok: lockedRows.length === 0,
@@ -96,6 +100,22 @@ export default async function AdminOverview() {
       title: noDevice ? `พนักงาน ${noDevice} คนยังไม่ได้ลงทะเบียนมือถือสแกนนิ้ว` : "ทุกคนลงทะเบียนมือถือแล้ว",
       detail: "ให้พนักงานเข้าสู่ระบบบนมือถือของตัวเอง → เมนู “ลงเวลาเข้า-ออก” → ลงทะเบียน",
       href: "/admin/users?filter=no_device",
+      cta: "ดูรายชื่อ",
+    },
+    {
+      ok: apprMissing.length === 0,
+      level: "warn",
+      title: apprMissing.length ? `ผู้อนุมัติ ${apprMissing.length} คนยังไม่เปิดแจ้งเตือนเด้ง` : "ผู้อนุมัติทุกคนเปิดแจ้งเตือนแล้ว",
+      detail: `${apprMissing.slice(0, 6).map((r) => r.name).join(", ")}${apprMissing.length > 6 ? " ฯลฯ" : ""} — ให้เข้าระบบบนมือถือตัวเอง แล้วกดเปิดแจ้งเตือนที่หน้าการแจ้งเตือน`,
+      href: "/admin/users?filter=approver_no_push",
+      cta: "ดูรายชื่อ",
+    },
+    {
+      ok: usage.pushOn === usage.total,
+      level: "info",
+      title: usage.pushOn === usage.total ? "ทุกคนเปิดแจ้งเตือนแล้ว" : `เปิดแจ้งเตือนเด้งแล้ว ${usage.pushOn}/${usage.total} คน`,
+      detail: "คนที่ยังไม่เปิดจะเห็นแจ้งเตือนเฉพาะตอนเข้าเว็บ (กระดิ่งมุมจอ)",
+      href: "/admin/users?filter=no_push",
       cta: "ดูรายชื่อ",
     },
     {

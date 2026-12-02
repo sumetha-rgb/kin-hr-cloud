@@ -7,13 +7,14 @@ import { Avatar } from "@/components/avatar";
 import { FilterBar, FilterSelect } from "@/components/filter-bar";
 import { SubmitButton } from "@/components/submit-button";
 import { Icon } from "@/components/icons";
-import { Badge, DesktopOnly, Flash, MobileCard, MobileList, MoreLink, Table } from "@/components/ui";
+import { Badge, DesktopOnly, Flash, MobileCard, MobileList, MoreLink, Stat, Table } from "@/components/ui";
 import { requireRole } from "@/lib/auth";
 import { fmtDateTime } from "@/lib/time";
 import { fullName, ROLE_LABEL } from "@/lib/util";
 import { setUserActive, unlockUser } from "../actions";
 import { SearchBox } from "./search-box";
 import { activeStaff } from "@/lib/scope";
+import { pushCountSub, usageSummary } from "@/lib/usage-status";
 
 export const metadata = { title: "ดูแลระบบ · บัญชีผู้ใช้" };
 
@@ -21,6 +22,8 @@ const FILTERS = [
   { value: "locked", label: "ถูกล็อกชั่วคราว" },
   { value: "no_device", label: "ยังไม่ลงทะเบียนมือถือ" },
   { value: "never", label: "ยังไม่เคยเข้าระบบ" },
+  { value: "no_push", label: "ยังไม่เปิดแจ้งเตือน" },
+  { value: "approver_no_push", label: "ผู้อนุมัติที่ยังไม่เปิดแจ้งเตือน" },
   { value: "disabled", label: "ถูกระงับ" },
   { value: "no_account", label: "พนักงานที่ยังไม่มีบัญชี" },
 ];
@@ -30,9 +33,9 @@ export default async function AdminUsers({ searchParams }: { searchParams: Promi
   const sp = await searchParams;
   const back = `/admin/users?${new URLSearchParams(Object.entries({ q: sp.q, role: sp.role, filter: sp.filter }).filter(([, v]) => v) as [string, string][]).toString()}`;
 
-  const locked = await lockedUsernames();
-
   if (sp.filter === "no_account") return <NoAccount q={sp.q} />;
+
+  const [locked, usage] = await Promise.all([lockedUsernames(), usageSummary()]);
 
   const conds: SQL[] = [];
   if (sp.q) {
@@ -48,12 +51,14 @@ export default async function AdminUsers({ searchParams }: { searchParams: Promi
     .from(webauthnCredentials)
     .groupBy(webauthnCredentials.userId)
     .as("dev");
+  const push = pushCountSub();
   let rows = await db
-    .select({ u: users, e: employees, photoAt: employeePhotos.updatedAt, devices: devices.n })
+    .select({ u: users, e: employees, photoAt: employeePhotos.updatedAt, devices: devices.n, push: push.n })
     .from(users)
     .leftJoin(employees, eq(users.employeeId, employees.id))
     .leftJoin(employeePhotos, eq(employeePhotos.employeeId, employees.id))
     .leftJoin(devices, eq(devices.userId, users.id))
+    .leftJoin(push, eq(push.userId, users.id))
     .where(conds.length ? and(...conds) : undefined)
     .orderBy(asc(users.username))
     .limit(500);
@@ -61,6 +66,11 @@ export default async function AdminUsers({ searchParams }: { searchParams: Promi
   // ชื่อที่ถูกล็อกแต่ไม่มีบัญชีจริง (มีคนพยายามเดาชื่อผู้ใช้) — แสดงแยกให้ปลดล็อก/รับรู้ได้
   const strayLocked = [...locked].filter((name) => !rows.some((r) => r.u.username === name));
   if (sp.filter === "no_device") rows = rows.filter((r) => r.e && r.e.status !== "resigned" && !r.devices);
+  const isApprover = (r: (typeof rows)[number]) => r.u.role === "hr" || (!!r.e && usage.approverIds.has(r.e.id));
+  if (sp.filter === "no_push" || sp.filter === "approver_no_push")
+    rows = rows.filter((r) => r.u.active && r.e && r.e.status !== "resigned" && !r.push && (sp.filter === "no_push" || isApprover(r)));
+  // รายชื่อที่ต้องตามคน: ผู้อนุมัติ (HR / หัวหน้า) ขึ้นก่อน เพราะถ้าไม่ได้รับแจ้งเตือน คำขอจะค้าง
+  if (sp.filter === "no_push" || sp.filter === "never") rows.sort((a, b) => Number(isApprover(b)) - Number(isApprover(a)));
 
   const name = (r: (typeof rows)[number]) => (r.e ? fullName(r.e) : r.u.username);
   const Actions = ({ r }: { r: (typeof rows)[number] }) => (
@@ -102,6 +112,24 @@ export default async function AdminUsers({ searchParams }: { searchParams: Promi
   return (
     <>
       <Flash ok={sp.ok} error={sp.error} />
+      {/* สรุปช่วงเริ่มใช้งาน (ไม่นับบัญชีทดสอบและคนที่ลาออก) — กดการ์ดเพื่อดูรายชื่อที่ยังค้าง */}
+      <div className="mb-4 grid grid-cols-1 gap-3 sm:grid-cols-3">
+        <Link href="/admin/users?filter=never" className="rounded-3xl transition hover:opacity-90">
+          <Stat label="เข้าระบบแล้ว" value={`${usage.loggedIn}/${usage.total}`} hint="กดดูคนที่ยังไม่เคยเข้า" tone={usage.loggedIn === usage.total ? "good" : "warn"} icon={<Icon name="user" className="size-4" />} />
+        </Link>
+        <Link href="/admin/users?filter=no_push" className="rounded-3xl transition hover:opacity-90">
+          <Stat label="เปิดแจ้งเตือนเด้งแล้ว" value={`${usage.pushOn}/${usage.total}`} hint="กดดูคนที่ยังไม่เปิด" tone={usage.pushOn === usage.total ? "good" : "warn"} icon={<Icon name="bell" className="size-4" />} />
+        </Link>
+        <Link href="/admin/users?filter=approver_no_push" className="rounded-3xl transition hover:opacity-90">
+          <Stat
+            label="ผู้อนุมัติเปิดแจ้งเตือนแล้ว"
+            value={`${usage.approversPushOn}/${usage.approvers}`}
+            hint="HR / หัวหน้า ถ้าไม่เปิด คำขอจะค้าง"
+            tone={usage.approversPushOn === usage.approvers ? "good" : "bad"}
+            icon={<Icon name="bell" className="size-4" />}
+          />
+        </Link>
+      </div>
       <FilterBar>
         <SearchBox value={sp.q ?? ""} placeholder="ค้นหาชื่อ / รหัสพนักงาน / ชื่อผู้ใช้" />
         <FilterSelect param="role" value={sp.role ?? ""} label="สิทธิ์" options={Object.entries(ROLE_LABEL).map(([value, label]) => ({ value, label }))} className="min-w-36 flex-1 sm:flex-none" />
@@ -138,13 +166,14 @@ export default async function AdminUsers({ searchParams }: { searchParams: Promi
                 <div className="truncate font-semibold text-brand-900">{name(r)}</div>
                 <div className="text-sm text-stone-500">
                   {r.u.username} · {ROLE_LABEL[r.u.role]}
+                  {isApprover(r) && " · ผู้อนุมัติ"}
                 </div>
               </div>
               <Status r={r} />
             </div>
             <div className="mt-2 flex items-center justify-between gap-2 text-xs text-stone-500">
               <span>
-                มือถือ {r.devices ? `${r.devices} เครื่อง` : "ยังไม่ลงทะเบียน"} · เข้าล่าสุด {r.u.lastLoginAt ? fmtDateTime(r.u.lastLoginAt) : "ยังไม่เคย"}
+                มือถือ {r.devices ? `${r.devices} เครื่อง` : "ยังไม่ลงทะเบียน"} · แจ้งเตือน{r.push ? "เปิดแล้ว" : "ยังไม่เปิด"} · เข้าล่าสุด {r.u.lastLoginAt ? fmtDateTime(r.u.lastLoginAt) : "ยังไม่เคย"}
               </span>
             </div>
             <div className="mt-3">
@@ -154,7 +183,7 @@ export default async function AdminUsers({ searchParams }: { searchParams: Promi
         ))}
       </MobileList>
       <DesktopOnly>
-        <Table head={["ผู้ใช้", "ชื่อผู้ใช้", "สิทธิ์", "มือถือที่ลงเวลา", "เข้าระบบล่าสุด", "สถานะ", ""]} empty={!rows.length}>
+        <Table head={["ผู้ใช้", "ชื่อผู้ใช้", "สิทธิ์", "มือถือที่ลงเวลา", "แจ้งเตือนเด้ง", "เข้าระบบล่าสุด", "สถานะ", ""]} empty={!rows.length}>
           {rows.map((r) => (
             <tr key={r.u.id} data-href={r.e ? `/personnel/${r.e.id}` : undefined}>
               <td>
@@ -169,8 +198,10 @@ export default async function AdminUsers({ searchParams }: { searchParams: Promi
               <td className="font-mono text-xs">{r.u.username}</td>
               <td>
                 <Badge tone={r.u.role === "admin" ? "red" : r.u.role === "hr" ? "gold" : r.u.role === "manager" ? "blue" : "gray"}>{ROLE_LABEL[r.u.role]}</Badge>
+                {isApprover(r) && <span className="mt-0.5 block text-xs text-stone-400">ผู้อนุมัติ</span>}
               </td>
               <td>{r.devices ? <Badge tone="green">{r.devices} เครื่อง</Badge> : r.e ? <span className="text-xs text-amber-700">ยังไม่ลงทะเบียน</span> : "-"}</td>
+              <td>{r.push ? <Badge tone="green">เปิดแล้ว {r.push} เครื่อง</Badge> : r.e ? <span className="text-xs text-amber-700">ยังไม่เปิด</span> : "-"}</td>
               <td className="text-sm whitespace-nowrap">{r.u.lastLoginAt ? fmtDateTime(r.u.lastLoginAt) : <span className="text-stone-400">ยังไม่เคย</span>}</td>
               <td>
                 <Status r={r} />

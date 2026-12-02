@@ -8,9 +8,10 @@ import { DateRangeNav, FilterBar } from "@/components/filter-bar";
 import { Badge, Card, Field, Flash, Input, Select, Table, btn } from "@/components/ui";
 import { requireRole } from "@/lib/auth";
 import { parseRange } from "@/lib/range";
-import { addDays, atBkk, bkkTimeStr, fmtDate } from "@/lib/time";
+import { addDays, atBkk, bkkDateStr, bkkTimeStr, fmtDate } from "@/lib/time";
 import { fullName } from "@/lib/util";
-import { addManualPunch, deletePunch } from "../actions";
+import { addManualPunch } from "../actions";
+import { DeletePunchButton, type DeleteImpact } from "./delete-punch";
 import { activeStaff } from "@/lib/scope";
 
 export const metadata = { title: "บันทึกการสแกน" };
@@ -38,6 +39,15 @@ export default async function LogsPage({ searchParams }: { searchParams: Promise
     db.select().from(employees).where(activeStaff).orderBy(asc(employees.code)),
   ]);
   const empOptions = emps.map((e) => ({ id: e.id, code: e.code, name: fullName(e), nickname: e.nickname }));
+  // ผลของการลบแต่ละรายการ: ดูว่าพนักงานคนนั้นวันนั้นจะเหลือเวลาเข้า/ออกอะไรบ้าง
+  const dayKey = (l: (typeof rows)[number]["l"]) => `${l.employeeId}|${bkkDateStr(l.punchedAt)}`;
+  const byDay = new Map<string, (typeof rows)[number]["l"][]>();
+  for (const { l } of rows) byDay.set(dayKey(l), [...(byDay.get(dayKey(l)) ?? []), l]);
+  const impactOf = (l: (typeof rows)[number]["l"]): DeleteImpact => {
+    const rest = (byDay.get(dayKey(l)) ?? []).filter((x) => x.id !== l.id);
+    if (!rest.length) return "absent";
+    return rest.some((x) => x.type === "in") && rest.some((x) => x.type === "out") ? "ok" : "incomplete";
+  };
   const back = r.single ? `/attendance/logs?date=${r.from}` : `/attendance/logs?from=${r.from}&to=${r.to}`;
 
   return (
@@ -106,13 +116,12 @@ export default async function LogsPage({ searchParams }: { searchParams: Promise
                 </span>
               </td>
               <td className="text-right">
-                <form action={deletePunch}>
-                  <input type="hidden" name="id" value={l.id} />
-                  <input type="hidden" name="back" value={back} />
-                  <SubmitButton variant="ghost" confirm="ลบรายการลงเวลานี้?">
-                    ลบ
-                  </SubmitButton>
-                </form>
+                <DeletePunchButton
+                  id={l.id}
+                  back={back}
+                  summary={`${l.type === "in" ? "เข้า" : "ออก"} ${bkkTimeStr(l.punchedAt)} ของ ${fullName(e)} (${fmtDate(l.punchedAt)})`}
+                  impact={impactOf(l)}
+                />
               </td>
             </tr>
           ))}

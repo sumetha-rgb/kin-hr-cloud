@@ -4,8 +4,9 @@ import { SubmitButton } from "@/components/submit-button";
 import { Card, Checkbox, Field, Flash, Input, Textarea } from "@/components/ui";
 import { LOCK_MAX, LOCK_MIN } from "@/lib/lockout";
 import { getSettings } from "@/lib/payroll-run";
-import { fmtDateTime } from "@/lib/time";
-import { clearAnnouncement, publishAnnouncement, saveLoginSettings } from "../actions";
+import { fmtDateLong, fmtDateTime } from "@/lib/time";
+import { DateInput } from "@/components/date-time-input";
+import { clearAnnouncement, publishAnnouncement, saveAttendanceFrom, saveLoginSettings } from "../actions";
 
 export const metadata = { title: "ดูแลระบบ · ตั้งค่าระบบ" };
 
@@ -34,6 +35,24 @@ export default async function SystemSettings({ searchParams }: { searchParams: P
               <Icon name="megaphone" className="size-4" />
               ประกาศ
             </SubmitButton>
+          </form>
+        </Card>
+
+        <Card title="วันเริ่มใช้ระบบลงเวลาจริง" subtitle="ก่อนวันนี้ วันที่ไม่มีเวลาลงไว้จะแสดง “-” ไม่นับเป็นขาดงาน และไม่หักเงินเดือน (เวลาที่สแกนไว้ก่อนหน้ายังแสดงตามปกติ)">
+          <div className="mb-3 rounded-2xl border border-brand-100 bg-brand-50/60 p-3.5 text-sm text-brand-800">
+            {s.attendanceFrom ? (
+              <>
+                ตอนนี้: เริ่มนับขาดงานตั้งแต่ <b>{fmtDateLong(s.attendanceFrom)}</b>
+              </>
+            ) : (
+              "ตอนนี้: ยังไม่ได้ตั้ง — นับขาดงานทุกวันตั้งแต่วันเริ่มงานของพนักงาน"
+            )}
+          </div>
+          <form action={saveAttendanceFrom} className="flex flex-wrap items-end gap-3" key={`af-${s.updatedAt.getTime()}`}>
+            <Field label="เริ่มนับขาดงานตั้งแต่วันที่" hint="เว้นว่าง = นับทุกวัน" className="min-w-56 flex-1">
+              <DateInput name="attendanceFrom" defaultValue={s.attendanceFrom ?? undefined} />
+            </Field>
+            <SubmitButton>บันทึก</SubmitButton>
           </form>
         </Card>
 

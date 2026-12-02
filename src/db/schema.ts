@@ -46,6 +46,8 @@ export const companySettings = pgTable("company_settings", {
   tutorialVideoUrl: text("tutorial_video_url"), // ลิงก์วิดีโอสอนใช้งาน (เช่น YouTube ไม่เป็นสาธารณะ) — แสดงปุ่มที่หน้า login
   selfProfileEdit: boolean("self_profile_edit").notNull().default(true), // พนักงานแก้โปรไฟล์/รูปของตัวเองได้
   announcement: text("announcement"), // ประกาศถึงพนักงาน แสดงที่หน้าหลัก
+  // เริ่มนับ "ขาดงาน" ตั้งแต่วันนี้ (วันเปิดใช้ระบบจริง) — วันก่อนหน้าที่ไม่มีเวลาลงไว้แสดง "-" ไม่นับขาด ไม่หักเงิน · null = นับทุกวัน
+  attendanceFrom: date("attendance_from"),
   // กุญแจ Web Push (VAPID) — ระบบสร้างให้เองครั้งแรกที่ใช้ ไม่ต้องตั้งใน Vercel
   vapidPublicKey: text("vapid_public_key"),
   vapidPrivateKey: text("vapid_private_key"),

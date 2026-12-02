@@ -1,6 +1,6 @@
 import { and, eq, gte, inArray, lte, ne, or, isNull } from "drizzle-orm";
 import { db } from "@/db";
-import { attendanceLogs, employees, holidays, leaveTypes, requests, shifts, type Employee, type Shift } from "@/db/schema";
+import { attendanceLogs, companySettings, employees, holidays, leaveTypes, requests, shifts, type Employee, type Shift } from "@/db/schema";
 import { loadRoster } from "./roster";
 import { branchVisible } from "./staff";
 import { summarizeDays, totals, type DayRecord, type LeaveSpan, type Punch } from "./attendance";
@@ -20,7 +20,7 @@ export async function loadAttendance(opts: { start: string; end: string; employe
   const empFilter = employeeIds ? inArray(employees.id, employeeIds) : undefined;
   const activeFilter = opts.includeResigned ? undefined : or(ne(employees.status, "resigned"), gte(employees.endDate, start));
 
-  const [emps, hol, lv, logs, roster, allShifts] = await Promise.all([
+  const [emps, hol, lv, logs, roster, allShifts, [cfg]] = await Promise.all([
     db
       .select({ e: employees, shift: shifts })
       .from(employees)
@@ -63,6 +63,7 @@ export async function loadAttendance(opts: { start: string; end: string; employe
       ),
     loadRoster(start, end, employeeIds),
     db.select().from(shifts),
+    db.select({ attendanceFrom: companySettings.attendanceFrom }).from(companySettings).where(eq(companySettings.id, 1)),
   ]);
   const shiftById = new Map(allShifts.map((s) => [s.id, s]));
 
@@ -91,6 +92,7 @@ export async function loadAttendance(opts: { start: string; end: string; employe
       leaves: leavesBy.get(e.id) ?? [],
       employedFrom: e.startDate,
       employedTo: e.endDate,
+      trackFrom: cfg?.attendanceFrom,
       // ตารางเวร (ถ้าจัดไว้) แทนกะประจำรายวัน
       roster: roster.has(e.id) ? new Map([...roster.get(e.id)!].map(([d, sid]) => [d, sid ? (shiftById.get(sid) ?? null) : null])) : undefined,
     });

@@ -93,3 +93,16 @@ export async function saveLoginSettings(fd: FormData) {
   revalidatePath("/login");
   redirect(withMsg(P, { ok: "บันทึกการตั้งค่าหน้าเข้าสู่ระบบแล้ว" }));
 }
+
+/** วันเปิดใช้ระบบลงเวลาจริง — ก่อนวันนี้ วันที่ไม่มีเวลาลงไว้จะแสดง "-" ไม่นับขาดงาน (ไม่หักเงิน) · เว้นว่าง = นับทุกวัน */
+export async function saveAttendanceFrom(fd: FormData) {
+  const u = await requireRole("admin", "hr");
+  const P = "/admin/settings";
+  const raw = String(fd.get("attendanceFrom") ?? "").trim();
+  if (raw && !/^\d{4}-\d{2}-\d{2}$/.test(raw)) redirect(withMsg(P, { error: "วันที่ไม่ถูกต้อง" }));
+  const attendanceFrom = raw || null;
+  await db.update(companySettings).set({ attendanceFrom, updatedAt: new Date() }).where(eq(companySettings.id, 1));
+  await audit(u.id, "update", "settings", 1, { attendanceFrom });
+  revalidatePath("/", "layout");
+  redirect(withMsg(P, { ok: attendanceFrom ? "บันทึกวันเริ่มนับเวลาแล้ว" : "ล้างวันเริ่มนับแล้ว (นับขาดงานทุกวัน)" }));
+}

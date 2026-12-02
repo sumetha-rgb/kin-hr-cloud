@@ -29,11 +29,16 @@ export async function addManualPunch(fd: FormData) {
   redirect(withMsg(`${P}?date=${v.date}`, { ok: "บันทึกเวลาแล้ว" }));
 }
 
+/** ลบเวลา — ต้องระบุเหตุผล (เก็บใน audit log และแสดงในตารางรายวันของพนักงาน ว่าวันนั้นเคยมีเวลาที่ถูกลบ) */
 export async function deletePunch(fd: FormData) {
   const u = await requireRole("admin", "hr");
   const id = Number(fd.get("id"));
   const back = String(fd.get("back") || "/attendance/logs");
+  if (!back.startsWith("/attendance/")) redirect("/attendance/logs");
+  const reason = String(fd.get("reason") ?? "").trim();
+  if (reason.length < 3) redirect(withMsg(back, { error: "กรุณาระบุเหตุผลที่ลบ" }));
   const [row] = await db.delete(attendanceLogs).where(eq(attendanceLogs.id, id)).returning();
-  await audit(u.id, "delete_punch", "attendance", id, row);
+  if (!row) redirect(withMsg(back, { error: "ไม่พบรายการนี้ (อาจถูกลบไปแล้ว)" }));
+  await audit(u.id, "delete_punch", "attendance", id, { ...row, deleteReason: reason });
   redirect(withMsg(back, { ok: "ลบรายการแล้ว" }));
 }

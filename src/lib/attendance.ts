@@ -13,7 +13,7 @@ export const DEFAULT_SHIFT: ShiftLike = { startTime: "08:00", endTime: "17:00", 
 export type Punch = { type: "in" | "out"; punchedAt: Date };
 export type LeaveSpan = { startDate: string; endDate: string; days: number; paid: boolean; name: string };
 
-export type DayStatus = "present" | "late" | "incomplete" | "absent" | "leave" | "holiday" | "off" | "future" | "not_employed";
+export type DayStatus = "present" | "late" | "incomplete" | "absent" | "leave" | "holiday" | "off" | "future" | "not_employed" | "untracked";
 
 export type DayRecord = {
   date: string;
@@ -56,6 +56,8 @@ export function summarizeDays(opts: {
   now?: Date;
   /** ตารางเวรรายวัน: มีวันนั้น = ใช้กะนี้ (null = หยุด) แทนกะประจำ */
   roster?: Map<string, ShiftLike | null>;
+  /** วันเปิดใช้ระบบลงเวลาจริง: วันก่อนหน้านี้ที่ไม่มีเวลาลงไว้ = "untracked" (ไม่นับขาดงาน) */
+  trackFrom?: string | null;
 }): DayRecord[] {
   const baseShift = opts.shift ?? DEFAULT_SHIFT;
   const shiftOn = (d: string): ShiftLike | null => (opts.roster?.has(d) ? (opts.roster.get(d) ?? null) : isWorkDay(d, baseShift) ? baseShift : null);
@@ -108,7 +110,7 @@ export function summarizeDays(opts: {
       rec.earlyMinutes = minutesBetween(lastOut, w.end);
     }
     if (!firstIn && !lastOut) {
-      rec.status = date > today || (date === today && now < w.end) ? "future" : leave ? "leave" : "absent";
+      rec.status = date > today || (date === today && now < w.end) ? "future" : leave ? "leave" : opts.trackFrom && date < opts.trackFrom ? "untracked" : "absent";
       return rec;
     }
     if (!firstIn || !lastOut) rec.status = date === today && now < w.to ? (rec.lateMinutes ? "late" : "present") : "incomplete";
@@ -127,6 +129,7 @@ export const DAY_STATUS_LABEL: Record<DayStatus, string> = {
   off: "วันหยุด",
   future: "-",
   not_employed: "-",
+  untracked: "-",
 };
 
 export function totals(days: DayRecord[]) {
