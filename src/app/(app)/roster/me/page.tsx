@@ -57,7 +57,7 @@ export default async function MyRoster({
     db.select().from(employees).where(eq(employees.id, u.employeeId)),
     db.select().from(shifts).orderBy(asc(shifts.startTime)),
     db.select().from(holidays),
-    db.select({ id: departments.id, name: departments.name, planning: departments.dayOffPlanning }).from(departments).orderBy(asc(departments.name)),
+    db.select({ id: departments.id, name: departments.name, planning: departments.dayOffPlanning, simple: departments.dayOffSimple }).from(departments).orderBy(asc(departments.name)),
   ]);
   const deptId = Number(sp.dept) || me.departmentId;
   const byId = new Map(allShifts.map((s) => [s.id, s]));
@@ -157,7 +157,9 @@ export default async function MyRoster({
   // เฉพาะแผนกที่ใช้การขอวันหยุดดำ/เทา (วิชาชีพ/กายภาพ)
   // ขอวันหยุด / ขอแลกเวร: เฉพาะคนที่ทำงานตามตารางเวร (พยาบาล ผู้ช่วย วิชาชีพ Part time) — คนทำงานตามกะประจำ (เช่น HR) ไม่ต้องมี
   const rosterStaff = me.attendanceMode === "roster";
-  const planning = rosterStaff && !!depts.find((d) => d.id === me.departmentId)?.planning;
+  const myDept = depts.find((d) => d.id === me.departmentId);
+  const planning = rosterStaff && !!myDept?.planning;
+  const planSimple = !!myDept?.simple;
   const planCyc = rosterCycle(today, rosterCycle(today).next);
   const planRows = await loadDayOffs(planCyc.start, planCyc.end, [me.id]);
   const planStatus = planRows.some((r) => r.status === "approved")
@@ -348,8 +350,8 @@ export default async function MyRoster({
               <span className="min-w-0 flex-1">
                 <span className="block font-semibold text-brand-900">ขอวันหยุดรอบ {fmtMonth(planCyc.year, planCyc.month)}</span>
                 <span className="block text-sm text-stone-500">
-                  {planStatus} · เลือกแล้ว {planRows.filter((r) => r.status !== "rejected").length}/{planQuota.must + planQuota.prefer} วัน (ดำ {planQuota.must} · เทา{" "}
-                  {planQuota.prefer})
+                  {planStatus} · เลือกแล้ว {planRows.filter((r) => r.status !== "rejected").length}/{planQuota.must + planQuota.prefer} วัน
+                  {!planSimple && ` (ดำ ${planQuota.must} · เทา ${planQuota.prefer})`}
                 </span>
               </span>
               <Icon name="chevronRight" className="size-5 shrink-0 text-brand-400" />

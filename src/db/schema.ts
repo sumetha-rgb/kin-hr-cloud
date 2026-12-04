@@ -94,6 +94,8 @@ export const departments = pgTable("departments", {
   minOnDuty: integer("min_on_duty"),
   // ให้พนักงานในแผนกเลือกวันหยุดล่วงหน้าแบบ ดำ/เทา (ใช้กับแผนกวิชาชีพ/กายภาพ · ฝ่ายการพยาบาลหัวหน้าจัดวันหยุดให้)
   dayOffPlanning: boolean("day_off_planning").notNull().default(false),
+  // ขอวันหยุดแบบธรรมดา (ไม่แบ่งดำ/เทา — เช่น ฝ่ายการพยาบาล) · ใช้คู่กับ dayOffPlanning
+  dayOffSimple: boolean("day_off_simple").notNull().default(false),
   createdAt: createdAt(),
 });
 

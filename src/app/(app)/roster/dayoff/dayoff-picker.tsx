@@ -20,6 +20,7 @@ export function DayOffPicker({
   others,
   maxOff,
   locked,
+  simple = false,
 }: {
   dates: string[];
   today: string;
@@ -30,6 +31,8 @@ export function DayOffPicker({
   others: Record<string, string[]>;
   maxOff: number | null;
   locked: boolean;
+  /** แบบธรรมดา (พยาบาล): ไม่แบ่งดำ/เทา · แตะ = ขอหยุด · แตะอีกครั้ง = ยกเลิก */
+  simple?: boolean;
 }) {
   const [picks, setPicks] = useState<Record<string, Kind>>(initial);
   const [focus, setFocus] = useState<string | null>(null);
@@ -37,6 +40,7 @@ export function DayOffPicker({
     const v = Object.values(picks);
     return { must: v.filter((k) => k === "must").length, prefer: v.filter((k) => k === "prefer").length };
   }, [picks]);
+  const total = quota.must + quota.prefer;
   const isFull = (d: string) => maxOff !== null && (others[d]?.length ?? 0) >= maxOff;
 
   const tap = (d: string) => {
@@ -44,6 +48,13 @@ export function DayOffPicker({
     if (locked || d < today) return;
     const cur = picks[d];
     const next = { ...picks };
+    if (simple) {
+      if (cur) delete next[d];
+      else if (!isFull(d) && count.must < quota.must + quota.prefer) next[d] = "must";
+      else return;
+      setPicks(next);
+      return;
+    }
     const canMust = count.must < quota.must;
     const canPrefer = count.prefer < quota.prefer || cur === "prefer";
     if (!cur) {
@@ -59,17 +70,22 @@ export function DayOffPicker({
   };
 
   const lead = dates.length ? iso(dates[0]) - 1 : 0;
-  const total = quota.must + quota.prefer;
   return (
     <div>
       {Object.entries(picks).map(([d, k]) => (
         <input key={d} type="hidden" name={`d_${d}`} value={k} />
       ))}
 
-      <div className="mb-3 grid grid-cols-2 gap-2">
-        <Counter label="ดำ · ต้องการหยุดจริง" n={count.must} max={quota.must} className="bg-stone-900 text-white" />
-        <Counter label="เทา · อยากหยุด สลับได้" n={count.prefer} max={quota.prefer} className="bg-stone-400 text-white" />
-      </div>
+      {simple ? (
+        <div className="mb-3">
+          <Counter label="วันที่ขอหยุดในรอบนี้" n={count.must} max={total} className="bg-stone-900 text-white" />
+        </div>
+      ) : (
+        <div className="mb-3 grid grid-cols-2 gap-2">
+          <Counter label="ดำ · ต้องการหยุดจริง" n={count.must} max={quota.must} className="bg-stone-900 text-white" />
+          <Counter label="เทา · อยากหยุด สลับได้" n={count.prefer} max={quota.prefer} className="bg-stone-400 text-white" />
+        </div>
+      )}
 
       <div className="rounded-3xl border border-brand-200/80 bg-white p-2.5 shadow-card sm:p-4">
         <div className="grid grid-cols-7 gap-1 text-center text-[11px] font-medium text-stone-500">
@@ -107,7 +123,7 @@ export function DayOffPicker({
                   {d.slice(8) === "01" || d === dates[0] ? `${Number(d.slice(8))}/${Number(d.slice(5, 7))}` : Number(d.slice(8))}
                 </span>
                 {k ? (
-                  <span className="text-[10px] font-semibold">{k === "must" ? "ดำ" : "เทา"}</span>
+                  <span className="text-[10px] font-semibold">{simple ? "ขอหยุด" : k === "must" ? "ดำ" : "เทา"}</span>
                 ) : full ? (
                   <span className="text-[10px] font-semibold text-rose-600">เต็ม</span>
                 ) : n > 0 ? (
@@ -129,7 +145,7 @@ export function DayOffPicker({
             {isFull(focus) && !picks[focus] && <span className="font-medium text-rose-700"> · เต็มแล้ว เลือกวันอื่น</span>}
           </>
         ) : (
-          `แตะวันที่ 1 ครั้ง = ดำ · 2 ครั้ง = เทา · 3 ครั้ง = ยกเลิก · เลือกได้ ${total} วัน`
+          simple ? `แตะวันที่อยากหยุด · แตะอีกครั้งเพื่อยกเลิก · เลือกได้ ${total} วัน` : `แตะวันที่ 1 ครั้ง = ดำ · 2 ครั้ง = เทา · 3 ครั้ง = ยกเลิก · เลือกได้ ${total} วัน`
         )}
       </div>
     </div>

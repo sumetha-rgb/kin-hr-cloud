@@ -348,16 +348,23 @@ export async function saveDayOff(fd: FormData) {
     picks.set(m[1], v);
   }
   const q = dayOffQuota(me);
+  // แบบธรรมดา (พยาบาล): ไม่แบ่งดำ/เทา — ทุกวันที่ขอเก็บเป็น "ขอหยุด" (must) โควตารวม
+  const team0 = await dayOffTeam(me);
+  if (team0.simple) for (const d of picks.keys()) picks.set(d, "must");
   const must = [...picks.values()].filter((k) => k === "must").length;
   const prefer = picks.size - must;
-  if (must > q.must) return fail(P, `วันหยุดดำเลือกได้ไม่เกิน ${q.must} วัน`);
-  if (prefer > q.prefer) return fail(P, `วันหยุดเทาเลือกได้ไม่เกิน ${q.prefer} วัน`);
+  if (team0.simple) {
+    if (picks.size > q.must + q.prefer) return fail(P, `ขอวันหยุดได้ไม่เกิน ${q.must + q.prefer} วันต่อรอบ`);
+  } else {
+    if (must > q.must) return fail(P, `วันหยุดดำเลือกได้ไม่เกิน ${q.must} วัน`);
+    if (prefer > q.prefer) return fail(P, `วันหยุดเทาเลือกได้ไม่เกิน ${q.prefer} วัน`);
+  }
 
   const mine = await loadDayOffs(cyc.start, cyc.end, [me.id]);
   if (mine.some((r) => r.status === "approved")) return fail(P, "หัวหน้าอนุมัติวันหยุดรอบนี้แล้ว ถ้าต้องการเปลี่ยน ติดต่อหัวหน้า หรือยื่นขอแลกเวร");
 
   // ห้ามหยุดตรงกันจนคนอยู่เวรไม่พอ (ตามคนขั้นต่ำต่อวันของแผนก)
-  const team = await dayOffTeam(me);
+  const team = team0;
   if (!team.planning) return fail(P, "แผนกของคุณไม่ได้ใช้การขอวันหยุดล่วงหน้า หัวหน้าเป็นคนจัดวันหยุดให้");
   const maxOff = maxOffPerDay(team.members.length, team.minOnDuty);
   if (maxOff !== null) {
@@ -376,7 +383,7 @@ export async function saveDayOff(fd: FormData) {
     await notify(approvers, {
       kind: "request_new",
       title: `${fullName(me)} ส่งวันหยุดรอบ ${fmtMonth(cyc.year, cyc.month)}`,
-      body: `ดำ ${must} วัน · เทา ${prefer} วัน · รอคุณอนุมัติ`,
+      body: team.simple ? `ขอหยุด ${must} วัน · รอคุณอนุมัติ` : `ดำ ${must} วัน · เทา ${prefer} วัน · รอคุณอนุมัติ`,
       href: `/roster?ym=${cyc.ym}#dayoff`,
     });
   }

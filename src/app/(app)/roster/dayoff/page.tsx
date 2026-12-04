@@ -107,7 +107,7 @@ export default async function DayOffPage({ searchParams }: { searchParams: Promi
           {status === "rejected" && note && <p className="mb-3 rounded-2xl bg-rose-50 px-4 py-3 text-sm text-rose-800">หัวหน้าส่งกลับให้แก้: {note}</p>}
           {status === "approved" && <p className="mb-3 rounded-2xl bg-emerald-50 px-4 py-3 text-sm text-emerald-800">อนุมัติแล้ว ถ้าต้องการเปลี่ยน ติดต่อหัวหน้า หรือยื่นขอแลกเวรกับเพื่อน</p>}
           {closed && <p className="mb-3 rounded-2xl bg-stone-100 px-4 py-3 text-sm text-stone-600">รอบนี้ผ่านไปแล้ว</p>}
-          <DayOffPicker dates={dates} today={today} holidays={Object.fromEntries(hol.map((h) => [h.date, h.name]))} initial={initial} quota={quota} others={others} maxOff={maxOff} locked={locked} />
+          <DayOffPicker dates={dates} today={today} holidays={Object.fromEntries(hol.map((h) => [h.date, h.name]))} initial={initial} quota={quota} others={others} maxOff={maxOff} locked={locked} simple={team.simple} />
           {!locked && (
             <div className="mt-4 flex flex-wrap items-center gap-3">
               <SubmitButton>{status === "none" ? "ส่งให้หัวหน้าอนุมัติ" : "บันทึกและส่งใหม่"}</SubmitButton>
@@ -118,21 +118,30 @@ export default async function DayOffPage({ searchParams }: { searchParams: Promi
 
         <aside className="space-y-3 rounded-3xl border border-brand-200/80 bg-white p-4 text-sm text-stone-700 shadow-card sm:p-5">
           <p className="font-semibold text-brand-900">กติกา</p>
-          <p className="flex gap-2">
-            <span className="mt-0.5 size-4 shrink-0 rounded bg-stone-900" />
-            <span>
-              <b>ดำ</b> = ต้องการหยุดจริง ได้หยุดแน่นอน
-            </span>
-          </p>
-          <p className="flex gap-2">
-            <span className="mt-0.5 size-4 shrink-0 rounded bg-stone-400" />
-            <span>
-              <b>เทา</b> = อยากหยุด ถ้าคนไม่พอ หัวหน้าอาจสลับให้มาทำงาน
-            </span>
-          </p>
-          <p>
-            คุณเป็น <b>{quota.label}</b> เลือกได้ <b>{quota.must + quota.prefer} วัน</b> (ดำ {quota.must} · เทา {quota.prefer})
-          </p>
+          {team.simple ? (
+            <p>
+              แตะวันที่อยากหยุดในรอบเวรถัดไป แล้วส่งให้หัวหน้าอนุมัติ อนุมัติแล้ววันนั้นเป็นวันหยุดในตารางเวรให้เอง · คุณเป็น <b>{quota.label}</b> ขอได้ไม่เกิน{" "}
+              <b>{quota.must + quota.prefer} วัน</b>ต่อรอบ
+            </p>
+          ) : (
+            <>
+              <p className="flex gap-2">
+                <span className="mt-0.5 size-4 shrink-0 rounded bg-stone-900" />
+                <span>
+                  <b>ดำ</b> = ต้องการหยุดจริง ได้หยุดแน่นอน
+                </span>
+              </p>
+              <p className="flex gap-2">
+                <span className="mt-0.5 size-4 shrink-0 rounded bg-stone-400" />
+                <span>
+                  <b>เทา</b> = อยากหยุด ถ้าคนไม่พอ หัวหน้าอาจสลับให้มาทำงาน
+                </span>
+              </p>
+              <p>
+                คุณเป็น <b>{quota.label}</b> เลือกได้ <b>{quota.must + quota.prefer} วัน</b> (ดำ {quota.must} · เทา {quota.prefer})
+              </p>
+            </>
+          )}
           <p>
             อย่าลงวันหยุดตรงกันกับเพื่อน
             {team.minOnDuty != null ? (
@@ -144,7 +153,7 @@ export default async function DayOffPage({ searchParams }: { searchParams: Promi
               " ตัวเลขใต้วันที่บอกว่ามีเพื่อนขอหยุดวันนั้นกี่คน"
             )}
           </p>
-          <p className="text-xs text-stone-500">หัวหน้าอนุมัติแล้วคุณจะได้รับแจ้งเตือน วันหยุดดำ/เทาจะแสดงในตารางที่หัวหน้าใช้จัดเวร</p>
+          <p className="text-xs text-stone-500">หัวหน้าอนุมัติแล้วคุณจะได้รับแจ้งเตือน วันที่ขอหยุดจะแสดงในตารางที่หัวหน้าใช้จัดเวร</p>
         </aside>
       </div>
     </>

@@ -251,12 +251,17 @@ export default async function DepartmentDetail({ params, searchParams }: { param
                 <Input name="minOnDuty" type="number" min={0} max={200} defaultValue={dept.minOnDuty ?? ""} placeholder="เช่น 3" />
               </Field>
             </div>
-            <input type="hidden" name="hasDayOffPlanning" value="1" />
-            <Checkbox
-              name="dayOffPlanning"
-              label="ให้พนักงานเลือกวันหยุดล่วงหน้าแบบ ดำ/เทา แล้วหัวหน้าอนุมัติ (ใช้กับแผนกวิชาชีพ/กายภาพ · ถ้าไม่ติ๊ก หัวหน้าจัดวันหยุดให้เอง)"
-              defaultChecked={dept.dayOffPlanning}
-            />
+            <Field label="การขอวันหยุดล่วงหน้า (คนที่ทำงานตามตารางเวร)" hint="พนักงานเลือกวันหยุดของรอบถัดไปในแอป แล้วหัวหน้าอนุมัติ · Full time 8 วัน Part time 6 วันต่อรอบ">
+              <Select
+                name="dayOffMode"
+                defaultValue={!dept.dayOffPlanning ? "none" : dept.dayOffSimple ? "simple" : "tiered"}
+                options={[
+                  { value: "none", label: "ไม่ใช้ — หัวหน้าจัดวันหยุดให้" },
+                  { value: "simple", label: "ขอวันหยุดแบบธรรมดา (เช่น ฝ่ายการพยาบาล)" },
+                  { value: "tiered", label: "ขอวันหยุดแบบ ดำ/เทา (เช่น วิชาชีพ/กายภาพ)" },
+                ]}
+              />
+            </Field>
             <SubmitButton>บันทึก</SubmitButton>
           </form>
           <form action={deleteDepartment} className="mt-4 border-t border-brand-100 pt-4">

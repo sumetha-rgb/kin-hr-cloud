@@ -67,6 +67,8 @@ export function summarizeDays(opts: {
 }): DayRecord[] {
   const baseShift = opts.shift ?? DEFAULT_SHIFT;
   const mode = opts.mode ?? "shift";
+  // วันที่จัดเวรไว้ชัด ๆ (มีกะ) ต้องมาทำงานแม้เป็นวันนักขัตฤกษ์ (เช่น พยาบาลที่มีเวรวันหยุด)
+  const rostered = (d: string) => !!opts.roster?.get(d);
   const shiftOn = (d: string): ShiftLike | null =>
     opts.roster?.has(d) ? (opts.roster.get(d) ?? null) : mode === "roster" ? null : isWorkDay(d, baseShift) ? baseShift : null;
   const now = opts.now ?? new Date();
@@ -75,7 +77,7 @@ export function summarizeDays(opts: {
   // คิดสัดส่วนวันลาต่อวัน (เช่น ลาครึ่งวัน 0.5)
   const leaveByDate = new Map<string, { name: string; paid: boolean; portion: number }>();
   for (const l of opts.leaves) {
-    const dates = eachDate(l.startDate, l.endDate).filter((d) => shiftOn(d) && !opts.holidays.has(d));
+    const dates = eachDate(l.startDate, l.endDate).filter((d) => shiftOn(d) && (!opts.holidays.has(d) || rostered(d)));
     if (!dates.length) continue;
     const portion = Math.min(1, l.days / dates.length);
     for (const d of dates) leaveByDate.set(d, { name: l.name, paid: l.paid, portion });
@@ -96,7 +98,7 @@ export function summarizeDays(opts: {
     const lastOut = outs.length ? new Date(Math.max(...outs.map(Number))) : undefined;
 
     const holiday = opts.holidays.get(date);
-    const scheduled = base.workDay && !holiday;
+    const scheduled = base.workDay && (!holiday || rostered(date));
     const leave = leaveByDate.get(date);
     const rec: DayRecord = { ...base, scheduled, holiday, leave, firstIn, lastOut };
 

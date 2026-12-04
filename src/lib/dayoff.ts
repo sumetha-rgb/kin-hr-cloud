@@ -42,9 +42,9 @@ export function dayOffMap(rows: DayOffRow[]) {
 
 /** ทีมที่นับคนขั้นต่ำ: คนในแผนก (สาขาเดียวกัน) ที่ทำงานตามตารางเวร/กะ (ไม่รวมคนที่ไม่ต้องลงเวลา) */
 export async function dayOffTeam(emp: { id: number; departmentId: number | null; branchId: number | null }) {
-  if (!emp.departmentId) return { members: [{ id: emp.id, name: "" }], minOnDuty: null as number | null, deptName: "", planning: false };
+  if (!emp.departmentId) return { members: [{ id: emp.id, name: "" }], minOnDuty: null as number | null, deptName: "", planning: false, simple: false };
   const [[dept], rows] = await Promise.all([
-    db.select({ name: departments.name, minOnDuty: departments.minOnDuty, planning: departments.dayOffPlanning }).from(departments).where(eq(departments.id, emp.departmentId)),
+    db.select({ name: departments.name, minOnDuty: departments.minOnDuty, planning: departments.dayOffPlanning, simple: departments.dayOffSimple }).from(departments).where(eq(departments.id, emp.departmentId)),
     db
       .select({ e: employees, noClock: positions.noClock })
       .from(employees)
@@ -54,7 +54,7 @@ export async function dayOffTeam(emp: { id: number; departmentId: number | null;
   const members = rows
     .filter((x) => effectiveMode(x.e, x.noClock) !== "exempt")
     .map((x) => ({ id: x.e.id, name: x.e.nickname || x.e.firstName }));
-  return { members, minOnDuty: dept?.minOnDuty ?? null, deptName: dept?.name ?? "", planning: !!dept?.planning };
+  return { members, minOnDuty: dept?.minOnDuty ?? null, deptName: dept?.name ?? "", planning: !!dept?.planning, simple: !!dept?.simple };
 }
 
 /** จำนวนคนที่ขอหยุดได้มากสุดต่อวัน (null = ไม่จำกัด) */

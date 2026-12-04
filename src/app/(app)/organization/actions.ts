@@ -81,7 +81,7 @@ export async function saveDepartment(fd: FormData) {
   // คนขั้นต่ำต่อวัน: แก้เฉพาะจากหน้าตั้งค่าแผนก (ฟอร์มอื่นไม่ส่งช่องนี้มา = คงค่าเดิม)
   const minRaw = fd.has("minOnDuty") ? String(fd.get("minOnDuty") ?? "").trim() : null;
   const minOnDuty = minRaw === null ? undefined : minRaw === "" ? null : Math.max(0, Math.min(200, Math.floor(Number(minRaw)) || 0));
-  const values = { name, parentId: parentId ?? null, headEmployeeId: headEmployeeId ?? null, ...(minOnDuty !== undefined ? { minOnDuty } : {}), ...(fd.has("hasDayOffPlanning") ? { dayOffPlanning: fd.get("dayOffPlanning") === "on" } : {}) };
+  const values = { name, parentId: parentId ?? null, headEmployeeId: headEmployeeId ?? null, ...(minOnDuty !== undefined ? { minOnDuty } : {}), ...(fd.has("dayOffMode") ? { dayOffPlanning: fd.get("dayOffMode") !== "none", dayOffSimple: fd.get("dayOffMode") === "simple" } : {}) };
   let deptId = id;
   if (id) await db.update(departments).set(values).where(eq(departments.id, id));
   else deptId = (await db.insert(departments).values(values).returning({ id: departments.id }))[0].id;

@@ -71,7 +71,8 @@ export async function createRequest(fd: FormData) {
     const shift = emp?.shift ?? DEFAULT_SHIFT;
     // ตามตารางเวรถ้ามี · คนที่ทำงานตามตารางเวร: วันที่ยังไม่ได้จัดเวร นับเป็นวันลา (ยังไม่รู้ว่าจะได้เวรไหม)
     const workDays = eachDate(v.startDate, v.endDate).filter(
-      (d) => (myRoster?.has(d) ? myRoster.get(d) !== null : emp?.mode === "roster" || isWorkDay(d, shift)) && !holSet.has(d),
+      // วันนักขัตฤกษ์ไม่นับ ยกเว้นวันที่จัดเวรไว้ (ต้องมาทำงานวันนั้น)
+      (d) => (myRoster?.get(d) ? true : !holSet.has(d) && (myRoster?.has(d) ? false : emp?.mode === "roster" || isWorkDay(d, shift))),
     ).length;
     if (workDays === 0) return fail(P, "ช่วงวันที่เลือกเป็นวันหยุดทั้งหมด ไม่ต้องยื่นลา");
     const days = v.halfDay ? 0.5 : workDays;

@@ -176,6 +176,13 @@
       "when": 1796376482404,
       "tag": "0024_tutorial_videos",
       "breakpoints": true
+    },
+    {
+      "idx": 25,
+      "version": "7",
+      "when": 1796376829966,
+      "tag": "0025_day_off_simple",
+      "breakpoints": true
     }
   ]
 }

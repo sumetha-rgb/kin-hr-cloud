@@ -1,0 +1,1 @@
+ALTER TABLE "departments" ADD COLUMN "day_off_simple" boolean DEFAULT false NOT NULL;
