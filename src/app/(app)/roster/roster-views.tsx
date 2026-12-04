@@ -1,0 +1,394 @@
+import Link from "next/link";
+import type { Shift } from "@/db/schema";
+import { shiftShort, shiftTone } from "@/lib/roster";
+import { fmtDate, isoWeekday, WEEKDAY_TH } from "@/lib/time";
+import { cn } from "@/lib/util";
+import type { RosterRow } from "./roster-grid";
+import { ScrollSelected } from "./scroll-selected";
+
+const isRedDay = (d: string, holiday: Map<string, string>) => isoWeekday(d) >= 6 || holiday.has(d);
+const timeOf = (s: Shift) => `${s.startTime}–${s.endTime}`;
+
+/** ปฏิทินเวรของฉัน (จ–อา) ทั้งรอบ — กดวันเพื่อดูว่าใครขึ้นเวรวันนั้น */
+export function MyCalendar({
+  dates,
+  shifts,
+  today,
+  selected,
+  holiday,
+  hrefFor,
+  legend = true,
+}: {
+  dates: string[];
+  shifts: Array<Shift | null>;
+  today: string;
+  selected: string;
+  holiday: Map<string, string>;
+  hrefFor: (d: string) => string;
+  /** แสดงคำอธิบายรหัสเวร (เฉพาะเวรที่มีในปฏิทินนี้) ด้านล่างในกรอบเดียวกัน */
+  legend?: boolean;
+}) {
+  const lead = dates.length ? isoWeekday(dates[0]) - 1 : 0;
+  const used = [...new Map(shifts.filter((s): s is Shift => !!s).map((s) => [s.id, s])).values()].sort((a, b) => a.startTime.localeCompare(b.startTime));
+  return (
+    <div className="rounded-3xl border border-brand-200/80 bg-white p-2.5 shadow-card sm:p-4">
+      <div className="grid grid-cols-7 gap-1 text-center text-[11px] font-medium text-stone-500">
+        {[1, 2, 3, 4, 5, 6, 7].map((w) => (
+          <span key={w} className={cn("py-1", w >= 6 && "text-rose-600")}>
+            {WEEKDAY_TH[w]}
+          </span>
+        ))}
+        {Array.from({ length: lead }, (_, i) => (
+          <span key={`b${i}`} />
+        ))}
+        {dates.map((d, i) => {
+          const s = shifts[i];
+          const first = i === 0 || d.slice(8) === "01";
+          return (
+            <Link
+              key={d}
+              href={hrefFor(d)}
+              scroll={false}
+              className={cn(
+                "flex min-h-14 flex-col items-center gap-0.5 rounded-xl border px-0.5 pt-1 pb-1.5 transition",
+                d === selected ? "border-brand-600 bg-brand-50 ring-1 ring-brand-600" : "border-transparent hover:bg-brand-50/60",
+                d < today && "opacity-55",
+              )}
+              title={holiday.get(d)}
+            >
+              <span
+                className={cn(
+                  "text-xs font-medium tabular-nums",
+                  isRedDay(d, holiday) ? "text-rose-600" : "text-stone-600",
+                  d === today && "rounded-full bg-brand-700 px-1.5 text-white",
+                )}
+              >
+                {first ? `${Number(d.slice(8))}/${Number(d.slice(5, 7))}` : Number(d.slice(8))}
+              </span>
+              {s ? (
+                <span className={cn("w-full truncate rounded-md py-0.5 text-[11px] font-semibold", shiftTone(s))}>{shiftShort(s)}</span>
+              ) : (
+                <span className="text-[11px] text-stone-300">หยุด</span>
+              )}
+            </Link>
+          );
+        })}
+      </div>
+      {legend && used.length > 0 && (
+        <div className="mt-2 border-t border-brand-100 px-1 pt-2.5 text-xs text-stone-600">
+          <p className="mb-1.5 font-medium text-stone-500">ความหมายของป้ายในปฏิทิน</p>
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5">
+            {used.map((s) => (
+              <span key={s.id} className="inline-flex items-center gap-1.5">
+                <span className={cn("rounded-md px-1.5 py-0.5 text-[11px] font-semibold", shiftTone(s))}>{shiftShort(s)}</span>
+                <span className="tabular-nums">
+                  มาทำงาน {s.startTime}–{s.endTime}
+                  {s.endTime === s.startTime ? " (24 ชม.)" : s.endTime < s.startTime ? " (ถึงเช้าวันถัดไป)" : ""}
+                </span>
+              </span>
+            ))}
+            <span className="inline-flex items-center gap-1.5">
+              <span className="rounded-md bg-stone-100 px-1.5 py-0.5 text-[11px] font-semibold text-stone-400">หยุด</span>
+              วันหยุด ไม่ต้องมาทำงาน
+            </span>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** แถบเลือกวัน (เลื่อนซ้าย-ขวา) */
+export function DayStrip({
+  dates,
+  selected,
+  today,
+  holiday,
+  hrefFor,
+  counts,
+}: {
+  dates: string[];
+  selected: string;
+  today: string;
+  holiday: Map<string, string>;
+  hrefFor: (d: string) => string;
+  counts?: number[];
+}) {
+  return (
+    <ScrollSelected className="-mx-4 flex snap-x gap-1.5 overflow-x-auto px-4 pb-2 sm:mx-0 sm:px-0 lg:grid lg:grid-cols-[repeat(auto-fill,minmax(2.9rem,1fr))] lg:overflow-visible">
+      {dates.map((d, i) => (
+        <Link
+          key={d}
+          href={hrefFor(d)}
+          scroll={false}
+          data-selected={d === selected || undefined}
+          className={cn(
+            "flex w-12 shrink-0 snap-center flex-col items-center rounded-2xl border py-1.5 text-center lg:w-auto",
+            d === selected ? "border-brand-700 bg-brand-700 text-white" : "border-brand-200/80 bg-white text-brand-900",
+          )}
+        >
+          <span className={cn("text-[10px]", d !== selected && (isRedDay(d, holiday) ? "text-rose-600" : "text-stone-500"))}>
+            {d === today ? "วันนี้" : WEEKDAY_TH[isoWeekday(d)]}
+          </span>
+          <span className="text-base leading-tight font-semibold tabular-nums">{Number(d.slice(8))}</span>
+          {counts && <span className={cn("text-[10px] tabular-nums", d === selected ? "text-brand-100" : "text-stone-400")}>{counts[i]} คน</span>}
+        </Link>
+      ))}
+    </ScrollSelected>
+  );
+}
+
+/** ใครขึ้นเวรวันนั้น — จัดกลุ่มตามเวร (ดูอย่างเดียว) */
+export function DayList({ rows, dates, date, holiday, meId }: { rows: RosterRow[]; dates: string[]; date: string; holiday: Map<string, string>; meId?: number }) {
+  const i = dates.indexOf(date);
+  const groups = new Map<number, { shift: Shift; people: RosterRow[] }>();
+  const off: RosterRow[] = [];
+  for (const r of rows) {
+    const s = r.cells[i]?.shift;
+    if (!s) off.push(r);
+    else {
+      if (!groups.has(s.id)) groups.set(s.id, { shift: s, people: [] });
+      groups.get(s.id)!.people.push(r);
+    }
+  }
+  const sorted = [...groups.values()].sort((a, b) => a.shift.startTime.localeCompare(b.shift.startTime) || shiftShort(a.shift).localeCompare(shiftShort(b.shift)));
+  return (
+    <div className="space-y-2.5">
+      <p className="text-sm font-semibold text-brand-900">
+        {WEEKDAY_TH[isoWeekday(date)]} {fmtDate(date)}
+        {holiday.get(date) && <span className="ml-2 text-xs font-normal text-rose-600">{holiday.get(date)}</span>}
+      </p>
+      <div className="grid gap-2.5 lg:grid-cols-2">
+        {sorted.map(({ shift, people }) => (
+          <div key={shift.id} className="rounded-2xl border border-brand-200/80 bg-white p-3 shadow-card">
+            <div className="mb-2 flex items-center gap-2">
+              <span className={cn("rounded-lg px-2 py-0.5 text-sm font-semibold", shiftTone(shift))}>{shiftShort(shift)}</span>
+              <span className="text-xs text-stone-500">{timeOf(shift)}</span>
+              <span className="ml-auto text-xs font-medium text-brand-700">{people.length} คน</span>
+            </div>
+            <ul className="flex flex-wrap gap-1.5">
+              {people.map((p) => (
+                <li key={p.id} className={cn("rounded-full px-2.5 py-1 text-[13px]", p.id === meId ? "bg-brand-700 font-semibold text-white" : "bg-brand-50 text-brand-900")}>
+                  {p.id === meId ? `${p.name} (คุณ)` : p.name}
+                </li>
+              ))}
+            </ul>
+          </div>
+        ))}
+      </div>
+      {!sorted.length && <p className="rounded-2xl bg-stone-50 p-4 text-center text-sm text-stone-500">วันนี้ยังไม่มีใครมีเวร</p>}
+      {off.length > 0 && (
+        <p className="px-1 text-xs leading-relaxed text-stone-500">
+          <span className="font-medium text-stone-600">หยุด {off.length} คน:</span> {off.map((p) => (p.id === meId ? `${p.name} (คุณ)` : p.name)).join(", ")}
+        </p>
+      )}
+    </div>
+  );
+}
+
+/** จัดเวรทีละวัน (มือถือ) — เลือกเวรของแต่ละคนในวันนั้น */
+export function DayEditor({ rows, dates, date, shifts }: { rows: RosterRow[]; dates: string[]; date: string; shifts: Shift[] }) {
+  const i = dates.indexOf(date);
+  return (
+    <ul className="divide-y divide-brand-100 rounded-2xl border border-brand-200/80 bg-white shadow-card">
+      {rows.map((r) => {
+        const c = r.cells[i];
+        return (
+          <li key={r.id} className="flex items-center gap-3 px-3 py-2">
+            <input type="hidden" name="emp" value={r.id} />
+            <span className="min-w-0 flex-1">
+              <span className="block truncate text-[15px] font-medium text-brand-900">{r.name}</span>
+              <span className="block truncate text-xs text-stone-500">{r.sub}</span>
+              {c.off && (
+                <span className={cn("mt-0.5 inline-block rounded-md px-1.5 text-[11px] font-medium text-white", c.off === "must" ? "bg-stone-900" : "bg-stone-400")}>
+                  {c.off === "must" ? "ขอหยุด · ดำ" : "ขอหยุด · เทา (สลับได้)"}
+                </span>
+              )}
+            </span>
+            <select
+              name={`c_${r.id}_${date}`}
+              defaultValue={c.value}
+              aria-label={`เวรของ ${r.name}`}
+              className={cn(
+                "w-[9.5rem] shrink-0 cursor-pointer rounded-xl border-0 py-2 pl-2.5 text-[13px] font-semibold",
+                shiftTone(c.shift),
+                c.assigned && "ring-1 ring-brand-500",
+              )}
+            >
+              <option value="">{c.regular ? `${shiftShort(c.regular)} (กะประจำ)` : "หยุด"}</option>
+              {shifts.map((s) => (
+                <option key={s.id} value={s.id}>
+                  {shiftShort(s)} {timeOf(s)}
+                </option>
+              ))}
+              {c.regular && <option value="off">หยุด</option>}
+            </select>
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
+/** มุมมองสัปดาห์: ทุกคน × 7 วัน (พอดีจอมือถือ ไม่ต้องเลื่อน) */
+export function WeekGrid({
+  rows,
+  dates,
+  today,
+  holiday,
+  meId,
+  nameHref,
+}: {
+  rows: RosterRow[];
+  dates: string[];
+  today: string;
+  holiday: Map<string, string>;
+  meId?: number;
+  nameHref: (id: number) => string;
+}) {
+  return (
+    <div className="overflow-hidden rounded-2xl border border-brand-200/80 bg-white shadow-card">
+      <table className="w-full table-fixed border-collapse text-xs">
+        <colgroup>
+          <col className="w-[4.75rem] sm:w-36" />
+          {dates.map((d) => (
+            <col key={d} />
+          ))}
+        </colgroup>
+        <thead>
+          <tr className="bg-brand-50/60">
+            <th />
+            {dates.map((d) => (
+              <th key={d} className={cn("py-1.5 text-center font-medium", isRedDay(d, holiday) ? "text-rose-600" : "text-brand-700", d === today && "bg-brand-100")}>
+                <span className="block text-[10px] leading-tight">{WEEKDAY_TH[isoWeekday(d)]}</span>
+                <span className="text-[13px] tabular-nums">{Number(d.slice(8))}</span>
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((r) => (
+            <tr key={r.id} className={cn("border-t border-brand-100", r.id === meId && "bg-brand-50/70")}>
+              <td className="truncate py-1.5 pr-1 pl-2.5">
+                <Link href={nameHref(r.id)} scroll={false} className={cn("block truncate text-[13px]", r.id === meId ? "font-semibold text-brand-900" : "text-brand-800")}>
+                  {r.name.split(" ")[0]}
+                </Link>
+              </td>
+              {r.cells.map((c, i) => (
+                <td key={dates[i]} className={cn("px-[1px] py-1", dates[i] === today && "bg-brand-50")}>
+                  {c.shift ? (
+                    <span
+                      className={cn("block truncate rounded-md py-1 text-center text-[10px] font-semibold", shiftTone(c.shift))}
+                      title={`${c.shift.startTime}–${c.shift.endTime}`}
+                    >
+                      {shiftShort(c.shift)}
+                    </span>
+                  ) : (
+                    <span className="block py-1 text-center text-[10px] text-stone-300">-</span>
+                  )}
+                </td>
+              ))}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+/** มุมมองเดือน: ทุกคน × ทั้งรอบในจอเดียว — แต่ละช่องเป็นแถบสีของเวร (กดชื่อเพื่อดูปฏิทินของคนนั้น) */
+export function MonthHeat({
+  rows,
+  dates,
+  today,
+  holiday,
+  meId,
+  nameHref,
+}: {
+  rows: RosterRow[];
+  dates: string[];
+  today: string;
+  holiday: Map<string, string>;
+  meId?: number;
+  nameHref: (id: number) => string;
+}) {
+  const showNum = (d: string, i: number) => i === 0 || Number(d.slice(8)) % 5 === 0;
+  return (
+    <div className="overflow-hidden rounded-2xl border border-brand-200/80 bg-white p-1.5 shadow-card sm:p-3">
+      <table className="w-full table-fixed border-collapse">
+        <colgroup>
+          <col className="w-[4.5rem] sm:w-32" />
+          {dates.map((d) => (
+            <col key={d} />
+          ))}
+        </colgroup>
+        <thead>
+          <tr>
+            <th />
+            {dates.map((d, i) => (
+              <th
+                key={d}
+                className={cn(
+                  "pb-1 text-center text-[8px] leading-none font-medium tabular-nums sm:text-[10px]",
+                  isRedDay(d, holiday) ? "text-rose-500" : "text-stone-400",
+                  d === today && "text-brand-800",
+                )}
+              >
+                {d === today ? "▼" : showNum(d, i) ? Number(d.slice(8)) : ""}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((r) => (
+            <tr key={r.id} className={cn(r.id === meId && "bg-brand-50")}>
+              <td className="truncate py-[3px] pr-1">
+                <Link
+                  href={nameHref(r.id)}
+                  scroll={false}
+                  className={cn("block truncate text-[12px] leading-5", r.id === meId ? "font-semibold text-brand-900" : "text-brand-800")}
+                >
+                  {r.name.split(" ")[0]}
+                </Link>
+              </td>
+              {r.cells.map((c, i) => (
+                <td key={dates[i]} className={cn("px-[1px] py-[3px]", isRedDay(dates[i], holiday) && "bg-rose-50/40")}>
+                  <span
+                    className={cn("block h-5 rounded-[3px]", c.shift ? heatTone(c.shift) : "bg-stone-100", dates[i] === today && "ring-1 ring-brand-700")}
+                    title={`${fmtDate(dates[i])} · ${c.shift ? `${shiftShort(c.shift)} ${c.shift.startTime}–${c.shift.endTime}` : "หยุด"}`}
+                  />
+                </td>
+              ))}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+/** สีทึบของแต่ละเวรสำหรับมุมมองเดือน (ช่องเล็ก ไม่มีตัวอักษร) — ตระกูลสีเดียวกับ shiftTone */
+function heatTone(s: Shift) {
+  if (s.endTime === s.startTime) return "bg-amber-400"; // 24 ชม.
+  if (s.endTime < s.startTime) return "bg-violet-500"; // ดึก
+  if (s.startTime < "08:00") return "bg-sky-400"; // เช้ามืด
+  return "bg-emerald-500"; // สีเดียวกับป้ายเวรในมุมมองอื่น
+}
+
+/** คำอธิบายสีของมุมมองเดือน (เฉพาะเวรที่มีในตาราง) */
+export function HeatLegend({ shifts }: { shifts: Shift[] }) {
+  return (
+    <span className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-stone-600">
+      {shifts.map((s) => (
+        <span key={s.id} className="inline-flex items-center gap-1">
+          <span className={cn("size-3 rounded-[3px]", heatTone(s))} />
+          {shiftShort(s)} {s.startTime}–{s.endTime}
+        </span>
+      ))}
+      <span className="inline-flex items-center gap-1">
+        <span className="size-3 rounded-[3px] bg-stone-100 ring-1 ring-stone-200" />
+        หยุด
+      </span>
+    </span>
+  );
+}

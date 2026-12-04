@@ -2,6 +2,7 @@ import { and, gte, inArray, lte } from "drizzle-orm";
 import { db } from "@/db";
 import { shiftAssignments, shifts, type Shift } from "@/db/schema";
 import { isWorkDay } from "./attendance";
+import { addDays } from "./time";
 
 /** ตารางเวร: Map<employeeId, Map<date, shiftId | null>> — null = หยุด */
 export type RosterMap = Map<number, Map<string, number | null>>;
@@ -24,23 +25,84 @@ export async function shiftsById() {
   return new Map((await db.select().from(shifts)).map((s) => [s.id, s]));
 }
 
-/** กะที่ต้องทำจริงวันนั้น: ตามตารางเวร (ถ้ามี) มิฉะนั้นตามกะประจำ — null = วันหยุด */
-export function effectiveShiftId(emp: { id: number; shiftId: number | null }, date: string, roster: RosterMap, byId: Map<number, Shift>): number | null {
+export type AttendanceMode = "shift" | "roster" | "exempt";
+
+/** วิธีนับวันทำงานจริง: ตำแหน่งที่ติ๊ก "ไม่ต้องลงเวลา" (เช่น ผู้จัดการ) มีผลเหนือค่าของพนักงาน */
+export function effectiveMode(emp: { attendanceMode: AttendanceMode }, positionNoClock?: boolean | null): AttendanceMode {
+  return positionNoClock ? "exempt" : emp.attendanceMode;
+}
+
+export const MODE_LABEL: Record<AttendanceMode, string> = {
+  shift: "ตามกะประจำ",
+  roster: "ตามตารางเวร",
+  exempt: "ไม่ต้องลงเวลา",
+};
+
+/** กะที่ต้องทำจริงวันนั้น: ตามตารางเวร (ถ้ามี) มิฉะนั้นตามกะประจำ (คนที่ทำงานตามตารางเวร = หยุด) — null = วันหยุด */
+export function effectiveShiftId(
+  emp: { id: number; shiftId: number | null; attendanceMode?: AttendanceMode },
+  date: string,
+  roster: RosterMap,
+  byId: Map<number, Shift>,
+): number | null {
   const r = roster.get(emp.id);
   if (r?.has(date)) return r.get(date) ?? null;
+  if (emp.attendanceMode === "roster") return null;
   const s = emp.shiftId ? byId.get(emp.shiftId) : undefined;
   return s && isWorkDay(date, s) ? s.id : null;
 }
 
-/** ป้ายสั้นของกะ เช่น 08-17, 19-07 */
-export function shiftShort(s: { startTime: string; endTime: string } | undefined | null) {
-  return s ? `${s.startTime.slice(0, 2)}-${s.endTime.slice(0, 2)}` : "หยุด";
+/** ป้ายสั้นของกะ: รหัสที่ตั้งไว้ (เช่น D, N, Kn3) หรือเวลา เช่น 08-17, 19-07 */
+export function shiftShort(s: { startTime: string; endTime: string; code?: string | null } | undefined | null) {
+  if (!s) return "หยุด";
+  return s.code || `${s.startTime.slice(0, 2)}-${s.endTime.slice(0, 2)}`;
 }
 
-/** สีประจำกะ (กะดึก = ม่วง, กะเช้ายาว = ฟ้า, กะปกติ = เขียว) */
+/** สีประจำกะ (24 ชม. = เหลือง, กะดึก = ม่วง, กะเช้ายาว = ฟ้า, กะปกติ = เขียว) */
 export function shiftTone(s: { startTime: string; endTime: string } | undefined | null) {
   if (!s) return "bg-stone-100 text-stone-500";
-  if (s.endTime <= s.startTime) return "bg-violet-100 text-violet-800";
+  if (s.endTime === s.startTime) return "bg-amber-100 text-amber-900"; // 24 ชม. เช่น D+N
+  if (s.endTime < s.startTime) return "bg-violet-100 text-violet-800";
   if (s.startTime < "08:00") return "bg-sky-100 text-sky-800";
   return "bg-emerald-100 text-emerald-800";
+}
+
+/** รอบตารางเวร: วันที่ 26 ของเดือนก่อน ถึง 25 ของเดือนนี้ (ตามตาราง Excel ของฝ่ายการพยาบาลและสหวิชาชีพ) */
+export const ROSTER_CYCLE_START_DAY = 26;
+
+/** รอบเวรของเดือน ym ("2026-12" = 26 พ.ย. – 25 ธ.ค.) · ไม่ระบุ = รอบที่มีวันนี้ */
+export function rosterCycle(today: string, ym?: string) {
+  let y: number, m: number;
+  if (ym && /^\d{4}-\d{2}$/.test(ym)) [y, m] = ym.split("-").map(Number);
+  else {
+    [y, m] = today.slice(0, 7).split("-").map(Number);
+    if (Number(today.slice(8)) >= ROSTER_CYCLE_START_DAY) m === 12 ? ((y += 1), (m = 1)) : (m += 1);
+  }
+  const key = (yy: number, mm: number) => `${yy}-${String(mm).padStart(2, "0")}`;
+  const prevYm = m === 1 ? key(y - 1, 12) : key(y, m - 1);
+  const nextYm = m === 12 ? key(y + 1, 1) : key(y, m + 1);
+  const d = String(ROSTER_CYCLE_START_DAY).padStart(2, "0");
+  return { ym: key(y, m), year: y, month: m, start: `${prevYm}-${d}`, end: addDays(`${key(y, m)}-${d}`, -1), prev: prevYm, next: nextYm };
+}
+
+/** ข้อมูลช่องตารางเวรของพนักงาน 1 คนในช่วงวันที่ (ใช้กับ RosterGrid) */
+export function rosterCells(
+  emp: { id: number; shiftId: number | null; attendanceMode: AttendanceMode },
+  dates: string[],
+  roster: RosterMap,
+  byId: Map<number, Shift>,
+) {
+  const r = roster.get(emp.id);
+  const regularShift = emp.attendanceMode === "roster" || !emp.shiftId ? undefined : byId.get(emp.shiftId);
+  return dates.map((d) => {
+    const assigned = !!r?.has(d);
+    const regular = regularShift && isWorkDay(d, regularShift) ? regularShift : null;
+    const sid = assigned ? (r!.get(d) ?? null) : (regular?.id ?? null);
+    return {
+      assigned,
+      value: assigned ? (r!.get(d) === null ? "off" : String(r!.get(d))) : "",
+      shift: sid ? (byId.get(sid) ?? null) : null,
+      regular,
+    };
+  });
 }

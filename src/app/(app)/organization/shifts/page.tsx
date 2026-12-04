@@ -5,7 +5,9 @@ import { shifts } from "@/db/schema";
 import { TimeInput } from "@/components/date-time-input";
 import { SubmitButton } from "@/components/submit-button";
 import { Badge, Card, Field, Flash, Input, Table, btn } from "@/components/ui";
+import { shiftShort, shiftTone } from "@/lib/roster";
 import { WEEKDAY_TH } from "@/lib/time";
+import { cn } from "@/lib/util";
 import { deleteShift, saveShift } from "../actions";
 import { ShiftNameSync } from "./shift-name-sync";
 
@@ -21,11 +23,14 @@ export default async function ShiftsPage({ searchParams }: { searchParams: Promi
     <>
     <Flash ok={sp.ok} error={sp.error} />
     <div className="grid gap-5 xl:grid-cols-[1fr_380px]">
-      <Card title={`กะการทำงาน ${rows.length} กะ`} subtitle="กะประจำของพนักงาน · วันไหนจัดเวรต่างออกไป ใช้เมนูตารางเวร" padded={false}>
-        <Table flush head={["ชื่อกะ", "เวลา", "พัก", "สายได้", "วันทำงาน", ""]} empty={!rows.length}>
+      <Card title={`กะการทำงาน ${rows.length} กะ`} subtitle="กะประจำของพนักงาน และกะที่ใช้ในตารางเวร (D, N, Kn3 …) · วันทำงานมีผลเฉพาะกะประจำ" padded={false}>
+        <Table flush head={["ชื่อกะ", "รหัสในตารางเวร", "เวลา", "พัก", "สายได้", "วันทำงาน", ""]} empty={!rows.length}>
           {rows.map((s) => (
             <tr key={s.id} data-href={`/organization/shifts?edit=${s.id}`}>
               <td className="font-medium">{s.name}</td>
+              <td>
+                <span className={cn("rounded-md px-1.5 py-0.5 text-xs font-medium", shiftTone(s))}>{shiftShort(s)}</span>
+              </td>
               <td>
                 {s.startTime} – {s.endTime} {s.endTime <= s.startTime && <Badge tone="amber">ข้ามวัน</Badge>}
               </td>
@@ -58,6 +63,9 @@ export default async function ShiftsPage({ searchParams }: { searchParams: Promi
           <ShiftNameSync />
           <Field label="ชื่อกะ" hint="ถ้าชื่อมีเวลา (เช่น 08:00-17:00) หรือวัน (เช่น (จ-ศ)) จะเปลี่ยนตามที่ตั้งด้านล่างให้เอง">
             <Input name="name" required defaultValue={edit?.name} />
+          </Field>
+          <Field label="รหัสในตารางเวร" hint="สั้น ๆ ตามที่ใช้ในตาราง Excel เช่น D, N, D+N, Kn3 · เว้นว่าง = แสดงเป็นเวลา เช่น 09-18">
+            <Input name="code" maxLength={12} defaultValue={edit?.code ?? ""} placeholder="เช่น D" />
           </Field>
           <div className="grid grid-cols-2 gap-3">
             <Field label="เวลาเข้า">

@@ -1,7 +1,9 @@
 import { and, asc, count, countDistinct, desc, eq, gte, inArray, lt, ne } from "drizzle-orm";
 import Link from "next/link";
 import { db } from "@/db";
-import { attendanceLogs, branches, employeePhotos, employees, leaveTypes, payrollItems, payrollRuns, requests } from "@/db/schema";
+import { attendanceLogs, branches, employeePhotos, employees, holidays, leaveTypes, payrollItems, payrollRuns, positions, requests } from "@/db/schema";
+import { effectiveMode, effectiveShiftId, loadRoster, shiftShort, shiftsById, shiftTone } from "@/lib/roster";
+import { DayStatusBadge } from "./attendance/status-badge";
 import { Avatar } from "@/components/avatar";
 import { BarChart, type BarDatum } from "@/components/bar-chart";
 import { Icon } from "@/components/icons";
@@ -11,7 +13,7 @@ import { requireUser } from "@/lib/auth";
 import { loadAttendance } from "@/lib/attendance-data";
 import { getSettings } from "@/lib/payroll-run";
 import { addDays, atBkk, bkkDateStr, bkkTimeStr, fmtDate, fmtMonth, isoWeekday, WEEKDAY_TH } from "@/lib/time";
-import { fmtMoney, fullName } from "@/lib/util";
+import { cn, fmtMoney, fullName } from "@/lib/util";
 import { RequestSummary, TypeBadge } from "./requests/request-detail";
 import { activeStaff } from "@/lib/scope";
 
@@ -19,7 +21,8 @@ export const metadata = { title: "หน้าหลัก" };
 
 async function findMissedScanOut(employeeId: number, today: string): Promise<string | null> {
   const [att] = await loadAttendance({ start: addDays(today, -7), end: addDays(today, -1), employeeIds: [employeeId] });
-  const day = att?.days.findLast((d) => d.firstIn && !d.lastOut);
+  if (!att || att.mode === "exempt") return null; // ไม่ต้องลงเวลา = ไม่ต้องเตือน
+  const day = att.days.findLast((d) => d.firstIn && !d.lastOut);
   if (!day) return null;
   const [req] = await db
     .select({ id: requests.id })
@@ -37,6 +40,36 @@ async function findMissedScanOut(employeeId: number, today: string): Promise<str
   return req ? null : day.date;
 }
 
+/** เวรวันนี้และพรุ่งนี้ของพนักงาน (ตามตารางเวร/กะประจำ) — แสดงในการ์ดลงเวลาหน้าหลัก */
+async function myShifts(employeeId: number, today: string) {
+  const [[me], roster, byId, hol] = await Promise.all([
+    db
+      .select({ id: employees.id, shiftId: employees.shiftId, attendanceMode: employees.attendanceMode, noClock: positions.noClock })
+      .from(employees)
+      .leftJoin(positions, eq(employees.positionId, positions.id))
+      .where(eq(employees.id, employeeId)),
+    loadRoster(today, addDays(today, 1), [employeeId]),
+    shiftsById(),
+    db
+      .select({ date: holidays.date, name: holidays.name })
+      .from(holidays)
+      .where(inArray(holidays.date, [today, addDays(today, 1)])),
+  ]);
+  if (!me) return null;
+  const mode = effectiveMode(me, me.noClock);
+  if (mode === "exempt") return "ไม่ต้องลงเวลา";
+  const word = mode === "roster" ? "เวร" : "กะ";
+  const holName = new Map(hol.map((h) => [h.date, h.name]));
+  const label = (d: string) => {
+    // คนทำงานตามกะประจำ: วันนักขัตฤกษ์ = หยุด (คนทำงานตามตารางเวร ถ้าจัดเวรไว้ต้องมาทำงาน)
+    if (mode !== "roster" && holName.has(d) && !roster.get(me.id)?.has(d)) return `หยุด (${holName.get(d)})`;
+    const id = effectiveShiftId(me, d, roster, byId);
+    const s = id ? byId.get(id) : null;
+    return s ? `${s.code ? `${s.code} ` : ""}${s.startTime}–${s.endTime}` : "หยุด";
+  };
+  return `${word}วันนี้ ${label(today)} · พรุ่งนี้ ${label(addDays(today, 1))}`;
+}
+
 function greeting() {
   const h = Number(bkkTimeStr(new Date()).slice(0, 2));
   return h < 12 ? "สวัสดีตอนเช้า" : h < 17 ? "สวัสดีตอนบ่าย" : "สวัสดีตอนเย็น";
@@ -51,7 +84,7 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
   const hr = user.role === "admin" || user.role === "hr";
   const approver = user.role !== "employee";
 
-  const [settings, mine, [pendingMine], [lastSlip], pendingForMe] = await Promise.all([
+  const [settings, mine, [pendingMine], [lastSlip], pendingForMe, shiftLine] = await Promise.all([
     getSettings(),
     user.employeeId
       ? db
@@ -76,7 +109,11 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
           .limit(1)
       : Promise.resolve([]),
     approver ? pendingForUser(user) : Promise.resolve([]),
+    user.employeeId ? myShifts(user.employeeId, today) : Promise.resolve(null),
   ]);
+  // สัปดาห์นี้ของฉัน (จ–อา): เวร/กะ เวลาเข้า-ออก สถานะ — ไม่แสดงสำหรับคนที่ไม่ต้องลงเวลา
+  const weekStart = addDays(today, -(isoWeekday(today) - 1));
+  const [myWeek] = user.employeeId && shiftLine !== "ไม่ต้องลงเวลา" ? await loadAttendance({ start: weekStart, end: addDays(weekStart, 6), employeeIds: [user.employeeId] }) : [];
   const lastIn = mine.findLast((l) => l.type === "in");
   const lastOut = mine.findLast((l) => l.type === "out");
   const nextAction = mine.at(-1)?.type === "in" ? "สแกนออกงาน" : "สแกนเข้างาน";
@@ -153,6 +190,7 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
                 <span className="block text-sm text-brand-700">
                   เข้า {lastIn ? `${bkkTimeStr(lastIn.punchedAt)} น.` : "—"} · ออก {lastOut ? `${bkkTimeStr(lastOut.punchedAt)} น.` : "—"}
                 </span>
+                {shiftLine && <span className="mt-0.5 block text-xs font-medium text-stone-500">{shiftLine}</span>}
               </span>
               <Icon name="chevronRight" className="ml-auto size-6 text-brand-400" />
             </Link>
@@ -173,6 +211,48 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
           </div>
         )}
       </section>
+
+      {myWeek && (
+        <Card
+          title="สัปดาห์นี้ของฉัน"
+          subtitle={myWeek.mode === "roster" ? "เวร เวลาเข้า-ออก และสถานะของแต่ละวัน" : "กะ เวลาเข้า-ออก และสถานะของแต่ละวัน"}
+          actions={<MoreLink href="/attendance/me">ดูทั้งเดือน</MoreLink>}
+          className="mb-6"
+        >
+          <div className="-mx-2 grid grid-cols-7 gap-1 sm:mx-0 sm:gap-2">
+            {myWeek.days.map((d) => (
+              <div
+                key={d.date}
+                className={cn(
+                  "flex min-w-0 flex-col items-center gap-1 rounded-xl border px-0.5 py-2 text-center sm:rounded-2xl sm:px-2",
+                  d.date === today ? "border-brand-500 bg-brand-50/60" : "border-brand-100",
+                )}
+              >
+                <span className={cn("text-[10px] font-medium whitespace-nowrap sm:text-[11px]", isoWeekday(d.date) >= 6 || d.holiday ? "text-rose-600" : "text-stone-500")}>
+                  {WEEKDAY_TH[isoWeekday(d.date)]} {Number(d.date.slice(8))}
+                </span>
+                <span className={cn("w-full truncate rounded-md py-0.5 text-[10px] font-semibold tracking-tight sm:text-[11px]", d.scheduled && d.shift ? shiftTone(d.shift) : "bg-stone-100 text-stone-400")}>
+                  {d.scheduled && d.shift ? shiftShort(d.shift) : "หยุด"}
+                </span>
+                <span className="hidden text-xs text-stone-600 tabular-nums md:block">
+                  {d.firstIn ? bkkTimeStr(d.firstIn) : "–"} · {d.lastOut ? bkkTimeStr(d.lastOut) : "–"}
+                </span>
+                <span className="hidden md:block">
+                  <DayStatusBadge d={d} />
+                </span>
+                <span
+                  className={cn(
+                    "size-2 rounded-full md:hidden",
+                    { present: "bg-emerald-500", late: "bg-amber-500", incomplete: "bg-amber-500", absent: "bg-rose-500", leave: "bg-sky-500" }[d.status as string] ?? "bg-transparent",
+                  )}
+                  aria-hidden
+                />
+              </div>
+            ))}
+          </div>
+          <p className="mt-2 text-xs text-stone-500 md:hidden">จุดสี: เขียว = มาทำงาน · เหลือง = สาย/ลงเวลาไม่ครบ · แดง = ขาด · ฟ้า = ลา</p>
+        </Card>
+      )}
 
       {approver && pendingForMe.length > 0 && (
         <Card

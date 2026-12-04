@@ -24,6 +24,8 @@ export async function EmployeeForm({ employee: e, suggestedCode }: { employee?: 
     db.select().from(employees).where(activeStaff).orderBy(asc(employees.firstName)),
   ]);
 
+  const posNoClock = new Set(ps.filter((p) => p.noClock).map((p) => p.id));
+
   return (
     <form action={saveEmployee} className="space-y-5">
       {e && <input type="hidden" name="id" value={e.id} />}
@@ -114,7 +116,18 @@ export async function EmployeeForm({ employee: e, suggestedCode }: { employee?: 
           <Field label="ตำแหน่ง">
             <Select name="positionId" placeholder="- เลือก -" defaultValue={e?.positionId ?? ""} options={ps.map((p) => ({ value: p.id, label: p.name }))} />
           </Field>
-          <Field label="กะการทำงาน">
+          <Field label="การลงเวลา" hint={posNoClock.size ? "ตำแหน่งที่ตั้งว่าไม่ต้องลงเวลา (เช่น ผู้จัดการ) จะไม่ต้องลงเวลาเสมอ" : undefined}>
+            <Select
+              name="attendanceMode"
+              defaultValue={e?.attendanceMode ?? "shift"}
+              options={[
+                { value: "shift", label: "ตามกะประจำ (ทำงานทุกวันตามกะ)" },
+                { value: "roster", label: "ตามตารางเวร (นับเฉพาะวันที่มีเวร)" },
+                { value: "exempt", label: "ไม่ต้องลงเวลา" },
+              ]}
+            />
+          </Field>
+          <Field label="กะการทำงาน" hint="ใช้เมื่อลงเวลาตามกะประจำ">
             <Select name="shiftId" placeholder="- ค่าเริ่มต้น 08:00-17:00 -" defaultValue={e?.shiftId ?? ""} options={sh.map((s) => ({ value: s.id, label: s.name }))} />
           </Field>
           <div>

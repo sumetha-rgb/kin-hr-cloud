@@ -7,7 +7,7 @@ import { EmployeePicker } from "@/components/employee-picker";
 import { Icon } from "@/components/icons";
 import { SubmitButton } from "@/components/submit-button";
 import { fullName } from "@/lib/util";
-import { Card, Field, Flash, Input, Select, Table, btn } from "@/components/ui";
+import { Badge, Card, Checkbox, Field, Flash, Input, Select, Table, btn } from "@/components/ui";
 import { deletePosition, saveDepartment, savePosition } from "../actions";
 import { activeStaff } from "@/lib/scope";
 
@@ -113,11 +113,21 @@ export default async function DepartmentsPage({
               <Select name="departmentId" placeholder="- ไม่ระบุ -" options={deptOptions} defaultValue={editPos?.departmentId ?? ""} />
             </Field>
             <SubmitButton>{editPos ? "บันทึก" : "เพิ่ม"}</SubmitButton>
+            <div className="sm:col-span-3">
+              <Checkbox name="noClock" label="ไม่ต้องลงเวลาเข้า-ออก (เช่น ผู้จัดการ) — ใช้กับทุกคนในตำแหน่งนี้ ทุกสาขา ไม่นับขาดงานและมาสาย" defaultChecked={editPos?.noClock ?? false} />
+            </div>
           </form>
           <Table head={["ตำแหน่ง", "แผนก", ""]} empty={!pos.length}>
             {pos.map((p) => (
               <tr key={p.id} data-href={`/organization/departments?pos=${p.id}`}>
-                <td>{p.name}</td>
+                <td>
+                  {p.name}
+                  {p.noClock && (
+                    <span className="ml-2">
+                      <Badge tone="blue">ไม่ต้องลงเวลา</Badge>
+                    </span>
+                  )}
+                </td>
                 <td className="text-stone-500">{p.departmentId ? deptName.get(p.departmentId) : "-"}</td>
                 <td className="text-right whitespace-nowrap">
                   <Link href={`?pos=${p.id}`} className={btn.ghost}>

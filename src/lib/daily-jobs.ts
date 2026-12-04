@@ -209,7 +209,7 @@ async function remindMissingScanOut(today: string) {
   const y = addDays(today, -1);
   const att = await loadAttendance({ start: y, end: y });
   const missing = att
-    .filter((a) => a.days[0]?.firstIn && !a.days[0]?.lastOut)
+    .filter((a) => a.mode !== "exempt" && a.days[0]?.firstIn && !a.days[0]?.lastOut)
     .map((a) => a.employee);
   if (!missing.length) return 0;
   // ข้ามคนที่ยื่นขอแก้เวลาวันนั้นไว้แล้ว

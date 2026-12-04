@@ -15,6 +15,8 @@ import { DayStatusBadge } from "../status-badge";
 
 export const metadata = { title: "เวลาทำงานรายเดือน" };
 
+const shiftLabel = (s: { code?: string | null; startTime: string; endTime: string }) => `${s.code ? `${s.code} ` : ""}${s.startTime}-${s.endTime}`;
+
 function shiftMonth(ym: string, n: number) {
   const [y, m] = ym.split("-").map(Number);
   const d = new Date(Date.UTC(y, m - 1 + n, 1));
@@ -103,7 +105,13 @@ export default async function MyAttendance({ searchParams }: { searchParams: Pro
                 {fullName(row.employee)} <span className="text-sm font-normal text-stone-400">{row.employee.code}</span>
               </>
             }
-            subtitle={`กะ ${row.shift ? row.shift.name : "08:00-17:00 (ค่าเริ่มต้น)"}`}
+            subtitle={
+              row.mode === "exempt"
+                ? "ไม่ต้องลงเวลา (ไม่นับขาดงานและมาสาย)"
+                : row.mode === "roster"
+                  ? "ทำงานตามตารางเวร — นับเฉพาะวันที่มีเวร วันอื่นถือว่าหยุด"
+                  : `กะ ${row.shift ? row.shift.name : "08:00-17:00 (ค่าเริ่มต้น)"}`
+            }
           />
           <div className="mb-4 grid grid-cols-2 gap-3 md:grid-cols-6">
             <Stat label="วันทำงาน" value={row.totals.scheduled} />
@@ -122,6 +130,7 @@ export default async function MyAttendance({ searchParams }: { searchParams: Pro
                   <div className="flex items-center justify-between gap-2">
                     <div className="font-semibold text-brand-900">
                       {WEEKDAY_TH[isoWeekday(d.date)]} {Number(d.date.slice(8))}
+                      {d.shift && row.mode !== "exempt" && <span className="ml-2 text-xs font-normal text-stone-500">เวร {shiftLabel(d.shift)}</span>}
                     </div>
                     <DayStatusBadge d={d} />
                   </div>
@@ -137,12 +146,13 @@ export default async function MyAttendance({ searchParams }: { searchParams: Pro
               ))}
           </MobileList>
           <DesktopOnly>
-            <Table head={["วันที่", "เข้า", "ออก", "ชั่วโมงงาน", "สาย", "ออกก่อน", "สถานะ"]}>
+            <Table head={["วันที่", "เวร", "เข้า", "ออก", "ชั่วโมงงาน", "สาย", "ออกก่อน", "สถานะ"]}>
               {row.days.map((d) => (
                 <tr key={d.date} className={!d.scheduled ? "bg-stone-50/60 text-stone-400" : ""}>
                   <td className="whitespace-nowrap">
                     {WEEKDAY_TH[isoWeekday(d.date)]} {Number(d.date.slice(8))}
                   </td>
+                  <td className="text-xs whitespace-nowrap">{row.mode === "exempt" ? "-" : d.shift ? shiftLabel(d.shift) : "หยุด"}</td>
                   <td className="tabular-nums">{d.firstIn ? bkkTimeStr(d.firstIn) : "-"}</td>
                   <td className="tabular-nums">{d.lastOut ? bkkTimeStr(d.lastOut) : "-"}</td>
                   <td>{d.workedMinutes ? `${Math.floor(d.workedMinutes / 60)}:${String(d.workedMinutes % 60).padStart(2, "0")}` : "-"}</td>

@@ -58,7 +58,7 @@ export async function createRequest(fd: FormData) {
 
     const [[lt], [emp], hol, roster] = await Promise.all([
       db.select().from(leaveTypes).where(eq(leaveTypes.id, v.leaveTypeId)),
-      db.select({ shift: shifts }).from(employees).leftJoin(shifts, eq(employees.shiftId, shifts.id)).where(eq(employees.id, empId)),
+      db.select({ shift: shifts, mode: employees.attendanceMode }).from(employees).leftJoin(shifts, eq(employees.shiftId, shifts.id)).where(eq(employees.id, empId)),
       db
         .select({ date: holidays.date })
         .from(holidays)
@@ -69,7 +69,10 @@ export async function createRequest(fd: FormData) {
     const myRoster = roster.get(empId);
     const holSet = new Set(hol.map((h) => h.date));
     const shift = emp?.shift ?? DEFAULT_SHIFT;
-    const workDays = eachDate(v.startDate, v.endDate).filter((d) => (myRoster?.has(d) ? myRoster.get(d) !== null : isWorkDay(d, shift)) && !holSet.has(d)).length; // ตามตารางเวรถ้ามี
+    // ตามตารางเวรถ้ามี · คนที่ทำงานตามตารางเวร: วันที่ยังไม่ได้จัดเวร นับเป็นวันลา (ยังไม่รู้ว่าจะได้เวรไหม)
+    const workDays = eachDate(v.startDate, v.endDate).filter(
+      (d) => (myRoster?.has(d) ? myRoster.get(d) !== null : emp?.mode === "roster" || isWorkDay(d, shift)) && !holSet.has(d),
+    ).length;
     if (workDays === 0) return fail(P, "ช่วงวันที่เลือกเป็นวันหยุดทั้งหมด ไม่ต้องยื่นลา");
     const days = v.halfDay ? 0.5 : workDays;
 

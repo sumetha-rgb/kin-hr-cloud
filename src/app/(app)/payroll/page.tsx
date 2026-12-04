@@ -3,7 +3,7 @@ import Link from "next/link";
 import { db } from "@/db";
 import { payrollItems, payrollRuns } from "@/db/schema";
 import { SubmitButton } from "@/components/submit-button";
-import { Badge, Card, Field, Flash, Input, PageHeader, Select, Table } from "@/components/ui";
+import { Badge, Card, Field, Flash, PageHeader, Select, Table } from "@/components/ui";
 import { requireRole } from "@/lib/auth";
 import { bkkDateStr, fmtDateTime, fmtMonth } from "@/lib/time";
 import { fmtMoney } from "@/lib/util";
@@ -54,8 +54,8 @@ export default async function PayrollPage({ searchParams }: { searchParams: Prom
               <Field label="เดือน">
                 <Select name="month" defaultValue={m} options={Array.from({ length: 12 }, (_, i) => ({ value: i + 1, label: fmtMonth(y, i + 1).split(" ")[0] }))} />
               </Field>
-              <Field label="ปี (ค.ศ.)">
-                <Input name="year" type="number" defaultValue={y} />
+              <Field label="ปี">
+                <Select name="year" defaultValue={y} options={[y - 1, y, y + 1].map((v) => ({ value: v, label: `พ.ศ. ${v + 543}` }))} />
               </Field>
             </div>
             <SubmitButton>คำนวณเงินเดือน</SubmitButton>

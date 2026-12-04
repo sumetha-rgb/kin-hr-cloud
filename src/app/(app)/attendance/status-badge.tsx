@@ -14,6 +14,7 @@ export function DayStatusBadge({ d }: { d: DayRecord }) {
       future: "gray",
       not_employed: "gray",
       untracked: "gray",
+      exempt: "blue",
     } as const
   )[d.status];
   const label = d.status === "leave" && d.leave ? d.leave.name + (d.leave.portion < 1 ? " (ครึ่งวัน)" : "") : d.status === "holiday" ? d.holiday : DAY_STATUS_LABEL[d.status];

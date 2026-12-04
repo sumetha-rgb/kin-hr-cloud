@@ -44,8 +44,8 @@ export function Card({
   return (
     <section className={cn("rounded-3xl border border-brand-200/80 bg-white shadow-card", className)}>
       {title && (
-        <div className="flex items-center justify-between gap-2 px-5 pt-4 pb-1">
-          <div className="min-w-0">
+        <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-2 px-5 pt-4 pb-1">
+          <div className="min-w-0 flex-1 basis-52">
             <h2 className="font-semibold text-brand-900">{title}</h2>
             {subtitle && <p className="text-xs text-stone-500">{subtitle}</p>}
           </div>

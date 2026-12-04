@@ -90,7 +90,7 @@ function SingleDay({ rows, date, branchName }: { rows: Rows; date: string; branc
       </MobileList>
       <DesktopOnly>
         <Table head={["รหัส", "พนักงาน", "สาขา", "กะ", "เข้า", "ออก", "ชั่วโมงงาน", "สถานะ"]} empty={!rows.length}>
-          {rows.map(({ employee: e, shift, days: [d] }) => (
+          {rows.map(({ employee: e, mode, days: [d] }) => (
             <tr key={e.id} data-href={`/attendance/me?employee=${e.id}&month=${date.slice(0, 7)}`}>
               <td>{e.code}</td>
               <td>
@@ -99,7 +99,9 @@ function SingleDay({ rows, date, branchName }: { rows: Rows; date: string; branc
                 </Link>
               </td>
               <td>{e.branchId ? branchName.get(e.branchId) : "-"}</td>
-              <td className="text-xs text-stone-500">{shift ? `${shift.startTime}-${shift.endTime}` : "08:00-17:00"}</td>
+              <td className="text-xs text-stone-500">
+                {mode === "exempt" ? "ไม่ต้องลงเวลา" : d?.shift ? `${d.shift.code ? `${d.shift.code} ` : ""}${d.shift.startTime}-${d.shift.endTime}` : "หยุด"}
+              </td>
               <td className="tabular-nums">{d?.firstIn ? bkkTimeStr(d.firstIn) : "-"}</td>
               <td className="tabular-nums">{d?.lastOut ? bkkTimeStr(d.lastOut) : "-"}</td>
               <td>{hm(d?.workedMinutes ?? 0)}</td>

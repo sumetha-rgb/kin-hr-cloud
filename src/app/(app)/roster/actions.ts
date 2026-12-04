@@ -1,30 +1,33 @@
 "use server";
 
-import { and, eq, gte, inArray, lte } from "drizzle-orm";
+import { and, eq, gte, inArray, lte, sql } from "drizzle-orm";
 import { redirect } from "next/navigation";
 import { db } from "@/db";
-import { employees, shiftAssignments, shiftSwaps } from "@/db/schema";
+import { dayOffRequests, employees, shiftAssignments, shiftSwaps } from "@/db/schema";
+import { dayOffQuota, dayOffTeam, loadDayOffs, maxOffPerDay, type DayOffKind } from "@/lib/dayoff";
 import { approversOf, teamOf } from "@/lib/approval";
 import { audit } from "@/lib/audit";
 import { isHR, requireUser, type CurrentUser } from "@/lib/auth";
-import { hrUserIds, notify, userIdsOfEmployees } from "@/lib/notify";
-import { effectiveShiftId, loadRoster, shiftsById, shiftShort } from "@/lib/roster";
-import { bkkDateStr, fmtDate } from "@/lib/time";
+import { hrUserIds, notify, userIdsOfEmployees, type Notice } from "@/lib/notify";
+import { effectiveShiftId, loadRoster, rosterCycle, shiftsById, shiftShort, type RosterMap } from "@/lib/roster";
+import { bkkDateStr, eachDate, fmtDate, fmtMonth } from "@/lib/time";
+import type { Shift } from "@/db/schema";
 import { fullName, withMsg } from "@/lib/util";
 
 const back = (fd: FormData, def: string) => String(fd.get("back") || def);
 const fail = (p: string, error: string): never => redirect(withMsg(p, { error }));
 
-/** พนักงานที่ผู้ใช้จัดเวรได้: HR = ทุกคน · หัวหน้า = ลูกทีม */
+/** พนักงานที่ผู้ใช้จัดเวรได้: HR = ทุกคน · หัวหน้า = ลูกทีม และเวรของตัวเอง */
 async function canManage(u: CurrentUser, employeeIds: number[]) {
   if (isHR(u)) return true;
   if (!u.employeeId || u.role === "employee") return false;
-  const team = new Set(await teamOf(u.employeeId));
+  const team = new Set([...(await teamOf(u.employeeId)), u.employeeId]);
   return employeeIds.every((id) => team.has(id));
 }
 
 /* ------------------------------ จัดตารางเวร ------------------------------ */
 export async function saveRoster(fd: FormData) {
+  if (fd.get("mode") === "delta") return saveRosterDelta(fd);
   const u = await requireUser();
   const P = back(fd, "/roster");
   const start = String(fd.get("start"));
@@ -41,10 +44,140 @@ export async function saveRoster(fd: FormData) {
     if (!empIds.includes(employeeId) || m[2] < start || m[2] > end) continue;
     rows.push({ employeeId, date: m[2], shiftId: v === "off" ? null : Number(v), updatedBy: u.id, updatedAt: new Date() });
   }
+  // เวรก่อนแก้ (เทียบหาคนที่เวรเปลี่ยน เพื่อแจ้งเตือน)
+  const [emps, before, byId] = await Promise.all([
+    db
+      .select({ id: employees.id, shiftId: employees.shiftId, attendanceMode: employees.attendanceMode, firstName: employees.firstName, nickname: employees.nickname })
+      .from(employees)
+      .where(inArray(employees.id, empIds)),
+    loadRoster(start, end, empIds),
+    shiftsById(),
+  ]);
+
   await db.delete(shiftAssignments).where(and(inArray(shiftAssignments.employeeId, empIds), gte(shiftAssignments.date, start), lte(shiftAssignments.date, end)));
   for (let i = 0; i < rows.length; i += 200) await db.insert(shiftAssignments).values(rows.slice(i, i + 200));
   await audit(u.id, "update", "roster", undefined, { start, end, employees: empIds.length, cells: rows.length });
-  redirect(withMsg(P, { ok: `บันทึกตารางเวรแล้ว (${rows.length} ช่องที่จัดไว้)` }));
+
+  const after: RosterMap = new Map();
+  for (const r of rows) {
+    if (!after.has(r.employeeId)) after.set(r.employeeId, new Map());
+    after.get(r.employeeId)!.set(r.date, r.shiftId ?? null);
+  }
+  const notified = await notifyRosterChanges(u, emps, before, after, byId, start, end);
+  redirect(withMsg(P, { ok: `บันทึกตารางเวรแล้ว (${rows.length} ช่องที่จัดไว้)${notified ? ` · แจ้งพนักงานที่เวรเปลี่ยน ${notified} คน` : ""}` }));
+}
+
+/**
+ * แจ้งพนักงานที่เวรเปลี่ยน (เฉพาะวันนี้เป็นต้นไป) — คนที่เวรถูกเอาออกรู้ว่าใครทำแทน · คนที่ได้เวรเพิ่มรู้ว่าทำแทนใคร
+ * คืนจำนวนคนที่ได้รับแจ้ง
+ */
+async function notifyRosterChanges(
+  u: CurrentUser,
+  emps: Array<{ id: number; shiftId: number | null; attendanceMode: "shift" | "roster" | "exempt"; firstName: string; nickname: string | null }>,
+  before: RosterMap,
+  after: RosterMap,
+  byId: Map<number, Shift>,
+  start: string,
+  end: string,
+) {
+  const today = bkkDateStr();
+  const from = start > today ? start : today;
+  if (from > end) return 0;
+  const nameOf = (e: (typeof emps)[number]) => e.nickname || e.firstName;
+  const label = (sid: number | null) => (sid ? shiftShort(byId.get(sid)) : "หยุด");
+  type Change = { emp: (typeof emps)[number]; date: string; was: number | null; now: number | null };
+  const changes: Change[] = [];
+  for (const d of eachDate(from, end))
+    for (const e of emps) {
+      const was = effectiveShiftId(e, d, before, byId);
+      const now = effectiveShiftId(e, d, after, byId);
+      if (was !== now) changes.push({ emp: e, date: d, was, now });
+    }
+  if (!changes.length) return 0;
+
+  // จับคู่ "ใครทำแทนใคร": วันเดียวกัน คนหนึ่งเสียเวร X อีกคนได้เวร X
+  const coverFor = new Map<Change, Change>(); // คนที่ได้เวร → คนที่เสียเวร
+  const coveredBy = new Map<Change, Change[]>(); // คนที่เสียเวร → คนที่ทำแทน
+  for (const g of changes.filter((c) => c.now !== null)) {
+    const lost = changes.find((c) => c.date === g.date && c.was === g.now && c.emp.id !== g.emp.id && !coverFor.has(g) && c.now !== g.now);
+    if (lost) {
+      coverFor.set(g, lost);
+      coveredBy.set(lost, [...(coveredBy.get(lost) ?? []), g]);
+    }
+  }
+
+  const lines = new Map<number, string[]>();
+  for (const c of changes) {
+    let t = `${fmtDate(c.date)}: ${label(c.was)} → ${label(c.now)}`;
+    const src = coverFor.get(c);
+    if (src) t += ` (ทำแทน ${nameOf(src.emp)})`;
+    const subs = coveredBy.get(c);
+    if (subs?.length) t += ` · ${subs.map((x) => nameOf(x.emp)).join(", ")} ทำแทน`;
+    lines.set(c.emp.id, [...(lines.get(c.emp.id) ?? []), t]);
+  }
+
+  const userOf = await userIdsOfEmployees([...lines.keys()]);
+  // ส่งแจ้งเตือนทุกคนในครั้งเดียว (ข้อความเฉพาะของแต่ละคน)
+  const notices = new Map<number, Notice>();
+  for (const [empId, ls] of lines) {
+    const uid = userOf.get(empId);
+    if (!uid || uid === u.id) continue; // คนที่แก้เองไม่ต้องแจ้งตัวเอง
+    const covering = changes.some((c) => c.emp.id === empId && coverFor.has(c));
+    notices.set(uid, {
+      kind: "system",
+      title: covering ? "คุณได้รับเวรแทนเพื่อน — ตารางเวรของคุณเปลี่ยน" : `ตารางเวรของคุณเปลี่ยน ${ls.length} วัน`,
+      body: [...ls.slice(0, 6), ...(ls.length > 6 ? [`และอีก ${ls.length - 6} วัน`] : []), `แก้โดย ${u.displayName}`].join("\n"),
+      href: "/roster/me",
+    });
+  }
+  if (notices.size) await notify([...notices.keys()], (uid) => notices.get(uid)!);
+  return notices.size;
+}
+
+/** บันทึกเฉพาะช่องที่แก้ (ตารางทั้งรอบบนคอม) — x_<employeeId>_<date> = "" (ตามกะประจำ/หยุด) · "off" · id กะ */
+async function saveRosterDelta(fd: FormData) {
+  const u = await requireUser();
+  const P = back(fd, "/roster");
+  const cells: Array<{ employeeId: number; date: string; v: string }> = [];
+  for (const [k, v] of fd.entries()) {
+    const m = /^x_(\d+)_(\d{4}-\d{2}-\d{2})$/.exec(k);
+    if (!m || typeof v !== "string" || (v !== "" && v !== "off" && !/^\d+$/.test(v))) continue;
+    cells.push({ employeeId: Number(m[1]), date: m[2], v });
+  }
+  if (!cells.length) return fail(P, "ยังไม่ได้แก้ช่องไหน");
+  const empIds = [...new Set(cells.map((c) => c.employeeId))];
+  if (!(await canManage(u, empIds))) return fail(P, "จัดเวรได้เฉพาะลูกทีมของคุณ");
+  const dates = cells.map((c) => c.date).sort();
+  const start = dates[0];
+  const end = dates.at(-1)!;
+
+  const [emps, before, byId] = await Promise.all([
+    db
+      .select({ id: employees.id, shiftId: employees.shiftId, attendanceMode: employees.attendanceMode, firstName: employees.firstName, nickname: employees.nickname })
+      .from(employees)
+      .where(inArray(employees.id, empIds)),
+    loadRoster(start, end, empIds),
+    shiftsById(),
+  ]);
+  const clear = cells.filter((c) => c.v === "");
+  const set = cells.filter((c) => c.v === "off" || (c.v !== "" && byId.has(Number(c.v))));
+  for (const c of clear) await db.delete(shiftAssignments).where(and(eq(shiftAssignments.employeeId, c.employeeId), eq(shiftAssignments.date, c.date)));
+  if (set.length)
+    await db
+      .insert(shiftAssignments)
+      .values(set.map((c) => ({ employeeId: c.employeeId, date: c.date, shiftId: c.v === "off" ? null : Number(c.v), updatedBy: u.id })))
+      .onConflictDoUpdate({ target: [shiftAssignments.employeeId, shiftAssignments.date], set: { shiftId: sql`excluded.shift_id`, updatedBy: u.id, updatedAt: new Date() } });
+  await audit(u.id, "update", "roster", undefined, { start, end, employees: empIds.length, changed: cells.length });
+
+  // เวรหลังแก้ = เวรเดิม + ช่องที่แก้
+  const after: RosterMap = new Map([...before].map(([id, m]) => [id, new Map(m)]));
+  for (const c of [...clear, ...set]) {
+    if (!after.has(c.employeeId)) after.set(c.employeeId, new Map());
+    if (c.v === "") after.get(c.employeeId)!.delete(c.date);
+    else after.get(c.employeeId)!.set(c.date, c.v === "off" ? null : Number(c.v));
+  }
+  const notified = await notifyRosterChanges(u, emps, before, after, byId, start, end);
+  redirect(withMsg(P, { ok: `บันทึกตารางเวรแล้ว (แก้ ${cells.length} ช่อง)${notified ? ` · แจ้งพนักงานที่เวรเปลี่ยน ${notified} คน` : ""}` }));
 }
 
 /* -------------------------------- แลกเวร -------------------------------- */
@@ -193,4 +326,101 @@ export async function cancelSwap(fd: FormData) {
     .where(and(eq(shiftSwaps.id, id), eq(shiftSwaps.requesterId, u.employeeId ?? -1), inArray(shiftSwaps.status, ["pending_partner", "pending_head"])))
     .returning({ id: shiftSwaps.id });
   redirect(withMsg("/roster/me", done.length ? { ok: "ยกเลิกคำขอแลกเวรแล้ว" } : { error: "ยกเลิกไม่ได้" }));
+}
+
+/* ---------------------------- ขอวันหยุดล่วงหน้า ---------------------------- */
+/** พนักงานส่งวันหยุดที่ต้องการของรอบเวร (ดำ/เทา) — แทนที่ชุดเดิมที่ยังไม่อนุมัติ แล้วแจ้งหัวหน้า */
+export async function saveDayOff(fd: FormData) {
+  const u = await requireUser();
+  const today = bkkDateStr();
+  const cyc = rosterCycle(today, String(fd.get("ym") ?? ""));
+  const P = `/roster/dayoff?ym=${cyc.ym}`;
+  if (!u.employeeId) return fail(P, "บัญชีนี้ไม่ได้ผูกกับพนักงาน");
+  const [me] = await db.select().from(employees).where(eq(employees.id, u.employeeId));
+  if (!me) return fail(P, "ไม่พบข้อมูลพนักงาน");
+  if (me.attendanceMode !== "roster") return fail(P, "คุณทำงานตามกะประจำ จึงไม่ต้องขอวันหยุดผ่านตารางเวร");
+
+  const picks = new Map<string, DayOffKind>();
+  for (const [k, v] of fd.entries()) {
+    const m = /^d_(\d{4}-\d{2}-\d{2})$/.exec(k);
+    if (!m || (v !== "must" && v !== "prefer")) continue;
+    if (m[1] < cyc.start || m[1] > cyc.end || m[1] < today) continue;
+    picks.set(m[1], v);
+  }
+  const q = dayOffQuota(me);
+  const must = [...picks.values()].filter((k) => k === "must").length;
+  const prefer = picks.size - must;
+  if (must > q.must) return fail(P, `วันหยุดดำเลือกได้ไม่เกิน ${q.must} วัน`);
+  if (prefer > q.prefer) return fail(P, `วันหยุดเทาเลือกได้ไม่เกิน ${q.prefer} วัน`);
+
+  const mine = await loadDayOffs(cyc.start, cyc.end, [me.id]);
+  if (mine.some((r) => r.status === "approved")) return fail(P, "หัวหน้าอนุมัติวันหยุดรอบนี้แล้ว ถ้าต้องการเปลี่ยน ติดต่อหัวหน้า หรือยื่นขอแลกเวร");
+
+  // ห้ามหยุดตรงกันจนคนอยู่เวรไม่พอ (ตามคนขั้นต่ำต่อวันของแผนก)
+  const team = await dayOffTeam(me);
+  if (!team.planning) return fail(P, "แผนกของคุณไม่ได้ใช้การขอวันหยุดล่วงหน้า หัวหน้าเป็นคนจัดวันหยุดให้");
+  const maxOff = maxOffPerDay(team.members.length, team.minOnDuty);
+  if (maxOff !== null) {
+    const others = (await loadDayOffs(cyc.start, cyc.end, team.members.map((m) => m.id).filter((id) => id !== me.id))).filter((r) => r.status !== "rejected");
+    const full = [...picks.keys()].filter((d) => others.filter((r) => r.date === d).length >= maxOff);
+    if (full.length) return fail(P, `วันที่ ${full.map((d) => fmtDate(d)).join(", ")} มีคนขอหยุดเต็มแล้ว (ต้องมีคนอยู่เวรอย่างน้อย ${team.minOnDuty} คน) กรุณาเลือกวันอื่น`);
+  }
+
+  await db.delete(dayOffRequests).where(and(eq(dayOffRequests.employeeId, me.id), gte(dayOffRequests.date, cyc.start), lte(dayOffRequests.date, cyc.end)));
+  if (picks.size) await db.insert(dayOffRequests).values([...picks].map(([date, kind]) => ({ employeeId: me.id, date, kind })));
+  await audit(u.id, "update", "day_off", me.id, { ym: cyc.ym, must, prefer });
+
+  if (picks.size) {
+    const { headId, actingId } = await approversOf(me.id);
+    const approvers = headId ? [...(await userIdsOfEmployees([headId, ...(actingId ? [actingId] : [])])).values()] : await hrUserIds();
+    await notify(approvers, {
+      kind: "request_new",
+      title: `${fullName(me)} ส่งวันหยุดรอบ ${fmtMonth(cyc.year, cyc.month)}`,
+      body: `ดำ ${must} วัน · เทา ${prefer} วัน · รอคุณอนุมัติ`,
+      href: `/roster?ym=${cyc.ym}#dayoff`,
+    });
+  }
+  redirect(withMsg(P, { ok: picks.size ? "ส่งวันหยุดแล้ว รอหัวหน้าอนุมัติ" : "ล้างวันหยุดที่เลือกไว้แล้ว" }));
+}
+
+/** หัวหน้า/HR อนุมัติ หรือส่งกลับให้แก้ วันหยุดที่ขอมาของพนักงาน 1 คนในรอบนั้น */
+export async function decideDayOff(fd: FormData) {
+  const u = await requireUser();
+  const today = bkkDateStr();
+  const cyc = rosterCycle(today, String(fd.get("ym") ?? ""));
+  const P = `/roster?ym=${cyc.ym}`;
+  const empId = Number(fd.get("employeeId"));
+  const approve = fd.get("decision") === "approved";
+  const note = String(fd.get("note") ?? "").trim() || null;
+  if (!empId || !(await canManage(u, [empId]))) return fail(P, "อนุมัติได้เฉพาะลูกทีมของคุณ");
+  if (!approve && !note) return fail(`${P}#dayoff`, "ใส่เหตุผลที่ส่งกลับให้แก้ เช่น วันที่ 12 คนไม่พอ");
+  const done = await db
+    .update(dayOffRequests)
+    .set({ status: approve ? "approved" : "rejected", note, decidedBy: u.id, decidedAt: new Date() })
+    .where(and(eq(dayOffRequests.employeeId, empId), gte(dayOffRequests.date, cyc.start), lte(dayOffRequests.date, cyc.end), eq(dayOffRequests.status, "pending")))
+    .returning({ id: dayOffRequests.id });
+  if (!done.length) return fail(P, "คำขอนี้ถูกดำเนินการไปแล้ว");
+  // อนุมัติ: วัน "ดำ" เป็นวันหยุดในตารางเวรทันที (ถ้าเคยจัดเวรไว้ เอาออก) · วัน "เทา" หัวหน้าจัดเองต่อ
+  let cleared = 0;
+  if (approve) {
+    const must = (await loadDayOffs(cyc.start, cyc.end, [empId])).filter((r) => r.kind === "must" && r.status === "approved").map((r) => r.date);
+    if (must.length) {
+      const res = await db
+        .insert(shiftAssignments)
+        .values(must.map((date) => ({ employeeId: empId, date, shiftId: null, updatedBy: u.id })))
+        .onConflictDoUpdate({ target: [shiftAssignments.employeeId, shiftAssignments.date], set: { shiftId: null, updatedBy: u.id, updatedAt: new Date() } })
+        .returning({ id: shiftAssignments.id });
+      cleared = res.length;
+    }
+  }
+  await audit(u.id, approve ? "approved" : "rejected", "day_off", empId, { ym: cyc.ym, note, mustDaysOff: cleared });
+  const uid = (await userIdsOfEmployees([empId])).get(empId);
+  if (uid)
+    await notify([uid], {
+      kind: "request_decided",
+      title: approve ? `หัวหน้าอนุมัติวันหยุดรอบ ${fmtMonth(cyc.year, cyc.month)} แล้ว` : `หัวหน้าส่งวันหยุดรอบ ${fmtMonth(cyc.year, cyc.month)} กลับให้แก้`,
+      body: note ?? undefined,
+      href: `/roster/dayoff?ym=${cyc.ym}`,
+    });
+  redirect(withMsg(`${P}#dayoff`, { ok: approve ? "อนุมัติวันหยุดแล้ว" : "ส่งกลับให้แก้แล้ว พนักงานได้รับแจ้ง" }));
 }

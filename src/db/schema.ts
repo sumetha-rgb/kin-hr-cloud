@@ -23,6 +23,8 @@ const createdAt = () => timestamp("created_at", { withTimezone: true }).notNull(
 export const roleEnum = pgEnum("role", ["admin", "hr", "manager", "employee"]);
 export const employeeStatusEnum = pgEnum("employee_status", ["probation", "active", "resigned"]);
 export const payTypeEnum = pgEnum("pay_type", ["monthly", "daily"]);
+/** วิธีนับวันทำงาน: shift = ตามกะประจำ · roster = เฉพาะวันที่จัดเวรไว้ (วันอื่นถือว่าหยุด) · exempt = ไม่ต้องลงเวลา (ไม่นับขาด/สาย) */
+export const attendanceModeEnum = pgEnum("attendance_mode", ["shift", "roster", "exempt"]);
 export const punchTypeEnum = pgEnum("punch_type", ["in", "out"]);
 export const punchMethodEnum = pgEnum("punch_method", ["biometric", "manual", "correction"]);
 export const requestTypeEnum = pgEnum("request_type", ["leave", "ot", "time_correction"]);
@@ -43,6 +45,8 @@ export const companySettings = pgTable("company_settings", {
   // ตั้งค่าระบบ (หน้า ดูแลระบบ)
   demoLogin: boolean("demo_login").notNull().default(true), // แสดงปุ่มบัญชีทดลองที่หน้า login
   loginLock: boolean("login_lock").notNull().default(false), // ล็อกบัญชีชั่วคราวเมื่อใส่รหัสผิดหลายครั้ง (ปิดไว้ช่วงเริ่มใช้งาน)
+  // ลิงก์ YouTube ของคลิปสอนแต่ละตัว (checkin / roster-nurse / roster-pt / roster-head) — ฝังในหน้า /help/video
+  tutorialVideos: jsonb("tutorial_videos").$type<Record<string, string>>(),
   tutorialVideoUrl: text("tutorial_video_url"), // ลิงก์วิดีโอสอนใช้งาน (เช่น YouTube ไม่เป็นสาธารณะ) — แสดงปุ่มที่หน้า login
   selfProfileEdit: boolean("self_profile_edit").notNull().default(true), // พนักงานแก้โปรไฟล์/รูปของตัวเองได้
   announcement: text("announcement"), // ประกาศถึงพนักงาน แสดงที่หน้าหลัก
@@ -86,6 +90,10 @@ export const departments = pgTable("departments", {
   parentId: integer("parent_id").references((): AnyPgColumn => departments.id, { onDelete: "set null" }),
   // หัวหน้าแผนก: อนุมัติคำขอของคนในแผนกเป็นขั้นแรก (ลา/แก้เวลา → แล้วส่ง HR · OT → จบที่หัวหน้า)
   headEmployeeId: integer("head_employee_id").references((): AnyPgColumn => employees.id, { onDelete: "set null" }),
+  // จำนวนคนขั้นต่ำที่ต้องอยู่เวรต่อวัน (ใช้กันพนักงานขอวันหยุดตรงกันจนคนไม่พอ) · null = ไม่จำกัด
+  minOnDuty: integer("min_on_duty"),
+  // ให้พนักงานในแผนกเลือกวันหยุดล่วงหน้าแบบ ดำ/เทา (ใช้กับแผนกวิชาชีพ/กายภาพ · ฝ่ายการพยาบาลหัวหน้าจัดวันหยุดให้)
+  dayOffPlanning: boolean("day_off_planning").notNull().default(false),
   createdAt: createdAt(),
 });
 
@@ -93,6 +101,8 @@ export const positions = pgTable("positions", {
   id: serial("id").primaryKey(),
   name: text("name").notNull(),
   departmentId: integer("department_id").references(() => departments.id, { onDelete: "set null" }),
+  // ตำแหน่งที่ไม่ต้องลงเวลา (เช่น ผู้จัดการ) — ใช้กับทุกคนในตำแหน่งนี้ ทุกสาขา
+  noClock: boolean("no_clock").notNull().default(false),
   createdAt: createdAt(),
 });
 
@@ -100,6 +110,8 @@ export const positions = pgTable("positions", {
 export const shifts = pgTable("shifts", {
   id: serial("id").primaryKey(),
   name: text("name").notNull(),
+  // รหัสสั้นที่ใช้ในตารางเวร เช่น D, N, Kn3 (ว่าง = แสดงเป็นเวลา เช่น 08-17)
+  code: text("code"),
   startTime: text("start_time").notNull(), // "08:00"
   endTime: text("end_time").notNull(), // "17:00" (น้อยกว่า start = ข้ามเที่ยงคืน)
   breakMinutes: integer("break_minutes").notNull().default(60),
@@ -156,6 +168,7 @@ export const employees = pgTable(
     bankName: text("bank_name"),
     bankAccount: text("bank_account"),
     allowRemoteCheckin: boolean("allow_remote_checkin").notNull().default(false),
+    attendanceMode: attendanceModeEnum("attendance_mode").notNull().default("shift"),
     // โปรไฟล์ — พนักงานแก้เองได้ที่ /account (HR แก้ได้ที่ /personnel/[id])
     lineId: text("line_id"),
     address: text("address"),
@@ -605,6 +618,30 @@ export const shiftAssignments = pgTable(
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [uniqueIndex("shift_assign_uq").on(t.employeeId, t.date), index("shift_assign_date_idx").on(t.date)],
+);
+
+/**
+ * ขอวันหยุดล่วงหน้าต่อรอบเวร (พนักงานเลือก → หัวหน้าอนุมัติ)
+ * must = "ดำ" ต้องการหยุดจริง (ได้หยุดแน่นอน) · prefer = "เทา" อยากหยุด แต่หัวหน้าสลับได้
+ */
+export const dayOffKindEnum = pgEnum("day_off_kind", ["must", "prefer"]);
+export const dayOffStatusEnum = pgEnum("day_off_status", ["pending", "approved", "rejected"]);
+export const dayOffRequests = pgTable(
+  "day_off_requests",
+  {
+    id: serial("id").primaryKey(),
+    employeeId: integer("employee_id")
+      .notNull()
+      .references(() => employees.id, { onDelete: "cascade" }),
+    date: date("date").notNull(),
+    kind: dayOffKindEnum("kind").notNull(),
+    status: dayOffStatusEnum("status").notNull().default("pending"),
+    note: text("note"), // หมายเหตุจากหัวหน้า (เช่น เหตุผลที่ส่งกลับให้แก้)
+    decidedBy: integer("decided_by").references(() => users.id, { onDelete: "set null" }),
+    decidedAt: timestamp("decided_at", { withTimezone: true }),
+    createdAt: createdAt(),
+  },
+  (t) => [uniqueIndex("day_off_uq").on(t.employeeId, t.date), index("day_off_date_idx").on(t.date)],
 );
 
 /** ขอแลกเวร: ผู้ขอ → เพื่อนตอบรับ → หัวหน้าอนุมัติ (จบที่หัวหน้า แล้วแจ้ง HR) */

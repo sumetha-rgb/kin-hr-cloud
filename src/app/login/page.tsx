@@ -13,6 +13,9 @@ export const metadata = { title: "เข้าสู่ระบบ" };
 const DEMO_ACCOUNTS: DemoAccount[] = [
   { key: "hr", username: "e0002", password: "Demo@1234", label: "HR", desc: "จัดการทั้งระบบ" },
   { key: "emp", username: "demo71", password: "1234", label: "พนักงาน", desc: "ลาดพร้าว 71 · ลงเวลา · ยื่นลา" },
+  // พนักงานตัวอย่างที่ทำงานตามตารางเวร (แผนกตัวอย่าง มีเพื่อนในทีมและเวรครบทั้งรอบ)
+  { key: "nurse", username: "demo-nurse", password: "1234", label: "พยาบาล", desc: "ตารางเวร D / N · แลกเวร" },
+  { key: "pt", username: "demo-pt", password: "1234", label: "นักกายภาพ", desc: "ตารางเวร Kn3 / KnO · ทีมฟื้นฟู" },
 ];
 
 export default async function LoginPage({ searchParams }: { searchParams: Promise<{ next?: string }> }) {

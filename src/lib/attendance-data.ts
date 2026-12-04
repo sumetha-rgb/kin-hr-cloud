@@ -1,7 +1,7 @@
 import { and, eq, gte, inArray, lte, ne, or, isNull } from "drizzle-orm";
 import { db } from "@/db";
-import { attendanceLogs, companySettings, employees, holidays, leaveTypes, requests, shifts, type Employee, type Shift } from "@/db/schema";
-import { loadRoster } from "./roster";
+import { attendanceLogs, companySettings, employees, holidays, leaveTypes, positions, requests, shifts, type Employee, type Shift } from "@/db/schema";
+import { effectiveMode, loadRoster, type AttendanceMode } from "./roster";
 import { branchVisible } from "./staff";
 import { summarizeDays, totals, type DayRecord, type LeaveSpan, type Punch } from "./attendance";
 import { addDays, atBkk } from "./time";
@@ -9,6 +9,8 @@ import { addDays, atBkk } from "./time";
 export type EmployeeAttendance = {
   employee: Employee;
   shift: Shift | null;
+  /** วิธีนับวันทำงานจริง (รวมกฎของตำแหน่ง เช่น ผู้จัดการไม่ต้องลงเวลา) */
+  mode: AttendanceMode;
   days: DayRecord[];
   totals: ReturnType<typeof totals>;
 };
@@ -22,9 +24,10 @@ export async function loadAttendance(opts: { start: string; end: string; employe
 
   const [emps, hol, lv, logs, roster, allShifts, [cfg]] = await Promise.all([
     db
-      .select({ e: employees, shift: shifts })
+      .select({ e: employees, shift: shifts, noClock: positions.noClock })
       .from(employees)
       .leftJoin(shifts, eq(employees.shiftId, shifts.id))
+      .leftJoin(positions, eq(employees.positionId, positions.id))
       .where(and(empFilter, activeFilter, branchVisible, lte(employees.startDate, end), or(isNull(employees.endDate), gte(employees.endDate, start))))
       .orderBy(employees.code),
     db
@@ -82,8 +85,10 @@ export async function loadAttendance(opts: { start: string; end: string; employe
     punchesBy.set(p.employeeId, arr);
   }
 
-  return emps.map(({ e, shift }): EmployeeAttendance => {
+  return emps.map(({ e, shift, noClock }): EmployeeAttendance => {
+    const mode = effectiveMode(e, noClock);
     const days = summarizeDays({
+      mode,
       start,
       end,
       shift,
@@ -96,6 +101,6 @@ export async function loadAttendance(opts: { start: string; end: string; employe
       // ตารางเวร (ถ้าจัดไว้) แทนกะประจำรายวัน
       roster: roster.has(e.id) ? new Map([...roster.get(e.id)!].map(([d, sid]) => [d, sid ? (shiftById.get(sid) ?? null) : null])) : undefined,
     });
-    return { employee: e, shift, days, totals: totals(days) };
+    return { employee: e, shift, mode, days, totals: totals(days) };
   });
 }

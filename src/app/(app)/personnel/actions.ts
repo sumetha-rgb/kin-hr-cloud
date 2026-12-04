@@ -35,6 +35,7 @@ const employeeSchema = z.object({
   departmentId: zOptInt,
   positionId: zOptInt,
   shiftId: zOptInt,
+  attendanceMode: z.enum(["shift", "roster", "exempt"]).default("shift"),
   managerId: zOptInt,
   payType: z.enum(["monthly", "daily"]),
   baseSalary: zMoney,

@@ -2,7 +2,7 @@ import { desc } from "drizzle-orm";
 import { db } from "@/db";
 import { payrollRuns } from "@/db/schema";
 import { DateInput } from "@/components/date-time-input";
-import { Card, Field, Input, PageHeader, Select, Table, btn } from "@/components/ui";
+import { Card, Field, PageHeader, Select, Table, btn } from "@/components/ui";
 import { requireRole } from "@/lib/auth";
 import { loadAttendance } from "@/lib/attendance-data";
 import { bkkDateStr, fmtDate, fmtMonth, monthRange } from "@/lib/time";
@@ -70,8 +70,8 @@ export default async function ReportsPage({ searchParams }: { searchParams: Prom
         </Card>
         <Card title="รายงานอื่น ๆ">
           <form action="/api/reports/leave" className="mb-3 flex items-end gap-2">
-            <Field label="สรุปการลา ปี (ค.ศ.)">
-              <Input type="number" name="year" defaultValue={y} className="w-28" />
+            <Field label="สรุปการลา ปี">
+              <Select name="year" defaultValue={y} options={[y - 2, y - 1, y, y + 1].map((v) => ({ value: v, label: `พ.ศ. ${v + 543}` }))} className="w-36" />
             </Field>
             <button className={btn.secondary}>ดาวน์โหลด</button>
           </form>

@@ -78,7 +78,10 @@ export async function saveDepartment(fd: FormData) {
   if (!r.ok) fail(P, r.error);
   const { id, name, parentId, headEmployeeId } = r.data;
   if (id && parentId === id) fail(P, "แผนกแม่ต้องไม่ใช่ตัวเอง");
-  const values = { name, parentId: parentId ?? null, headEmployeeId: headEmployeeId ?? null };
+  // คนขั้นต่ำต่อวัน: แก้เฉพาะจากหน้าตั้งค่าแผนก (ฟอร์มอื่นไม่ส่งช่องนี้มา = คงค่าเดิม)
+  const minRaw = fd.has("minOnDuty") ? String(fd.get("minOnDuty") ?? "").trim() : null;
+  const minOnDuty = minRaw === null ? undefined : minRaw === "" ? null : Math.max(0, Math.min(200, Math.floor(Number(minRaw)) || 0));
+  const values = { name, parentId: parentId ?? null, headEmployeeId: headEmployeeId ?? null, ...(minOnDuty !== undefined ? { minOnDuty } : {}), ...(fd.has("hasDayOffPlanning") ? { dayOffPlanning: fd.get("dayOffPlanning") === "on" } : {}) };
   let deptId = id;
   if (id) await db.update(departments).set(values).where(eq(departments.id, id));
   else deptId = (await db.insert(departments).values(values).returning({ id: departments.id }))[0].id;
@@ -104,11 +107,11 @@ export async function deleteDepartment(fd: FormData) {
 export async function savePosition(fd: FormData) {
   await guard();
   const P = "/organization/departments";
-  const r = parseForm(z.object({ id: zOptInt, name: z.string().min(1), departmentId: zOptInt }), fd);
+  const r = parseForm(z.object({ id: zOptInt, name: z.string().min(1), departmentId: zOptInt, noClock: zBool }), fd);
   if (!r.ok) fail(P, r.error);
-  const { id, name, departmentId } = r.data;
-  if (id) await db.update(positions).set({ name, departmentId: departmentId ?? null }).where(eq(positions.id, id));
-  else await db.insert(positions).values({ name, departmentId: departmentId ?? null });
+  const { id, name, departmentId, noClock } = r.data;
+  if (id) await db.update(positions).set({ name, departmentId: departmentId ?? null, noClock }).where(eq(positions.id, id));
+  else await db.insert(positions).values({ name, departmentId: departmentId ?? null, noClock });
   done(P, "บันทึกตำแหน่งแล้ว");
 }
 
@@ -128,6 +131,7 @@ export async function saveShift(fd: FormData) {
     z.object({
       id: zOptInt,
       name: z.string().min(1),
+      code: z.string().trim().max(12).optional(),
       startTime: zTime,
       endTime: zTime,
       breakMinutes: z.coerce.number().int().min(0).max(600).default(60),
@@ -139,7 +143,7 @@ export async function saveShift(fd: FormData) {
   if (!days.length) fail(P, "เลือกวันทำงานอย่างน้อย 1 วัน");
   const { id, ...v } = r.data;
   // ชื่อกะที่มีเวลา/วันอยู่ในชื่อ → ให้ตรงกับเวลาจริงเสมอ
-  const values = { ...v, name: syncShiftName(v.name, v.startTime, v.endTime, days.map(Number)), workDays: days.sort().join(",") };
+  const values = { ...v, code: v.code || null, name: syncShiftName(v.name, v.startTime, v.endTime, days.map(Number)), workDays: days.sort().join(",") };
   if (id) await db.update(shifts).set(values).where(eq(shifts.id, id));
   else await db.insert(shifts).values(values);
   await audit(u.id, id ? "update" : "create", "shift", id, values);

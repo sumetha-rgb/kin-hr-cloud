@@ -17,6 +17,7 @@ export function SubmitButton({
   name,
   value,
   className,
+  disabled,
 }: {
   children: React.ReactNode;
   variant?: keyof typeof btn;
@@ -25,6 +26,8 @@ export function SubmitButton({
   name?: string;
   value?: string;
   className?: string;
+  /** ปิดปุ่มไว้ (เช่น ยังไม่มีอะไรให้บันทึก) */
+  disabled?: boolean;
 }) {
   const { pending } = useFormStatus();
   const [asking, setAsking] = useState(false);
@@ -39,7 +42,7 @@ export function SubmitButton({
         type="submit"
         name={name}
         value={value}
-        disabled={pending}
+        disabled={pending || disabled}
         className={`${btn[variant]} ${className ?? ""}`}
         onClick={(e) => {
           if (confirm) {

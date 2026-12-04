@@ -66,7 +66,7 @@ export default async function NotificationsPage({ searchParams }: { searchParams
                   </span>
                   <span className="min-w-0 flex-1">
                     <span className={cn("block text-[15px] leading-snug text-brand-900", !n.readAt && "font-semibold")}>{n.title}</span>
-                    {n.body && <span className="mt-0.5 block text-sm text-stone-600">{n.body}</span>}
+                    {n.body && <span className="mt-0.5 block text-sm whitespace-pre-line text-stone-600">{n.body}</span>}
                     <span className="mt-1 block text-xs text-stone-400">{fmtDateTime(n.createdAt)}</span>
                   </span>
                   {!n.readAt && <span className="mt-1.5 size-2.5 shrink-0 rounded-full bg-rose-500" aria-label="ยังไม่ได้อ่าน" />}

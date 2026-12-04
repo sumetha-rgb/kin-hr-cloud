@@ -148,6 +148,34 @@
       "when": 1796197209465,
       "tag": "0020_attendance_from",
       "breakpoints": true
+    },
+    {
+      "idx": 21,
+      "version": "7",
+      "when": 1796355505514,
+      "tag": "0021_roster_mode",
+      "breakpoints": true
+    },
+    {
+      "idx": 22,
+      "version": "7",
+      "when": 1796366476564,
+      "tag": "0022_day_off",
+      "breakpoints": true
+    },
+    {
+      "idx": 23,
+      "version": "7",
+      "when": 1796369752510,
+      "tag": "0023_day_off_planning",
+      "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "7",
+      "when": 1796376482404,
+      "tag": "0024_tutorial_videos",
+      "breakpoints": true
     }
   ]
 }

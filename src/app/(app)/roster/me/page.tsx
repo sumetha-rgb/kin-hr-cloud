@@ -1,19 +1,25 @@
 import { and, asc, desc, eq, ne, or } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
+import Link from "next/link";
 import { db } from "@/db";
-import { employees, holidays, shiftSwaps, shifts } from "@/db/schema";
+import { departments, employees, holidays, positions, shiftSwaps, shifts } from "@/db/schema";
 import { DateInput } from "@/components/date-time-input";
 import { EmployeePicker } from "@/components/employee-picker";
+import { FilterBar, FilterSelect, StepNav } from "@/components/filter-bar";
+import { Icon } from "@/components/icons";
 import { SubmitButton } from "@/components/submit-button";
-import { Badge, Card, Field, Flash, Input, PageHeader } from "@/components/ui";
+import { Badge, Card, Field, Flash, Input, PageHeader, SectionHeader } from "@/components/ui";
 import { requireUser } from "@/lib/auth";
-import { effectiveShiftId, loadRoster, shiftShort, shiftTone } from "@/lib/roster";
-import { addDays, bkkDateStr, eachDate, fmtDate, isoWeekday, WEEKDAY_TH } from "@/lib/time";
+import { dayOffQuota, loadDayOffs } from "@/lib/dayoff";
+import { effectiveMode, effectiveShiftId, loadRoster, rosterCells, rosterCycle, shiftShort, shiftTone } from "@/lib/roster";
+import { activeStaff } from "@/lib/scope";
+import { addDays, bkkDateStr, eachDate, fmtDate, fmtMonth, isoWeekday, WEEKDAY_TH } from "@/lib/time";
 import { cn, fullName } from "@/lib/util";
 import { cancelSwap, requestSwap, respondSwap } from "../actions";
-import { activeStaff } from "@/lib/scope";
+import { RosterGrid } from "../roster-grid";
+import { DayList, DayStrip, HeatLegend, MonthHeat, MyCalendar, WeekGrid } from "../roster-views";
 
-export const metadata = { title: "ตารางเวรของฉัน" };
+export const metadata = { title: "ตารางเวร" };
 
 const STATUS = {
   pending_partner: { label: "รอเพื่อนตอบรับ", tone: "amber" },
@@ -23,19 +29,54 @@ const STATUS = {
   cancelled: { label: "ยกเลิก", tone: "gray" },
 } as const;
 
-export default async function MyRoster({ searchParams }: { searchParams: Promise<{ ok?: string; error?: string }> }) {
+const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
+
+export default async function MyRoster({
+  searchParams,
+}: {
+  searchParams: Promise<{
+    ok?: string;
+    error?: string;
+    ym?: string;
+    dept?: string;
+    day?: string;
+    tv?: string;
+    wk?: string;
+    who?: string;
+  }>;
+}) {
   const u = await requireUser();
   const sp = await searchParams;
   if (!u.employeeId) return <p className="text-stone-500">บัญชีนี้ไม่ได้ผูกกับพนักงาน</p>;
   const today = bkkDateStr();
-  const end = addDays(today, 27);
-  const [[me], allShifts, hol] = await Promise.all([
+  const cyc = rosterCycle(today, sp.ym);
+  const dates = eachDate(cyc.start, cyc.end);
+  const day = DAY_RE.test(sp.day ?? "") && dates.includes(sp.day!) ? sp.day! : dates.includes(today) ? today : dates[0];
+
+  const [[me], allShifts, hol, depts] = await Promise.all([
     db.select().from(employees).where(eq(employees.id, u.employeeId)),
-    db.select().from(shifts),
+    db.select().from(shifts).orderBy(asc(shifts.startTime)),
     db.select().from(holidays),
+    db.select({ id: departments.id, name: departments.name, planning: departments.dayOffPlanning }).from(departments).orderBy(asc(departments.name)),
   ]);
-  const [roster, peers] = await Promise.all([
-    loadRoster(today, end, [me.id]),
+  const deptId = Number(sp.dept) || me.departmentId;
+  const byId = new Map(allShifts.map((s) => [s.id, s]));
+  const holiday = new Map(hol.map((h) => [h.date, h.name]));
+
+  // คนในแผนก (สาขาเดียวกัน) — ทุกคนเห็นเวรของตัวเองและเพื่อน · เลือกดูแผนกอื่นได้
+  const [teamRows, peers] = await Promise.all([
+    deptId
+      ? db
+          .select({
+            e: employees,
+            pos: positions.name,
+            noClock: positions.noClock,
+          })
+          .from(employees)
+          .leftJoin(positions, eq(employees.positionId, positions.id))
+          .where(and(eq(employees.departmentId, deptId), activeStaff, me.branchId ? eq(employees.branchId, me.branchId) : undefined))
+          .orderBy(asc(employees.attendanceMode), asc(employees.positionId), asc(employees.code))
+      : Promise.resolve([]),
     me.departmentId
       ? db
           .select()
@@ -44,12 +85,61 @@ export default async function MyRoster({ searchParams }: { searchParams: Promise
           .orderBy(asc(employees.code))
       : Promise.resolve([]),
   ]);
-  const byId = new Map(allShifts.map((s) => [s.id, s]));
-  const holiday = new Map(hol.map((h) => [h.date, h.name]));
-  const days = eachDate(today, end).map((d) => {
-    const sid = effectiveShiftId(me, d, roster, byId);
-    return { d, shift: sid ? byId.get(sid) : null, changed: roster.get(me.id)?.has(d) };
-  });
+  const team = teamRows.filter((x) => effectiveMode(x.e, x.noClock) !== "exempt");
+  // เวรของฉันช่วงรอบนี้ + 14 วันข้างหน้า (หาเวรถัดไป)
+  const horizon = addDays(today, 14) > cyc.end ? addDays(today, 14) : cyc.end;
+  // มุมมองทีม: วัน / สัปดาห์ / เดือน / ตาราง
+  const tv = (["day", "week", "month", "table"] as const).find((x) => x === sp.tv) ?? "day";
+  const wkBase = DAY_RE.test(sp.wk ?? "") ? sp.wk! : day;
+  const weekStart = addDays(wkBase, -(isoWeekday(wkBase) - 1));
+  const weekDates = eachDate(weekStart, addDays(weekStart, 6));
+  const minD = [cyc.start, today, weekStart].sort()[0];
+  const maxD = [horizon, weekDates[6]].sort().at(-1)!;
+  const roster = await loadRoster(minD, maxD, [...new Set([me.id, ...team.map((x) => x.e.id)])]);
+  const gridRows = team.map(({ e, pos }) => ({
+    id: e.id,
+    name: e.nickname ? `${e.firstName} (${e.nickname})` : `${e.firstName} ${e.lastName}`,
+    sub: pos ?? "-",
+    highlight: e.id === me.id,
+    cells: rosterCells(e, dates, roster, byId),
+  }));
+
+  // คนทำงานตามกะประจำ: วันนักขัตฤกษ์ = หยุด (คนทำงานตามตารางเวร ถ้าจัดเวรไว้ต้องมาทำงาน)
+  const rosterMe = me.attendanceMode === "roster";
+  const shiftOf = (d: string) => {
+    if (!rosterMe && holiday.has(d) && !roster.get(me.id)?.has(d)) return null;
+    const id = effectiveShiftId(me, d, roster, byId);
+    return id ? (byId.get(id) ?? null) : null;
+  };
+  const myShifts = dates.map(shiftOf);
+  const todayShift = shiftOf(today);
+  const nextDate = eachDate(addDays(today, 1), horizon).find((d) => shiftOf(d));
+  const nextShift = nextDate ? shiftOf(nextDate) : null;
+  const myCount = myShifts.filter(Boolean).length;
+
+  /** ลิงก์ที่คงค่าเดิมไว้ (undefined = ใช้ค่าเดิม · null = เอาออก) */
+  const q = (p: { ym?: string | null; day?: string | null; tv?: string | null; wk?: string | null; who?: string | null }) => {
+    const cur: Record<string, string | undefined> = {
+      ym: cyc.ym,
+      dept: sp.dept,
+      day: sp.day,
+      tv: sp.tv,
+      wk: sp.wk,
+      who: sp.who,
+    };
+    const o = new URLSearchParams();
+    for (const [k, v] of Object.entries({ ...cur, ...p })) if (v) o.set(k, v);
+    return `?${o.toString()}`;
+  };
+  const dayHref = (d: string) => `${q({ day: d, tv: "day", who: null })}#team`;
+  const nameHref = (id: number) => `${q({ who: String(id) })}#team`;
+  const perDay = dates.map((_, i) => gridRows.filter((r) => r.cells[i]?.shift).length);
+  const weekRows = team.map(({ e }, i) => ({
+    ...gridRows[i],
+    cells: rosterCells(e, weekDates, roster, byId),
+  }));
+  const who = gridRows.find((r) => String(r.id) === sp.who && r.id !== me.id);
+  const usedShifts = allShifts.filter((s) => gridRows.some((r) => r.cells.some((c) => c.shift?.id === s.id)));
 
   const req = alias(employees, "req");
   const par = alias(employees, "par");
@@ -63,9 +153,35 @@ export default async function MyRoster({ searchParams }: { searchParams: Promise
     .limit(30);
   const incoming = swaps.filter((x) => x.s.partnerId === me.id && x.s.status === "pending_partner");
 
+  // ขอวันหยุดรอบถัดไป (ดำ/เทา) — สถานะของฉัน
+  // เฉพาะแผนกที่ใช้การขอวันหยุดดำ/เทา (วิชาชีพ/กายภาพ)
+  // ขอวันหยุด / ขอแลกเวร: เฉพาะคนที่ทำงานตามตารางเวร (พยาบาล ผู้ช่วย วิชาชีพ Part time) — คนทำงานตามกะประจำ (เช่น HR) ไม่ต้องมี
+  const rosterStaff = me.attendanceMode === "roster";
+  const planning = rosterStaff && !!depts.find((d) => d.id === me.departmentId)?.planning;
+  const planCyc = rosterCycle(today, rosterCycle(today).next);
+  const planRows = await loadDayOffs(planCyc.start, planCyc.end, [me.id]);
+  const planStatus = planRows.some((r) => r.status === "approved")
+    ? "หัวหน้าอนุมัติแล้ว"
+    : planRows.some((r) => r.status === "rejected")
+      ? "ส่งกลับให้แก้"
+      : planRows.length
+        ? "รอหัวหน้าอนุมัติ"
+        : "ยังไม่ได้เลือก";
+  const planQuota = dayOffQuota(me);
+
   return (
     <>
-      <PageHeader title="ตารางเวรของฉัน" subtitle="เวร 4 สัปดาห์ข้างหน้า · ขอแลกเวรกับเพื่อนได้ (เพื่อนตอบรับ แล้วหัวหน้าอนุมัติ)" />
+      <PageHeader title="ตารางเวร" subtitle="เวรของฉันและเพื่อนในแผนก · ขอแลกเวรได้ (เพื่อนตอบรับ แล้วหัวหน้าอนุมัติ)" />
+      <p className="-mt-3 mb-4 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
+        <Icon name="play" className="size-4 text-brand-600" />
+        <span className="text-stone-500">คลิปสอนใช้งาน:</span>
+        <Link href="/help/video?v=roster-nurse" className="font-medium text-brand-700 underline-offset-4 hover:underline">
+          พยาบาล
+        </Link>
+        <Link href="/help/video?v=roster-pt" className="font-medium text-brand-700 underline-offset-4 hover:underline">
+          นักกายภาพ
+        </Link>
+      </p>
       <Flash ok={sp.ok} error={sp.error} />
 
       {incoming.length > 0 && (
@@ -74,9 +190,7 @@ export default async function MyRoster({ searchParams }: { searchParams: Promise
             <div key={s.id} className="rounded-3xl border border-amber-200 bg-amber-50/60 p-4 shadow-card">
               <p className="font-medium text-brand-900">{fullName(a)} ขอแลกเวรกับคุณ</p>
               <p className="text-sm text-stone-600">
-                {s.requesterDate === s.partnerDate
-                  ? `สลับกะกันวันที่ ${fmtDate(s.requesterDate)}`
-                  : `คุณทำแทนวันที่ ${fmtDate(s.requesterDate)} · เขาทำแทนคุณวันที่ ${fmtDate(s.partnerDate)}`}
+                {s.requesterDate === s.partnerDate ? `สลับกะกันวันที่ ${fmtDate(s.requesterDate)}` : `คุณทำแทนวันที่ ${fmtDate(s.requesterDate)} · เขาทำแทนคุณวันที่ ${fmtDate(s.partnerDate)}`}
                 {s.reason ? ` · ${s.reason}` : ""}
               </p>
               <form action={respondSwap} className="mt-3 flex gap-2">
@@ -93,43 +207,198 @@ export default async function MyRoster({ searchParams }: { searchParams: Promise
         </section>
       )}
 
-      <div className="grid gap-5 lg:grid-cols-[1fr_360px]">
-        <div className="grid grid-cols-4 gap-2 sm:grid-cols-7">
-          {days.map(({ d, shift, changed }) => (
-            <div key={d} className={cn("rounded-2xl border bg-white p-2 text-center shadow-card", d === today ? "border-brand-500" : "border-brand-200/80")}>
-              <p className={cn("text-[11px]", isoWeekday(d) >= 6 || holiday.has(d) ? "text-rose-600" : "text-stone-500")}>
-                {WEEKDAY_TH[isoWeekday(d)]} {Number(d.slice(8))}/{Number(d.slice(5, 7))}
-              </p>
-              <p className={cn("mt-1 rounded-lg py-1 text-sm font-semibold", shiftTone(shift), changed && "ring-1 ring-brand-500")} title={shift?.name}>
-                {shiftShort(shift)}
-              </p>
-            </div>
-          ))}
-        </div>
+      <FilterBar>
+        <StepNav
+          prev={q({ ym: cyc.prev, day: undefined })}
+          next={q({ ym: cyc.next, day: undefined })}
+          label={
+            <span className="block leading-tight">
+              รอบเวร {fmtMonth(cyc.year, cyc.month)}
+              <span className="block text-xs font-normal text-stone-500">
+                {fmtDate(cyc.start)} – {fmtDate(cyc.end)}
+              </span>
+            </span>
+          }
+        />
+        <FilterSelect
+          param="dept"
+          value={String(deptId ?? "")}
+          label="แผนก"
+          placeholder="เลือกแผนก"
+          options={depts.map((d) => ({ value: d.id, label: d.name }))}
+          className="min-w-44"
+        />
+      </FilterBar>
 
-        <div className="space-y-5">
-          <Card title="ขอแลกเวร">
-            {peers.length === 0 ? (
-              <p className="text-sm text-stone-500">ไม่มีเพื่อนในแผนกที่แลกเวรได้</p>
-            ) : (
-              <form action={requestSwap} className="space-y-3">
-                <div>
-                  <span className="mb-1 block text-sm font-medium text-brand-800">แลกกับ</span>
-                  <EmployeePicker name="partnerId" options={peers.map((p) => ({ id: p.id, code: p.code, name: fullName(p), nickname: p.nickname }))} />
-                </div>
-                <Field label="เวรของฉันวันที่">
-                  <DateInput name="requesterDate" required min={today} defaultValue={today} />
-                </Field>
-                <Field label="แลกกับเวรของเพื่อนวันที่" hint="วันเดียวกัน = สลับกะกัน · คนละวัน = ทำแทนกัน">
-                  <DateInput name="partnerDate" min={today} />
-                </Field>
-                <Field label="เหตุผล">
-                  <Input name="reason" placeholder="เช่น ติดธุระครอบครัว" />
-                </Field>
-                <SubmitButton>ส่งคำขอแลกเวร</SubmitButton>
-              </form>
-            )}
-          </Card>
+      {/* คอม: ซ้าย = ของฉัน (เวรวันนี้ ปฏิทิน แลกเวร) · ขวา = ทั้งแผนก · มือถือ: เรียงลงมา */}
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,400px)_minmax(0,1fr)] lg:items-start xl:grid-cols-[440px_minmax(0,1fr)]">
+        <section className="min-w-0 lg:col-start-1 lg:row-start-1">
+          <div className="mb-5 grid grid-cols-2 gap-3">
+            <NextCard label="วันนี้" date={today} shift={todayShift} />
+            <NextCard label="เวรถัดไป" date={nextDate} shift={nextShift} />
+          </div>
+          <SectionHeader
+            title={rosterMe ? "เวรของฉัน" : "วันทำงานของฉัน"}
+            subtitle={`รอบนี้${rosterMe ? "มีเวร" : "ทำงาน"} ${myCount} วัน · กดที่วันเพื่อดูว่าใครทำงานวันนั้นบ้าง`}
+          />
+          <MyCalendar dates={dates} shifts={myShifts} today={today} selected={day} holiday={holiday} hrefFor={dayHref} />
+        </section>
+
+        <section id="team" className="min-w-0 scroll-mt-20 lg:col-start-2 lg:row-span-2 lg:row-start-1 lg:rounded-3xl lg:border lg:border-brand-200/70 lg:bg-white/60 lg:p-5">
+          <SectionHeader title="เวรของทั้งแผนก" subtitle="เลือกดูเป็นวัน สัปดาห์ หรือทั้งเดือน" />
+          <div className="mb-3 grid grid-cols-4 gap-1 rounded-2xl bg-brand-100/70 p-1" role="tablist">
+            {(
+              [
+                ["day", "วัน"],
+                ["week", "สัปดาห์"],
+                ["month", "เดือน"],
+                ["table", "ตาราง"],
+              ] as const
+            ).map(([k, label]) => (
+              <Link
+                key={k}
+                href={`${q({ tv: k, who: null })}#team`}
+                scroll={false}
+                role="tab"
+                aria-selected={tv === k}
+                className={cn("rounded-xl py-2 text-center text-sm font-medium transition", tv === k ? "bg-white text-brand-900 shadow-sm" : "text-brand-700 hover:bg-white/50")}
+              >
+                {label}
+              </Link>
+            ))}
+          </div>
+
+          {who && (
+            <div className="mb-4 rounded-3xl border border-brand-300 bg-brand-50/50 p-2.5 sm:p-3">
+              <div className="mb-2 flex items-center justify-between px-1">
+                <p className="font-semibold text-brand-900">
+                  เวรของ {who.name} <span className="text-xs font-normal text-stone-500">{who.cells.filter((c) => c.shift).length} วัน</span>
+                </p>
+                <Link href={`${q({ who: null })}#team`} scroll={false} className="text-sm text-brand-700">
+                  ปิด
+                </Link>
+              </div>
+              <MyCalendar dates={dates} shifts={who.cells.map((c) => c.shift)} today={today} selected="" holiday={holiday} hrefFor={dayHref} />
+            </div>
+          )}
+
+          {tv === "day" && (
+            <>
+              <DayStrip dates={dates} selected={day} today={today} holiday={holiday} hrefFor={dayHref} counts={perDay} />
+              <DayList rows={gridRows} dates={dates} date={day} holiday={holiday} meId={me.id} />
+              {/* จอใหญ่: แสดงทั้งสัปดาห์ของวันที่เลือกต่อท้าย ไม่ให้พื้นที่โล่ง */}
+              <div className="mt-6 hidden lg:block">
+                <p className="mb-2 text-sm font-semibold text-brand-900">
+                  สัปดาห์นี้{" "}
+                  <span className="font-normal text-stone-500">
+                    {fmtDate(weekStart)} – {fmtDate(weekDates[6])}
+                  </span>
+                </p>
+                <WeekGrid rows={weekRows} dates={weekDates} today={today} holiday={holiday} meId={me.id} nameHref={nameHref} />
+              </div>
+            </>
+          )}
+
+          {tv === "week" && (
+            <>
+              <div className="mb-2 flex items-center justify-between rounded-full border border-brand-200 bg-white p-0.5">
+                <Link href={`${q({ wk: addDays(weekStart, -7) })}#team`} scroll={false} className="rounded-full p-2 text-brand-700 hover:bg-brand-50" aria-label="สัปดาห์ก่อน">
+                  <Icon name="chevronLeft" className="size-5" />
+                </Link>
+                <span className="text-sm font-semibold text-brand-900">
+                  {fmtDate(weekStart)} – {fmtDate(weekDates[6])}
+                </span>
+                <Link href={`${q({ wk: addDays(weekStart, 7) })}#team`} scroll={false} className="rounded-full p-2 text-brand-700 hover:bg-brand-50" aria-label="สัปดาห์ถัดไป">
+                  <Icon name="chevronRight" className="size-5" />
+                </Link>
+              </div>
+              <WeekGrid rows={weekRows} dates={weekDates} today={today} holiday={holiday} meId={me.id} nameHref={nameHref} />
+              <p className="mt-2 text-xs text-stone-500">กดชื่อเพื่อดูปฏิทินเวรของคนนั้นทั้งเดือน</p>
+            </>
+          )}
+
+          {tv === "month" && (
+            <>
+              <MonthHeat rows={gridRows} dates={dates} today={today} holiday={holiday} meId={me.id} nameHref={nameHref} />
+              <div className="mt-2 space-y-1">
+                <HeatLegend shifts={usedShifts} />
+                <p className="text-xs text-stone-500">▼ = วันนี้ · กดชื่อเพื่อดูปฏิทินของคนนั้นพร้อมรหัสเวร · อยากเห็นรหัสทุกช่อง ใช้มุมมองสัปดาห์</p>
+              </div>
+            </>
+          )}
+
+          {tv === "table" && (
+            <>
+              <RosterGrid rows={gridRows} dates={dates} today={today} holiday={holiday} shifts={allShifts} />
+              <p className="mt-2 text-xs text-stone-500">ทั้งรอบแบบ Excel · เลื่อนตารางไปทางขวาเพื่อดูวันที่เหลือ · แถวที่มีพื้นสี = คุณ</p>
+            </>
+          )}
+        </section>
+
+        <div className="min-w-0 space-y-5 lg:col-start-1 lg:row-start-2">
+          {planning && (
+            <Link
+              href={`/roster/dayoff?ym=${planCyc.ym}`}
+              className="flex items-center gap-3 rounded-3xl border border-brand-200/80 bg-white p-4 shadow-card transition hover:bg-brand-50/50 sm:p-5"
+            >
+              <span className="flex size-10 shrink-0 items-center justify-center gap-0.5 rounded-2xl bg-brand-50">
+                <span className="size-3 rounded-sm bg-stone-900" />
+                <span className="size-3 rounded-sm bg-stone-400" />
+              </span>
+              <span className="min-w-0 flex-1">
+                <span className="block font-semibold text-brand-900">ขอวันหยุดรอบ {fmtMonth(planCyc.year, planCyc.month)}</span>
+                <span className="block text-sm text-stone-500">
+                  {planStatus} · เลือกแล้ว {planRows.filter((r) => r.status !== "rejected").length}/{planQuota.must + planQuota.prefer} วัน (ดำ {planQuota.must} · เทา{" "}
+                  {planQuota.prefer})
+                </span>
+              </span>
+              <Icon name="chevronRight" className="size-5 shrink-0 text-brand-400" />
+            </Link>
+          )}
+          {rosterStaff && (
+            <details className="group rounded-3xl border border-brand-200/80 bg-white shadow-card" open={!!sp.error}>
+              <summary className="flex cursor-pointer list-none items-center gap-3 p-4 sm:p-5">
+                <span className="flex size-10 items-center justify-center rounded-2xl bg-brand-50 text-brand-700">
+                  <Icon name="calendar" className="size-5" />
+                </span>
+                <span className="min-w-0 flex-1">
+                  <span className="block font-semibold text-brand-900">ขอแลกเวรกับเพื่อน</span>
+                  <span className="block text-sm text-stone-500">เพื่อนตอบรับ แล้วหัวหน้าอนุมัติ ตารางจะเปลี่ยนให้เอง</span>
+                </span>
+                <Icon name="chevronRight" className="size-5 text-brand-400 transition group-open:rotate-90" />
+              </summary>
+              <div className="border-t border-brand-100 p-4 sm:p-5">
+                {peers.length === 0 ? (
+                  <p className="text-sm text-stone-500">ไม่มีเพื่อนในแผนกที่แลกเวรได้</p>
+                ) : (
+                  <form action={requestSwap} className="space-y-3">
+                    <div>
+                      <span className="mb-1 block text-sm font-medium text-brand-800">แลกกับ</span>
+                      <EmployeePicker
+                        name="partnerId"
+                        options={peers.map((p) => ({
+                          id: p.id,
+                          code: p.code,
+                          name: fullName(p),
+                          nickname: p.nickname,
+                        }))}
+                      />
+                    </div>
+                    <Field label="เวรของฉันวันที่">
+                      <DateInput name="requesterDate" required min={today} defaultValue={day >= today ? day : today} />
+                    </Field>
+                    <Field label="แลกกับเวรของเพื่อนวันที่" hint="เว้นว่าง หรือวันเดียวกัน = สลับเวรกันวันนั้น · คนละวัน = ทำแทนกัน">
+                      <DateInput name="partnerDate" min={today} />
+                    </Field>
+                    <Field label="เหตุผล">
+                      <Input name="reason" placeholder="เช่น ติดธุระครอบครัว" />
+                    </Field>
+                    <SubmitButton>ส่งคำขอแลกเวร</SubmitButton>
+                  </form>
+                )}
+              </div>
+            </details>
+          )}
 
           {swaps.length > 0 && (
             <Card title="ประวัติการแลกเวร">
@@ -162,5 +431,26 @@ export default async function MyRoster({ searchParams }: { searchParams: Promise
         </div>
       </div>
     </>
+  );
+}
+
+function NextCard({ label, date, shift }: { label: string; date?: string; shift: { code: string | null; startTime: string; endTime: string } | null }) {
+  return (
+    <div className="rounded-3xl border border-brand-200/80 bg-white p-3.5 shadow-card sm:p-4">
+      <p className="text-xs text-stone-500">
+        {label}
+        {date && label !== "วันนี้" && ` · ${WEEKDAY_TH[isoWeekday(date)]} ${fmtDate(date)}`}
+      </p>
+      {shift ? (
+        <>
+          <p className={cn("mt-1.5 inline-block rounded-lg px-2.5 py-0.5 text-lg font-bold", shiftTone(shift))}>{shiftShort(shift)}</p>
+          <p className="mt-1 text-sm font-medium text-brand-900 tabular-nums">
+            {shift.startTime} – {shift.endTime}
+          </p>
+        </>
+      ) : (
+        <p className="mt-1.5 text-lg font-semibold text-stone-400">{date || label === "วันนี้" ? "หยุด" : "ยังไม่มีเวร"}</p>
+      )}
+    </div>
   );
 }

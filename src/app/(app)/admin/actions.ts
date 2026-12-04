@@ -1,5 +1,6 @@
 "use server";
 
+import { TUTORIAL_KEYS, TUTORIAL_LABEL, youtubeId } from "@/lib/tutorial-videos";
 import { eq } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
@@ -69,6 +70,23 @@ export async function unlockUser(fd: FormData) {
   const [target] = await db.select({ id: users.id }).from(users).where(eq(users.username, username));
   await audit(me.id, "unlock", "user", username, { userId: target?.id ?? null });
   redirect(withMsg(P, { ok: `ปลดล็อก ${username} แล้ว` }));
+}
+
+/** ลิงก์ YouTube ของคลิปสอนใช้งานแต่ละตัว (ฝังในหน้า /help/video) */
+export async function saveTutorialVideos(fd: FormData) {
+  const u = await requireRole("admin", "hr");
+  const P = "/admin/settings";
+  const out: Record<string, string> = {};
+  for (const k of TUTORIAL_KEYS) {
+    const raw = String(fd.get(`v_${k}`) ?? "").trim();
+    if (!raw) continue;
+    if (!youtubeId(raw)) redirect(withMsg(P, { error: `ลิงก์คลิป "${TUTORIAL_LABEL[k]}" ไม่ใช่ลิงก์ YouTube — คัดลอกจากปุ่ม แชร์ ใน YouTube` }));
+    out[k] = raw;
+  }
+  await db.update(companySettings).set({ tutorialVideos: out, updatedAt: new Date() }).where(eq(companySettings.id, 1));
+  await audit(u.id, "update", "settings", 1, { tutorialVideos: out });
+  revalidatePath("/help/video");
+  redirect(withMsg(P, { ok: "บันทึกลิงก์คลิปสอนใช้งานแล้ว" }));
 }
 
 /** หน้าเข้าสู่ระบบ: ลิงก์วิดีโอสอนใช้งาน + เปิด/ปิดปุ่มบัญชีทดลอง */

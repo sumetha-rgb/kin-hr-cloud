@@ -3,13 +3,13 @@ import { Icon } from "@/components/icons";
 import { SubmitButton } from "@/components/submit-button";
 import { Card, Field, Flash, Input, Textarea } from "@/components/ui";
 import { getSettings } from "@/lib/payroll-run";
+import { requireUser } from "@/lib/auth";
 import { saveSettings } from "../actions";
 
 export const metadata = { title: "ตั้งค่าบริษัท" };
 
 export default async function SettingsPage({ searchParams }: { searchParams: Promise<{ ok?: string; error?: string }> }) {
-  const sp = await searchParams;
-  const s = await getSettings();
+  const [sp, s, u] = await Promise.all([searchParams, getSettings(), requireUser()]);
   // บอกว่าระบบต่อฐานข้อมูล Neon ตัวไหน (endpoint + region) — ไม่แสดงรหัสผ่าน
   const dbHost = (() => {
     try {
@@ -24,6 +24,8 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
   return (
     <div className="max-w-3xl">
       <Flash ok={sp.ok} error={sp.error} />
+      {/* ข้อมูลทางเทคนิค: แสดงเฉพาะผู้ดูแลระบบ */}
+      {u.role === "admin" && (
       <div className="mb-5 flex flex-wrap items-center gap-x-4 gap-y-1 rounded-2xl border border-brand-200 bg-brand-50 px-4 py-3 text-sm">
         <span className="font-medium text-brand-800">ฐานข้อมูลที่ใช้อยู่</span>
         <span className="font-mono text-brand-900">{endpoint}</span>
@@ -32,6 +34,7 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
         </span>
         <span className="text-xs text-stone-500">เทียบกับชื่อ endpoint ในหน้า Neon → Connect ได้</span>
       </div>
+      )}
       <form action={saveSettings} className="space-y-5">
         <Card title="ข้อมูลบริษัท">
           <div className="grid gap-3 sm:grid-cols-2">

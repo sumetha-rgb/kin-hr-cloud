@@ -6,7 +6,8 @@ import { LOCK_MAX, LOCK_MIN } from "@/lib/lockout";
 import { getSettings } from "@/lib/payroll-run";
 import { fmtDateLong, fmtDateTime } from "@/lib/time";
 import { DateInput } from "@/components/date-time-input";
-import { clearAnnouncement, publishAnnouncement, saveAttendanceFrom, saveLoginSettings } from "../actions";
+import { clearAnnouncement, publishAnnouncement, saveAttendanceFrom, saveLoginSettings, saveTutorialVideos } from "../actions";
+import { TUTORIAL_KEYS, TUTORIAL_LABEL } from "@/lib/tutorial-videos";
 
 export const metadata = { title: "ดูแลระบบ · ตั้งค่าระบบ" };
 
@@ -53,6 +54,22 @@ export default async function SystemSettings({ searchParams }: { searchParams: P
               <DateInput name="attendanceFrom" defaultValue={s.attendanceFrom ?? undefined} />
             </Field>
             <SubmitButton>บันทึก</SubmitButton>
+          </form>
+        </Card>
+
+        <Card title="คลิปสอนใช้งาน (YouTube)" subtitle="อัปโหลดคลิปขึ้น YouTube แบบ ไม่เป็นสาธารณะ (Unlisted) แล้ววางลิงก์ที่นี่ · คลิปจะขึ้นในหน้า วิดีโอสอนใช้งาน ของแอป">
+          <form action={saveTutorialVideos} className="space-y-3" key={`tv-${s.updatedAt.getTime()}`}>
+            {TUTORIAL_KEYS.map((k) => (
+              <Field key={k} label={TUTORIAL_LABEL[k]} hint={k === "checkin" ? "เว้นว่าง = ใช้คลิปที่อยู่ในแอป" : "เว้นว่าง = ยังไม่แสดงคลิปนี้"}>
+                <Input name={`v_${k}`} type="url" inputMode="url" defaultValue={s.tutorialVideos?.[k] ?? ""} placeholder="https://youtube.com/shorts/..." />
+              </Field>
+            ))}
+            <div className="flex flex-wrap items-center gap-3">
+              <SubmitButton>บันทึก</SubmitButton>
+              <Link href="/help/video" target="_blank" className="text-sm font-medium text-brand-600 underline underline-offset-4">
+                ดูหน้าวิดีโอสอนใช้งาน
+              </Link>
+            </div>
           </form>
         </Card>
 

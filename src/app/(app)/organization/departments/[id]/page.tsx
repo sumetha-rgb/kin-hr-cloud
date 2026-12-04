@@ -8,7 +8,7 @@ import { EmployeePicker } from "@/components/employee-picker";
 import { Icon } from "@/components/icons";
 import { SelectAll } from "@/components/select-all";
 import { SubmitButton } from "@/components/submit-button";
-import { Badge, Card, Field, Flash, Input, Select, Table } from "@/components/ui";
+import { Badge, Card, Checkbox, Field, Flash, Input, Select, Table } from "@/components/ui";
 import { activeStaff } from "@/lib/scope";
 import { bkkDateStr, fmtDate } from "@/lib/time";
 import { fullName, ROLE_LABEL } from "@/lib/util";
@@ -247,7 +247,16 @@ export default async function DepartmentDetail({ params, searchParams }: { param
               <Field label="สังกัดแผนก">
                 <Select name="parentId" placeholder="- ไม่มี -" options={otherDepts.map((d) => ({ value: d.id, label: d.name }))} defaultValue={dept.parentId ?? ""} />
               </Field>
+              <Field label="คนขั้นต่ำที่ต้องอยู่เวรต่อวัน" hint="ใช้กับการขอวันหยุดล่วงหน้า: วันที่คนขอหยุดจนเหลือน้อยกว่านี้ จะเลือกหยุดเพิ่มไม่ได้ · เว้นว่าง = ไม่จำกัด">
+                <Input name="minOnDuty" type="number" min={0} max={200} defaultValue={dept.minOnDuty ?? ""} placeholder="เช่น 3" />
+              </Field>
             </div>
+            <input type="hidden" name="hasDayOffPlanning" value="1" />
+            <Checkbox
+              name="dayOffPlanning"
+              label="ให้พนักงานเลือกวันหยุดล่วงหน้าแบบ ดำ/เทา แล้วหัวหน้าอนุมัติ (ใช้กับแผนกวิชาชีพ/กายภาพ · ถ้าไม่ติ๊ก หัวหน้าจัดวันหยุดให้เอง)"
+              defaultChecked={dept.dayOffPlanning}
+            />
             <SubmitButton>บันทึก</SubmitButton>
           </form>
           <form action={deleteDepartment} className="mt-4 border-t border-brand-100 pt-4">

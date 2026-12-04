@@ -1,6 +1,6 @@
-import { eq, sql } from "drizzle-orm";
+import { eq } from "drizzle-orm";
 import { db } from "@/db";
-import { employees, shifts } from "@/db/schema";
+import { employees } from "@/db/schema";
 import { Sidebar, type NavItem } from "@/components/sidebar";
 import { after } from "next/server";
 import { navCounts } from "@/lib/nav-badges";
@@ -16,24 +16,15 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   const hr = user.role === "admin" || user.role === "hr";
   const mgr = hr || user.role === "manager";
   // ดึงตัวเลขบนเมนูทั้งหมดพร้อมกันในรอบเดียว (ไม่ cache — เห็นตัวเลขล่าสุดเสมอ) · หน้าจอเช็กซ้ำเองทุก 2 นาทีผ่าน /api/badges
-  const [counts, [shiftRow]] = await Promise.all([
+  // เมนู "ตารางเวร" เฉพาะคนที่ทำงานตามตารางเวร (พยาบาล ผู้ช่วย วิชาชีพ Part time) — คนทำงานตามกะประจำไม่ต้องมี
+  const [counts, [me]] = await Promise.all([
     navCounts(user),
-    // เมนู "ตารางเวรของฉัน" แสดงเมื่อกะประจำทำงานเกิน 5 วัน/สัปดาห์ (งานเวร) หรือเคยถูกจัดเวร
-    user.employeeId
-      ? db
-          .select({
-            days: sql<string>`coalesce(${shifts.workDays}, '')`,
-            assigned: sql<number>`(select count(*)::int from shift_assignments sa where sa.employee_id = ${employees.id})`,
-          })
-          .from(employees)
-          .leftJoin(shifts, eq(employees.shiftId, shifts.id))
-          .where(eq(employees.id, user.employeeId))
-      : Promise.resolve([]),
+    user.employeeId ? db.select({ mode: employees.attendanceMode }).from(employees).where(eq(employees.id, user.employeeId)) : Promise.resolve([]),
   ]);
+  const rosterStaff = me?.mode === "roster";
   const { unread, myWarnings, approvals: pendingApprovals } = counts;
   const certPending = { n: counts.certs };
   const licenseDue = { n: counts.licenses };
-  const shiftWorker = !!shiftRow &&(shiftRow.days.split(",").filter(Boolean).length > 5 || shiftRow.assigned > 0);
 
   // ชื่อเมนูภาษาไทยล้วน บอกว่ากดแล้วทำอะไรได้ (บรรทัดรองเป็นตัวอย่างสิ่งที่อยู่ข้างใน)
   // หัวหน้า/HR แบ่ง 2 หมวด: "ของฉัน" (เรื่องของตัวเอง) กับ "งานจัดการ" (ทำให้คนอื่น) — พนักงานทั่วไปไม่มีหมวด
@@ -110,7 +101,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
     },
     // ของฉัน
     ...(user.employeeId ? [scan, myRequests, myAttendance] : []),
-    ...(user.employeeId && shiftWorker ? [{ href: "/roster/me", label: "ตารางเวรของฉัน", sub: "ดูเวร ขอแลกเวร", icon: "calendar", section: ME }] : []),
+    ...(user.employeeId && rosterStaff ? [{ href: "/roster/me", label: "ตารางเวร", sub: "เวรของฉันและเพื่อน แลกเวร", icon: "calendar", section: ME }] : []),
     ...(user.employeeId ? [mySlips] : []),
     ...(user.employeeId && !hr ? [{ href: "/certificates", label: "ขอหนังสือรับรอง", sub: "รับรองการทำงาน / เงินเดือน", icon: "document", section: ME }] : []),
     ...(!hr && myWarnings.total > 0
@@ -128,7 +119,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
     { href: "/account", label: "โปรไฟล์ของฉัน", icon: "user", section: ME },
     // งานจัดการ
     ...(hr ? [{ href: "/dashboard", label: "แดชบอร์ด HR", sub: "OT · มาสาย · การลา · ลาออก", icon: "chart", section: MANAGE }] : []),
-    ...(mgr ? [approve, teamAttendance, { href: "/roster", label: "ตารางเวร", sub: "จัดเวร อนุมัติแลกเวร", icon: "calendar", section: MANAGE }] : []),
+    ...(mgr ? [approve, teamAttendance, { href: "/roster", label: "จัดตารางเวร", sub: "จัดเวร อนุมัติแลกเวร", icon: "calendar", section: MANAGE }] : []),
     ...(hr
       ? [
           { ...personnel, badge: licenseDue.n, sub: licenseDue.n ? "ใบอนุญาตใกล้หมดอายุ" : personnel.sub },
