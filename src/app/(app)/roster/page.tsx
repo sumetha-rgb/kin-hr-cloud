@@ -9,7 +9,7 @@ import { Badge, Flash, Input, PageHeader, SectionHeader } from "@/components/ui"
 import { approversOf, teamOf } from "@/lib/approval";
 import { isHR, requireUser } from "@/lib/auth";
 import { effectiveMode, loadRoster, MODE_LABEL, rosterCells, rosterCycle, shiftShort, shiftTone } from "@/lib/roster";
-import { bkkDateStr, eachDate, fmtDate, fmtMonth, isoWeekday, WEEKDAY_TH } from "@/lib/time";
+import { addDays, bkkDateStr, eachDate, fmtDate, fmtMonth, isoWeekday, WEEKDAY_TH } from "@/lib/time";
 import { cn, fullName } from "@/lib/util";
 import { decideDayOff, decideSwap, saveRoster } from "./actions";
 import { dayOffMap, loadDayOffs } from "@/lib/dayoff";
@@ -23,7 +23,11 @@ import { activeStaff } from "@/lib/scope";
 
 export const metadata = { title: "จัดตารางเวร" };
 
-export default async function RosterPage({ searchParams }: { searchParams: Promise<{ ym?: string; dept?: string; day?: string; view?: string; all?: string; ok?: string; error?: string }> }) {
+export default async function RosterPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ ym?: string; dept?: string; day?: string; view?: string; all?: string; ok?: string; error?: string }>;
+}) {
   const u = await requireUser();
   if (u.role === "employee") redirect("/roster/me");
   const sp = await searchParams;
@@ -58,12 +62,20 @@ export default async function RosterPage({ searchParams }: { searchParams: Promi
   const nonExempt = empRows.filter((x) => effectiveMode(x.e, x.noClock) !== "exempt");
   const emps = showAll ? nonExempt : nonExempt.filter((x) => x.e.attendanceMode === "roster");
   const hiddenShift = nonExempt.length - emps.length;
-  const [roster, offRows] = await Promise.all([
+  const [roster, prevRoster, offRows] = await Promise.all([
     loadRoster(
       start,
       end,
       emps.map((x) => x.e.id),
     ),
+    // เวร 4 สัปดาห์ก่อน (ไว้คัดลอกมาเป็นตั้งต้น เทียบวันเดียวกันของสัปดาห์) — ใช้เฉพาะตารางทั้งรอบ
+    showTable
+      ? loadRoster(
+          addDays(start, -28),
+          addDays(start, -1),
+          emps.filter((x) => x.e.attendanceMode === "roster").map((x) => x.e.id),
+        )
+      : Promise.resolve(new Map() as Awaited<ReturnType<typeof loadRoster>>),
     loadDayOffs(
       start,
       end,
@@ -110,6 +122,18 @@ export default async function RosterPage({ searchParams }: { searchParams: Promi
   const q = (ym: string, extra = "") => `?ym=${ym}${deptId ? `&dept=${deptId}` : ""}${showAll ? "&all=1" : ""}${extra}`;
   const dayHref = (d: string) => q(cyc.ym, `&day=${d}${showTable ? "&view=table" : ""}`);
   const perDay = dates.map((_, i) => rows.filter((r) => r.cells[i]?.shift).length);
+  /** เวรที่จะคัดลอกจากรอบที่แล้ว: วันเดียวกันของสัปดาห์เมื่อ 4 สัปดาห์ก่อน (เกิน 28 วันใช้รูปแบบเดิมซ้ำ) */
+  const copyOf = (empId: number) => {
+    const prev = prevRoster.get(empId);
+    if (!prev?.size) return undefined;
+    const p: (string | undefined)[] = [];
+    dates.forEach((d, i) => {
+      if (i >= 28) return void (p[i] = p[i - 28]);
+      const s = addDays(d, -28);
+      p[i] = prev.has(s) ? (prev.get(s) === null ? "off" : String(prev.get(s))) : undefined;
+    });
+    return p;
+  };
 
   return (
     <>
@@ -225,7 +249,10 @@ export default async function RosterPage({ searchParams }: { searchParams: Promi
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
         {showTable && !mobile ? <RosterLegend shifts={allShifts} /> : <span />}
         {(hiddenShift > 0 || showAll) && (
-          <Link href={`/roster?ym=${cyc.ym}${deptId ? `&dept=${deptId}` : ""}${showAll ? "" : "&all=1"}${sp.view ? `&view=${sp.view}` : ""}`} className="text-sm font-medium text-brand-700 underline-offset-4 hover:underline">
+          <Link
+            href={`/roster?ym=${cyc.ym}${deptId ? `&dept=${deptId}` : ""}${showAll ? "" : "&all=1"}${sp.view ? `&view=${sp.view}` : ""}`}
+            className="text-sm font-medium text-brand-700 underline-offset-4 hover:underline"
+          >
             {showAll ? "แสดงเฉพาะคนที่ทำงานตามตารางเวร" : `แสดงคนที่ทำงานตามกะประจำด้วย (${hiddenShift} คน)`}
           </Link>
         )}
@@ -268,7 +295,15 @@ export default async function RosterPage({ searchParams }: { searchParams: Promi
           {/* key ใหม่ทุกครั้งที่โหลด: ล้างช่องที่แก้ค้างไว้หลังบันทึก/อนุมัติแลกเวร */}
           <RosterEditor
             key={`${start}-${Date.now()}`}
-            rows={rows.map((r) => ({ id: r.id, name: r.name, sub: r.sub, cells: r.cells.map((c) => ({ v: c.value, r: c.regular?.id ?? null, ...(c.off ? { o: c.off } : {}) })) }))}
+            rows={rows.map((r) => {
+              const p = copyOf(r.id);
+              return {
+                id: r.id,
+                name: r.name,
+                sub: r.sub,
+                cells: r.cells.map((c, i) => ({ v: c.value, r: c.regular?.id ?? null, ...(c.off ? { o: c.off } : {}), ...(p?.[i] ? { p: p[i] } : {}) })),
+              };
+            })}
             dates={dates}
             today={today}
             holidays={Object.fromEntries(holiday)}

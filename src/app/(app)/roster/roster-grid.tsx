@@ -82,7 +82,11 @@ export function RosterGrid({
                   <td key={d} className={cn("relative p-0.5", d === today && "bg-brand-50/70")}>
                     {c.off && (
                       <span
-                        className={cn("absolute top-0 right-0 z-[1] size-2 rounded-full ring-1 ring-white", c.off === "must" ? "bg-stone-900" : "bg-stone-400", c.off === "must" && c.shift && "ring-2 ring-rose-500")}
+                        className={cn(
+                          "absolute top-0 right-0 z-[1] size-2 rounded-full ring-1 ring-white",
+                          c.off === "must" ? "bg-stone-900" : "bg-stone-400",
+                          c.off === "must" && c.shift && "ring-2 ring-rose-500",
+                        )}
                         title={c.off === "must" ? "ขอหยุด (ดำ · ต้องหยุดจริง)" : "ขอหยุด (เทา · สลับได้)"}
                       />
                     )}
@@ -98,7 +102,7 @@ export function RosterGrid({
                           c.off === "must" && c.shift && "ring-2 ring-rose-500",
                         )}
                       >
-                        <option value="">{c.regular ? shiftShort(c.regular) : "-"}</option>
+                        <option value="">{c.regular ? shiftShort(c.regular) : "ว่าง"}</option>
                         {shifts.map((s) => (
                           <option key={s.id} value={s.id}>
                             {shiftShort(s)}
@@ -108,10 +112,10 @@ export function RosterGrid({
                       </select>
                     ) : (
                       <span
-                        className={cn("block truncate rounded-md py-1 text-center text-[11px] font-medium", c.shift ? shiftTone(c.shift) : "text-stone-300")}
-                        title={c.shift ? `${c.shift.name} ${c.shift.startTime}-${c.shift.endTime}` : "หยุด"}
+                        className={cn("block truncate rounded-md py-1 text-center text-[11px] font-medium", c.shift ? shiftTone(c.shift) : "text-stone-400")}
+                        title={c.shift ? `${c.shift.name} ${c.shift.startTime}-${c.shift.endTime}` : c.value === "off" ? "หยุด" : "ไม่มีเวร"}
                       >
-                        {c.shift ? shiftShort(c.shift) : "-"}
+                        {c.shift ? shiftShort(c.shift) : c.value === "off" ? "หยุด" : " "}
                       </span>
                     )}
                   </td>

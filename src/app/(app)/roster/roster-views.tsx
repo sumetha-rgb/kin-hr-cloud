@@ -215,13 +215,13 @@ export function DayEditor({ rows, dates, date, shifts }: { rows: RosterRow[]; da
                 c.assigned && "ring-1 ring-brand-500",
               )}
             >
-              <option value="">{c.regular ? `${shiftShort(c.regular)} (กะประจำ)` : "หยุด"}</option>
+              <option value="">{c.regular ? `${shiftShort(c.regular)} (กะประจำ)` : "ไม่มีเวร"}</option>
               {shifts.map((s) => (
                 <option key={s.id} value={s.id}>
                   {shiftShort(s)} {timeOf(s)}
                 </option>
               ))}
-              {c.regular && <option value="off">หยุด</option>}
+              <option value="off">หยุด</option>
             </select>
           </li>
         );

@@ -12,6 +12,7 @@ import { canSeeEmployee, visibleEmployeeIds, activeStaff } from "@/lib/scope";
 import { addDays, atBkk, bkkDateStr, bkkTimeStr, fmtMonth, isoWeekday, monthRange, WEEKDAY_TH } from "@/lib/time";
 import { fullName } from "@/lib/util";
 import { DayStatusBadge } from "../status-badge";
+import { AttendanceBar, AttendanceBarLegend, Frac, parts } from "../summary-bar";
 
 export const metadata = { title: "เวลาทำงานรายเดือน" };
 
@@ -27,7 +28,7 @@ export default async function MyAttendance({ searchParams }: { searchParams: Pro
   const u = await requireUser();
   const sp = await searchParams;
   const empId = Number(sp.employee) || u.employeeId;
-  if (!empId) redirect("/attendance/board");
+  if (!empId) redirect("/attendance/summary");
   if (!(await canSeeEmployee(u, empId))) redirect("/attendance/me");
 
   const ym = sp.month && /^\d{4}-\d{2}$/.test(sp.month) ? sp.month : bkkDateStr().slice(0, 7);
@@ -71,12 +72,15 @@ export default async function MyAttendance({ searchParams }: { searchParams: Pro
   }
   // วันก่อนเปิดใช้ระบบจริง (แสดง "-") ไม่ต้องแสดงรายการที่ลบไปตอนทดลอง
   const Deleted = ({ date, status }: { date: string; status: string }) =>
-    status === "untracked" ? null : deletedByDay.get(date)?.map((t) => (
-      <span key={t} className="mt-1 block text-xs font-normal text-rose-700">
-        {t}
-      </span>
-    )) ?? null;
+    status === "untracked"
+      ? null
+      : (deletedByDay.get(date)?.map((t) => (
+          <span key={t} className="mt-1 block text-xs font-normal text-rose-700">
+            {t}
+          </span>
+        )) ?? null);
   const q = (o: Record<string, string>) => "?" + new URLSearchParams({ ...(sp.employee ? { employee: sp.employee } : {}), ...o }).toString();
+  const rest = row && row.mode !== "exempt" ? parts(row.totals).rest : 0;
 
   return (
     <>
@@ -113,14 +117,20 @@ export default async function MyAttendance({ searchParams }: { searchParams: Pro
                   : `กะ ${row.shift ? row.shift.name : "08:00-17:00 (ค่าเริ่มต้น)"}`
             }
           />
-          <div className="mb-4 grid grid-cols-2 gap-3 md:grid-cols-6">
-            <Stat label="วันทำงาน" value={row.totals.scheduled} />
-            <Stat label="มาทำงาน" value={row.totals.worked} tone="good" />
-            <Stat label="สาย" value={`${row.totals.lateCount} ครั้ง`} hint={`${row.totals.lateMinutes} นาที`} tone="warn" />
-            <Stat label="ขาด" value={row.totals.absent} tone="bad" />
-            <Stat label="ลา" value={row.totals.paidLeave + row.totals.unpaidLeave} />
-            <Stat label="ลงเวลาไม่ครบ" value={row.totals.incomplete} tone="warn" />
+          <div className="mb-3 grid grid-cols-2 gap-3 md:grid-cols-6">
+            <Stat label="วันทำงานทั้งเดือน" value={`${row.totals.scheduled} วัน`} hint={rest ? `ยังไม่ถึง / ยังไม่นับ ${rest} วัน` : undefined} />
+            <Stat label="มาทำงาน" value={<Frac n={row.totals.worked} d={row.totals.scheduled} />} tone="good" />
+            <Stat label="สาย" value={<Frac n={row.totals.lateCount} d={row.totals.scheduled} />} hint={`รวม ${row.totals.lateMinutes} นาที`} tone="warn" />
+            <Stat label="ขาด" value={<Frac n={row.totals.absent} d={row.totals.scheduled} />} tone="bad" />
+            <Stat label="ลา" value={<Frac n={row.totals.paidLeave + row.totals.unpaidLeave} d={row.totals.scheduled} />} />
+            <Stat label="ลงเวลาไม่ครบ" value={<Frac n={row.totals.incomplete} d={row.totals.scheduled} />} tone="warn" />
           </div>
+          {row.mode !== "exempt" && row.totals.scheduled > 0 && (
+            <div className="mb-4 rounded-3xl border border-brand-200/80 bg-white p-4 shadow-card">
+              <AttendanceBar t={row.totals} className="h-3" />
+              <AttendanceBarLegend className="mt-2.5" />
+            </div>
+          )}
           <MobileList>
             {row.days
               .filter((d) => d.status !== "not_employed" && d.status !== "future" && d.status !== "untracked")
