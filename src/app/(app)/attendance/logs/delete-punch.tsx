@@ -1,7 +1,8 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { useFormStatus } from "react-dom";
+import { dialogClass, useAnimatedDialog } from "@/components/confirm-dialog";
 import { Icon } from "@/components/icons";
 import { btn } from "@/components/ui";
 import { cn } from "@/lib/util";
@@ -16,12 +17,7 @@ export type DeleteImpact = "absent" | "incomplete" | "ok";
 export function DeletePunchButton({ id, back, summary, impact }: { id: number; back: string; summary: string; impact: DeleteImpact }) {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDialogElement>(null);
-  useEffect(() => {
-    const d = ref.current;
-    if (!d) return;
-    if (open && !d.open) d.showModal();
-    if (!open && d.open) d.close();
-  }, [open]);
+  useAnimatedDialog(ref, open);
 
   return (
     <form action={deletePunch}>
@@ -37,7 +33,7 @@ export function DeletePunchButton({ id, back, summary, impact }: { id: number; b
           setOpen(false);
         }}
         onClick={(e) => e.target === ref.current && setOpen(false)}
-        className="no-print m-auto w-[min(92vw,460px)] rounded-3xl border border-brand-200/80 bg-white p-0 text-left shadow-2xl backdrop:bg-brand-950/40 backdrop:backdrop-blur-[2px] open:animate-in"
+        className={cn(dialogClass, "sm:w-[min(92vw,460px)]")}
       >
         <div className="flex items-start gap-4 p-5 sm:p-6">
           <span className="flex size-11 shrink-0 items-center justify-center rounded-2xl bg-rose-50 text-rose-600">

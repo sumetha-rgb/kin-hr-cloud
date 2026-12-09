@@ -43,7 +43,8 @@ export function SubmitButton({
         name={name}
         value={value}
         disabled={pending || disabled}
-        className={`${btn[variant]} ${className ?? ""}`}
+        aria-busy={pending}
+        className={`${btn[variant]} relative ${pending ? "disabled:cursor-wait disabled:opacity-90" : ""} ${className ?? ""}`}
         onClick={(e) => {
           if (confirm) {
             e.preventDefault();
@@ -51,7 +52,14 @@ export function SubmitButton({
           }
         }}
       >
-        {pending ? "กำลังบันทึก…" : children}
+        {/* กำลังบันทึก: ปุ่มคงขนาดเดิม (ไม่กระโดด) ข้อความจางหาย แล้ววงหมุนขึ้นแทนกลางปุ่ม */}
+        <span className={`inline-flex items-center gap-1.5 transition duration-200 ${pending ? "-translate-y-1 opacity-0" : ""}`}>{children}</span>
+        {pending && (
+          <span className="animate-in absolute inset-0 flex items-center justify-center">
+            <span className="size-[18px] animate-spin rounded-full border-[2.5px] border-current border-t-transparent opacity-80" />
+            <span className="sr-only">กำลังบันทึก…</span>
+          </span>
+        )}
       </button>
       {confirm && (
         <ConfirmDialog

@@ -15,6 +15,37 @@ export function splitConfirm(text: string): { title: string; detail?: string } {
   return m ? { title: m[1], detail: m[2] } : { title: text };
 }
 
+/** หน้าตาหน้าต่าง: คอม = กล่องกลางจอ · มือถือ = แผ่นชิดล่างเต็มความกว้าง (นิ้วโป้งกดถึง) */
+export const dialogClass =
+  "kin-dialog no-print m-auto w-[min(92vw,420px)] rounded-3xl border border-brand-200/80 bg-white p-0 text-left shadow-2xl backdrop:bg-brand-950/40 backdrop:backdrop-blur-[2px] max-sm:mb-0 max-sm:w-full max-sm:max-w-none max-sm:rounded-b-none max-sm:border-x-0 max-sm:border-b-0 max-sm:pb-[env(safe-area-inset-bottom)]";
+
+/**
+ * เปิด/ปิด <dialog> ตาม open — ตอนปิดเล่นภาพปิดก่อน (เลื่อนลง/หดลง) แล้วค่อยปิดจริง
+ * เครื่องที่ตั้งลดภาพเคลื่อนไหว (ไม่มี animation) = ปิดทันที
+ */
+export function useAnimatedDialog(ref: React.RefObject<HTMLDialogElement | null>, open: boolean) {
+  useEffect(() => {
+    const d = ref.current;
+    if (!d) return;
+    if (open) {
+      delete d.dataset.closing;
+      if (!d.open) d.showModal();
+      return;
+    }
+    if (!d.open) return;
+    const done = () => {
+      clearTimeout(t);
+      d.removeEventListener("animationend", done);
+      delete d.dataset.closing;
+      d.close();
+    };
+    d.dataset.closing = "";
+    const t = setTimeout(done, getComputedStyle(d).animationName === "none" ? 0 : 300);
+    d.addEventListener("animationend", done);
+    return done;
+  }, [ref, open]);
+}
+
 /**
  * หน้าต่างยืนยันของระบบ (แทน window.confirm ที่หน้าตาเป็นของเบราว์เซอร์ "localhost says… OK/Cancel")
  * ปุ่มซ้าย "กลับ" (ไม่ทำอะไร) · ปุ่มขวาบอกชัดว่าจะทำอะไร เช่น "ไม่อนุมัติ", "ลบ"
@@ -38,12 +69,7 @@ export function ConfirmDialog({
   onCancel: () => void;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
-  useEffect(() => {
-    const d = ref.current;
-    if (!d) return;
-    if (open && !d.open) d.showModal();
-    if (!open && d.open) d.close();
-  }, [open]);
+  useAnimatedDialog(ref, open);
 
   return (
     <dialog
@@ -53,9 +79,10 @@ export function ConfirmDialog({
         onCancel();
       }}
       onClick={(e) => e.target === ref.current && onCancel()}
-      className="no-print m-auto w-[min(92vw,420px)] rounded-3xl border border-brand-200/80 bg-white p-0 text-left shadow-2xl backdrop:bg-brand-950/40 backdrop:backdrop-blur-[2px] open:animate-in"
+      className={dialogClass}
       aria-labelledby="confirm-title"
     >
+      <span aria-hidden className="mx-auto mt-2.5 -mb-1 block h-1.5 w-10 rounded-full bg-brand-200 sm:hidden" />
       <div className="flex items-start gap-4 p-5 sm:p-6">
         <span className={cn("flex size-11 shrink-0 items-center justify-center rounded-2xl", danger ? "bg-rose-50 text-rose-600" : "bg-brand-100 text-brand-700")}>
           <Icon name={danger ? "alert" : "checkCircle"} className="size-6" />

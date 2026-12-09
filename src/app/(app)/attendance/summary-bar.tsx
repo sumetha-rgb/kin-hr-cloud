@@ -36,7 +36,7 @@ export function AttendanceBar({ t, className }: { t: T; className?: string }) {
   if (!t.scheduled) return <div className={cn("h-2.5 rounded-full bg-stone-100", className)} />;
   return (
     <div
-      className={cn("flex h-2.5 overflow-hidden rounded-full bg-stone-100", className)}
+      className={cn("bar-reveal flex h-2.5 overflow-hidden rounded-full bg-stone-100", className)}
       title={SEG.filter(([k]) => p[k])
         .map(([k, , label]) => `${label} ${p[k]}`)
         .join(" · ")}

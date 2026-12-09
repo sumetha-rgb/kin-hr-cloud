@@ -1,8 +1,11 @@
 import Link from "next/link";
-import { Children, cloneElement, Fragment, isValidElement } from "react";
+import { Children, cloneElement, Fragment, isValidElement, Suspense } from "react";
 import { cn } from "@/lib/util";
 import { ClickableRows } from "./clickable-rows";
+import { CountUp } from "./count-up";
 import { Icon } from "./icons";
+import { SlidingTabs } from "./sliding-tabs";
+import { Toast } from "./toast";
 
 /** ลิงก์ข้อความ + ลูกศรไอคอน เช่น "ดูทั้งหมด ›" (ใช้แทนตัวอักษร ›) */
 export function MoreLink({ href, children, className }: { href: string; children: React.ReactNode; className?: string }) {
@@ -86,7 +89,19 @@ const statTone = {
   warn: { text: "text-amber-700", chip: "bg-amber-50 text-amber-700" },
   bad: { text: "text-rose-700", chip: "bg-rose-50 text-rose-700" },
 };
-export function Stat({ label, value, hint, tone = "default", icon }: { label: string; value: React.ReactNode; hint?: string; tone?: keyof typeof statTone; icon?: React.ReactNode }) {
+export function Stat({
+  label,
+  value,
+  hint,
+  tone = "default",
+  icon,
+}: {
+  label: string;
+  value: React.ReactNode;
+  hint?: string;
+  tone?: keyof typeof statTone;
+  icon?: React.ReactNode;
+}) {
   const t = statTone[tone];
   return (
     <div className="rounded-3xl border border-brand-200/80 bg-white p-4 shadow-card sm:p-5">
@@ -94,7 +109,9 @@ export function Stat({ label, value, hint, tone = "default", icon }: { label: st
         <div className="text-sm text-stone-600">{label}</div>
         {icon && <span className={cn("flex size-9 items-center justify-center rounded-xl", t.chip)}>{icon}</span>}
       </div>
-      <div className={cn("mt-2 text-[28px] leading-tight font-semibold tracking-tight tabular-nums", t.text)}>{value}</div>
+      <div className={cn("mt-2 text-[28px] leading-tight font-semibold tracking-tight tabular-nums", t.text)}>
+        {typeof value === "number" && Number.isInteger(value) ? <CountUp value={value} /> : value}
+      </div>
       {hint && <div className="mt-0.5 text-xs text-stone-500">{hint}</div>}
     </div>
   );
@@ -145,7 +162,11 @@ export function Textarea(props: React.TextareaHTMLAttributes<HTMLTextAreaElement
   return <textarea rows={3} {...props} className={fieldClass(props.className)} />;
 }
 
-export function Select({ options, placeholder, ...props }: React.SelectHTMLAttributes<HTMLSelectElement> & { options: Array<{ value: string | number; label: string }>; placeholder?: string }) {
+export function Select({
+  options,
+  placeholder,
+  ...props
+}: React.SelectHTMLAttributes<HTMLSelectElement> & { options: Array<{ value: string | number; label: string }>; placeholder?: string }) {
   return (
     <select {...props} className={fieldClass(props.className)}>
       {placeholder !== undefined && <option value="">{placeholder}</option>}
@@ -207,7 +228,9 @@ const emptyText = (e: Empty) => (typeof e === "string" ? e : "ยังไม่
 export function Table({ head, children, empty, className, flush }: { head: React.ReactNode[]; children: React.ReactNode; empty?: Empty; className?: string; flush?: boolean }) {
   const labels = head.map((h) => (typeof h === "string" ? h : ""));
   return (
-    <ClickableRows className={cn(flush ? "mt-2 overflow-hidden border-t border-brand-100 bg-white" : "overflow-hidden rounded-3xl border border-brand-200/80 bg-white shadow-card", className)}>
+    <ClickableRows
+      className={cn(flush ? "mt-2 overflow-hidden border-t border-brand-100 bg-white" : "overflow-hidden rounded-3xl border border-brand-200/80 bg-white shadow-card", className)}
+    >
       <table className="rtable w-full text-sm">
         <thead className="bg-brand-50/80 text-left text-xs tracking-wide text-brand-700">
           <tr>
@@ -269,37 +292,29 @@ export function Badge({ children, tone = "gray" }: { children: React.ReactNode; 
   return <span className={cn("inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-medium whitespace-nowrap", badgeTone[tone])}>{children}</span>;
 }
 
+/**
+ * ผลการบันทึก · สำเร็จ (ok) = แถบแจ้งผลลอยที่หายเอง (เห็นแม้เลื่อนหน้าลงมาแล้ว)
+ * ผิดพลาด (error) = กล่องแดงค้างไว้บนหน้า ให้อ่านแล้วแก้ได้
+ */
 export function Flash({ ok, error }: { ok?: string; error?: string }) {
-  if (!ok && !error) return null;
+  if (error)
+    return (
+      <div
+        role="alert"
+        className="animate-in no-print mb-4 flex items-start gap-2.5 rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-[15px] text-rose-700 shadow-card sm:text-sm"
+      >
+        <Icon name="alert" className="mt-px size-5 sm:size-[18px]" />
+        <span>{error}</span>
+      </div>
+    );
+  if (!ok) return null;
   return (
-    <div
-      role={error ? "alert" : "status"}
-      className={cn(
-        "animate-in no-print mb-4 flex items-start gap-2.5 rounded-2xl border px-4 py-3 text-[15px] shadow-card sm:text-sm",
-        error ? "border-rose-200 bg-rose-50 text-rose-700" : "border-emerald-200 bg-emerald-50 text-emerald-800",
-      )}
-    >
-      <Icon name={error ? "alert" : "checkCircle"} className="mt-px size-5 sm:size-[18px]" />
-      <span>{error ?? ok}</span>
-    </div>
+    <Suspense fallback={null}>
+      <Toast text={ok} />
+    </Suspense>
   );
 }
 
 export function Tabs({ items, active }: { items: Array<{ href: string; label: string; key: string }>; active: string }) {
-  return (
-    <nav className="-mx-4 mb-6 flex gap-1.5 overflow-x-auto px-4 pb-1 sm:mx-0 sm:px-0">
-      {items.map((t) => (
-        <Link
-          key={t.key}
-          href={t.href}
-          className={cn(
-            "rounded-full px-4 py-2 text-[15px] whitespace-nowrap transition sm:text-sm",
-            t.key === active ? "bg-brand-900 font-medium text-white shadow-sm" : "border border-brand-200 bg-white text-stone-600 hover:border-brand-300 hover:text-brand-900",
-          )}
-        >
-          {t.label}
-        </Link>
-      ))}
-    </nav>
-  );
+  return <SlidingTabs items={items.map((t) => ({ href: t.href, label: t.label, active: t.key === active }))} />;
 }

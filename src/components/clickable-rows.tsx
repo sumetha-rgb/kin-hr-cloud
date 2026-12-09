@@ -1,6 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
+import { startNavProgress } from "./nav-progress";
 
 /**
  * ทำให้แถวตารางที่มี data-href คลิกได้ทั้งแถว (และกด Enter ได้)
@@ -17,7 +18,10 @@ export function ClickableRows({ children, className }: { children: React.ReactNo
     if (!href) return;
     if (window.getSelection()?.toString()) return; // ลากคลุมข้อความเพื่อคัดลอก ไม่ใช่การคลิก
     if (newTab) window.open(href, "_blank");
-    else router.push(href);
+    else {
+      startNavProgress();
+      router.push(href);
+    }
   }
 
   return (

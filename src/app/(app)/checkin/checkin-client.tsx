@@ -45,8 +45,7 @@ function explain(e: unknown): string {
     if (e.code === "ERROR_AUTHENTICATOR_PREVIOUSLY_REGISTERED") return "มือถือเครื่องนี้ลงทะเบียนไว้แล้ว กดลงเวลาได้เลย";
     if (e.code === "ERROR_INVALID_DOMAIN") return "เปิดลิงก์ไม่ถูกต้อง — เปิดจากไอคอนแอป KIN HR หรือลิงก์ที่ฝ่ายบุคคลส่งให้";
   }
-  if (e instanceof Error && e.name === "NotAllowedError")
-    return "ยังไม่ได้ยืนยันตัวตน หรือช้าเกินไป — กดปุ่มอีกครั้ง แล้วสแกนนิ้ว ใบหน้า หรือใส่รหัสปลดล็อกเครื่อง · ถ้ามือถือยังไม่ได้ตั้งรหัสล็อกหน้าจอ ต้องตั้งก่อน";
+  if (e instanceof Error && e.name === "NotAllowedError") return "ยังไม่ได้ยืนยันตัวตน หรือช้าเกินไป — กดปุ่มอีกครั้ง แล้วสแกนนิ้ว ใบหน้า หรือใส่รหัสปลดล็อกเครื่อง · ถ้ามือถือยังไม่ได้ตั้งรหัสล็อกหน้าจอ ต้องตั้งก่อน";
   // มือถือไม่มีทั้งเซนเซอร์และรหัสล็อกหน้าจอ
   if (e instanceof Error && (e.name === "NotSupportedError" || e.name === "SecurityError"))
     return "มือถือเครื่องนี้ยังยืนยันตัวตนไม่ได้ — ตั้งรหัสล็อกหน้าจอ (PIN หรือรูปแบบ) ในการตั้งค่ามือถือก่อน แล้วลองใหม่";
@@ -71,7 +70,10 @@ async function deviceName(): Promise<string> {
   if (/iPad/.test(ua)) return "iPad";
   if (/Android/.test(ua)) {
     const uad = (navigator as Navigator & { userAgentData?: { getHighEntropyValues: (h: string[]) => Promise<{ model?: string }> } }).userAgentData;
-    const model = await uad?.getHighEntropyValues(["model"]).then((v) => v.model?.trim()).catch(() => undefined);
+    const model = await uad
+      ?.getHighEntropyValues(["model"])
+      .then((v) => v.model?.trim())
+      .catch(() => undefined);
     const fromUa = ua.match(/Android[^;]*;\s*([^;)]+)/)?.[1]?.trim();
     return model || (fromUa && fromUa !== "K" ? fromUa : "Android");
   }
@@ -113,6 +115,8 @@ export function CheckinClient({
   const [supported, setSupported] = useState<boolean | null>(null);
   const [geoError, setGeoError] = useState<string | null>(null);
   const [again, setAgain] = useState(false); // ลงเวลาครบแล้ว แต่ต้องการเข้างานอีกรอบ
+  /** เพิ่งลงเวลาสำเร็จ — แสดงการ์ดยืนยันใหญ่แทนปุ่ม จนกด "ตกลง" */
+  const [just, setJust] = useState<{ type: "in" | "out"; time: string; branch: string } | null>(null);
 
   function locate() {
     setGeoError(null);
@@ -130,7 +134,10 @@ export function CheckinClient({
   }, []);
 
   const nearest = pos
-    ? branches.map((b) => ({ b, d: distance(pos, b) })).filter((x) => isFinite(x.d)).sort((a, z) => a.d - z.d)[0]
+    ? branches
+        .map((b) => ({ b, d: distance(pos, b) }))
+        .filter((x) => isFinite(x.d))
+        .sort((a, z) => a.d - z.d)[0]
     : undefined;
   const inside = nearest ? nearest.d <= nearest.b.radiusM : false;
 
@@ -163,7 +170,8 @@ export function CheckinClient({
       setPhase("saving");
       const r = await postJSON("/api/attendance/punch", { response, type, ...p });
       const t = new Date(r.punchedAt).toLocaleTimeString("th-TH", { hour: "2-digit", minute: "2-digit", timeZone: "Asia/Bangkok" });
-      setMsg({ tone: "ok", text: `${type === "in" ? "ลงเวลาเข้างาน" : "ลงเวลาออกงาน"}สำเร็จ ${t} น. · ${r.branch ?? "นอกสถานที่"}` });
+      setJust({ type, time: t, branch: r.branch ?? "นอกสถานที่" });
+      navigator.vibrate?.(30); // Android สั่นสั้น ๆ ให้รู้ว่าติดแล้ว (iPhone ไม่รองรับ ไม่เป็นไร)
       setAgain(false);
       router.refresh();
     } catch (e) {
@@ -221,10 +229,7 @@ export function CheckinClient({
       {supported === false && (
         <div className="flex gap-3 rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-800">
           <Icon name="alert" className="mt-0.5 size-5" />
-          <p>
-            เบราว์เซอร์นี้ยืนยันตัวตนไม่ได้ — เปิดด้วย Safari (iPhone) หรือ Chrome (Android) บนมือถือที่ตั้งรหัสล็อกหน้าจอไว้ · ถ้าเปิดจาก LINE ให้กดปุ่มเมนูมุมขวาบน แล้วเลือก
-            &quot;เปิดในเบราว์เซอร์&quot;
-          </p>
+          <p>เบราว์เซอร์นี้ยืนยันตัวตนไม่ได้ — เปิดด้วย Safari (iPhone) หรือ Chrome (Android) บนมือถือที่ตั้งรหัสล็อกหน้าจอไว้ · ถ้าเปิดจาก LINE ให้กดปุ่มเมนูมุมขวาบน แล้วเลือก &quot;เปิดในเบราว์เซอร์&quot;</p>
         </div>
       )}
 
@@ -244,6 +249,26 @@ export function CheckinClient({
             {busy ? phaseText : "ลงทะเบียนมือถือเครื่องนี้"}
           </button>
           <NoBiometricHelp />
+        </section>
+      ) : just ? (
+        /* เพิ่งลงเวลาสำเร็จ: วงเขียวเด้ง เครื่องหมายถูกวาดตัวเอง วงกระจาย 1 รอบ */
+        <section role="status" className="animate-in rounded-3xl border border-emerald-200 bg-gradient-to-b from-emerald-50 to-white p-6 text-center shadow-card">
+          <span className="success-pop relative mx-auto flex size-20 items-center justify-center rounded-full bg-emerald-500 text-white shadow-lg shadow-emerald-600/30">
+            <span aria-hidden className="success-ring absolute inset-0 rounded-full border-2 border-emerald-500 opacity-0" />
+            <svg viewBox="0 0 24 24" className="draw-check size-10" fill="none" stroke="currentColor" strokeWidth={2.8} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+              <path d="M5 12.5l4.5 4.5L19 7.5" pathLength={1} />
+            </svg>
+          </span>
+          <h2 className="success-text mt-4 text-lg font-semibold text-emerald-800">{just.type === "in" ? "ลงเวลาเข้างานแล้ว" : "ลงเวลาออกงานแล้ว"}</h2>
+          <p className="success-text mt-1 text-4xl font-semibold tracking-tight text-brand-900 tabular-nums">{just.time} น.</p>
+          <p className="success-text mt-1 text-sm text-stone-600">{just.branch}</p>
+          <button
+            type="button"
+            onClick={() => setJust(null)}
+            className="success-text mt-5 min-h-11 rounded-full bg-white px-8 text-[15px] font-medium text-emerald-800 ring-1 ring-emerald-300 transition active:scale-95"
+          >
+            ตกลง
+          </button>
         </section>
       ) : showDone ? (
         /* วันนี้เข้า-ออกครบแล้ว */
@@ -296,7 +321,11 @@ export function CheckinClient({
             >
               {!busy && <span className={cn("absolute inset-0 animate-ping rounded-full [animation-duration:2.6s]", isOut ? "bg-rose-400/25" : "bg-emerald-400/25")} />}
               <span className="absolute inset-2 rounded-full ring-1 ring-white/25" />
-              {busy ? <span className="size-12 animate-spin rounded-full border-4 border-white/30 border-t-white" /> : <Icon name="finger" className="relative size-14" strokeWidth={1.5} />}
+              {busy ? (
+                <span className="size-12 animate-spin rounded-full border-4 border-white/30 border-t-white" />
+              ) : (
+                <Icon name="finger" className="relative size-14" strokeWidth={1.5} />
+              )}
               <span className="relative text-lg font-semibold">{isOut ? "สแกนออกงาน" : "สแกนเข้างาน"}</span>
             </button>
             <p className="mt-5 min-h-6 text-center text-[15px] text-brand-700">

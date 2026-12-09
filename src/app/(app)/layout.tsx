@@ -1,6 +1,8 @@
 import { eq } from "drizzle-orm";
 import { db } from "@/db";
 import { employees } from "@/db/schema";
+import { Suspense } from "react";
+import { NavProgress } from "@/components/nav-progress";
 import { Sidebar, type NavItem } from "@/components/sidebar";
 import { after } from "next/server";
 import { navCounts } from "@/lib/nav-badges";
@@ -165,14 +167,14 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   ];
 
   // แถบล่างมือถือ: ปุ่มสแกนนิ้วอยู่กลาง (ช่องที่ 3)
-  const mobileItems: NavItem[] = user.employeeId
-    ? mgr
-      ? [home, approve, scan, myRequests]
-      : [home, myAttendance, scan, myRequests]
-    : [home, approve, personnel, teamAttendance];
+  const mobileItems: NavItem[] = user.employeeId ? (mgr ? [home, approve, scan, myRequests] : [home, myAttendance, scan, myRequests]) : [home, approve, personnel, teamAttendance];
 
   return (
     <div className="min-h-dvh">
+      {/* เส้นวิ่งบนสุดระหว่างรอหน้าใหม่ */}
+      <Suspense fallback={null}>
+        <NavProgress />
+      </Suspense>
       <Sidebar
         items={items}
         mobileItems={mobileItems}

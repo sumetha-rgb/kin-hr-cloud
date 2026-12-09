@@ -53,6 +53,176 @@ body {
   }
 }
 
+/* ===== Motion (ข้อเสนอ ธ.ค. 2569) =====
+ * ตอบสนองการกด 160ms · เปลี่ยนสถานะ 240ms · ของเข้าจอ 320-380ms · ไม่มีอะไรเกิน 0.5 วิ
+ * ขยับแค่ transform / opacity · เครื่องที่ตั้ง "ลดภาพเคลื่อนไหว" = ไม่เล่น (ทุก animation อยู่ใน no-preference) */
+@media (prefers-reduced-motion: no-preference) {
+  /* แถบแจ้งผลลอย (toast): มือถือ/แท็บเล็ตลงจากบน · คอมขึ้นจากมุมขวาล่าง */
+  .toast-in {
+    animation: toast-down 0.38s cubic-bezier(0.34, 1.4, 0.64, 1) both;
+  }
+  .toast-out {
+    animation: toast-leave 0.2s ease-in both;
+  }
+  @media (min-width: 1024px) {
+    .toast-in {
+      animation-name: toast-up;
+    }
+  }
+  .toast-timer {
+    animation: shrink-x linear both;
+  }
+
+  /* หน้าต่างยืนยัน: คอม = ขยายออกนุ่ม ๆ · มือถือ = แผ่นเลื่อนขึ้นจากล่าง · ปิดก็เล่นกลับ */
+  .kin-dialog[open] {
+    animation: pop-in 0.22s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+  }
+  .kin-dialog[open]::backdrop {
+    animation: fade-in 0.22s ease-out both;
+  }
+  .kin-dialog[data-closing] {
+    animation: pop-out 0.16s ease-in both;
+  }
+  .kin-dialog[data-closing]::backdrop {
+    animation: fade-out 0.16s ease-in both;
+  }
+  @media (max-width: 639px) {
+    .kin-dialog[open] {
+      animation: sheet-up 0.32s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+    }
+    .kin-dialog[data-closing] {
+      animation: sheet-down 0.22s ease-in both;
+    }
+  }
+
+  /* ลงเวลาสำเร็จ: วงเขียวเด้ง · เครื่องหมายถูกวาดตัวเอง · วงกระจาย 1 รอบ · ข้อความตามมา */
+  .success-pop {
+    animation: success-pop 0.5s cubic-bezier(0.34, 1.56, 0.64, 1) both;
+  }
+  .success-ring {
+    animation: success-ring 0.9s 0.25s ease-out both;
+  }
+  .draw-check path {
+    stroke-dasharray: 1;
+    stroke-dashoffset: 1;
+    animation: draw 0.4s 0.2s cubic-bezier(0.2, 0.8, 0.2, 1) forwards;
+  }
+  .success-text {
+    animation: fade-up 0.35s 0.25s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+  }
+
+  /* แถบ มา/สาย/ขาด/ลา ยืดออกจากซ้าย */
+  .bar-reveal {
+    animation: bar-reveal 0.7s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+  }
+
+  /* โครงหน้าสีจางระหว่างรอข้อมูล */
+  .skeleton {
+    background-image: linear-gradient(90deg, transparent 25%, rgb(255 255 255 / 0.6) 37%, transparent 63%);
+    background-size: 400% 100%;
+    animation: shimmer 1.4s ease infinite;
+  }
+}
+.toast-out {
+  opacity: 0;
+}
+@keyframes toast-down {
+  from {
+    opacity: 0;
+    transform: translateY(-120%);
+  }
+}
+@keyframes toast-up {
+  from {
+    opacity: 0;
+    transform: translateY(16px) scale(0.97);
+  }
+}
+@keyframes toast-leave {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+    transform: scale(0.97);
+  }
+}
+@keyframes shrink-x {
+  to {
+    transform: scaleX(0);
+  }
+}
+@keyframes pop-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px) scale(0.96);
+  }
+}
+@keyframes pop-out {
+  to {
+    opacity: 0;
+    transform: scale(0.97);
+  }
+}
+@keyframes sheet-up {
+  from {
+    transform: translateY(100%);
+  }
+}
+@keyframes sheet-down {
+  to {
+    transform: translateY(100%);
+  }
+}
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes fade-out {
+  to {
+    opacity: 0;
+  }
+}
+@keyframes success-pop {
+  0% {
+    opacity: 0;
+    transform: scale(0.3);
+  }
+  60% {
+    opacity: 1;
+    transform: scale(1.08);
+  }
+}
+@keyframes success-ring {
+  from {
+    opacity: 0.8;
+    transform: scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: scale(1.9);
+  }
+}
+@keyframes draw {
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+@keyframes bar-reveal {
+  from {
+    clip-path: inset(0 100% 0 0);
+  }
+}
+@keyframes shimmer {
+  0% {
+    background-position: 100% 0;
+  }
+  100% {
+    background-position: 0 0;
+  }
+}
+
 /* ตาราง (components/ui Table): คอมกว้างพอดีกรอบ · มือถือเป็นการ์ดทีละแถว — ไม่มีแถบเลื่อนแนวนอน */
 /* ตัดบรรทัดระหว่างคำเท่านั้น — ตัวเลข ปุ่ม ลิงก์ ป้ายสถานะ ห้ามขาดกลางคำ */
 .rtable td,
@@ -135,7 +305,8 @@ body {
     margin: 0 !important;
     padding: 14mm 16mm !important;
   }
-  .animate-in {
+  .animate-in,
+  .bar-reveal {
     animation: none !important;
   }
 }

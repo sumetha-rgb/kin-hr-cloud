@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Fragment, useEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { releasePushBeforeLogout } from "@/lib/push-client";
 import { cn } from "@/lib/util";
 import { Avatar } from "./avatar";
@@ -140,12 +140,44 @@ export function Sidebar({
   // ตัวเลขล่าสุด: ใช้ค่าจากการเช็กซ้ำถ้ามี ไม่งั้นใช้ค่าตอนสร้างหน้า (เฉพาะเมนูที่มีตัวเลขอยู่แล้ว)
   const badgeOf = (it: NavItem) => (it.badge !== undefined && live && it.href in live.byHref ? live.byHref[it.href] : it.badge);
   const unreadNow = live?.unread ?? unread;
-  const current = activeHref(items, path);
-  const currentMobile = activeHref(mobileItems, path);
+  // กดเมนูแล้วไฮไลต์ย้ายทันที (ไม่ต้องรอหน้าใหม่โหลด) · หน้าใหม่มาแล้วกลับไปใช้ค่าจาก path
+  const [picked, setPicked] = useState<{ href: string; path: string } | null>(null);
+  const pick = (href: string) => setPicked({ href, path });
+  const pickedNow = picked && picked.path === path ? picked.href : null;
+  const current = pickedNow && items.some((it) => it.href === pickedNow) ? pickedNow : activeHref(items, path);
+  const currentMobile = pickedNow && mobileItems.some((it) => it.href === pickedNow) ? pickedNow : activeHref(mobileItems, path);
   const hasSections = items.some((it) => it.section);
 
+  // แถบไฮไลต์เมนูที่เลือก เลื่อนจากเมนูเดิมไปเมนูใหม่ (วัดตำแหน่งจริงของเมนู)
+  const navRef = useRef<HTMLElement>(null);
+  const hlRef = useRef<HTMLSpanElement>(null);
+  const [hlReady, setHlReady] = useState(false);
+  useLayoutEffect(() => {
+    const n = navRef.current;
+    const hl = hlRef.current;
+    if (!n || !hl) return;
+    const place = () => {
+      const a = n.querySelector<HTMLElement>("a[data-active]");
+      if (!a) return void (hl.style.opacity = "0");
+      Object.assign(hl.style, { opacity: "1", height: `${a.offsetHeight}px`, transform: `translateY(${a.offsetTop}px)` });
+    };
+    place();
+    if (!hlReady) requestAnimationFrame(() => setHlReady(true));
+    const ro = new ResizeObserver(place);
+    ro.observe(n);
+    return () => ro.disconnect();
+  }, [current, items, hlReady]);
+
   const nav = (
-    <nav className="flex flex-col gap-0.5 px-3 py-4">
+    <nav ref={navRef} className="relative flex flex-col gap-0.5 px-3 py-4">
+      <span
+        ref={hlRef}
+        aria-hidden
+        className={cn(
+          "pointer-events-none absolute top-0 right-3 left-3 rounded-2xl bg-gradient-to-r from-brand-400 to-brand-500 opacity-0 shadow-md shadow-brand-500/30",
+          hlReady && "transition-[transform,height,opacity] duration-[380ms] ease-[cubic-bezier(.34,1.25,.64,1)] motion-reduce:transition-none",
+        )}
+      />
       {!hasSections && <div className="px-3 pb-2 text-[11px] font-medium tracking-[0.14em] text-stone-400 uppercase">เมนู</div>}
       {items.map((it, i) => {
         const active = it.href === current;
@@ -155,17 +187,19 @@ export function Sidebar({
             {newSection && <div className="px-3 pt-4 pb-1.5 text-xs font-semibold text-brand-500">{it.section}</div>}
             <Link
               href={it.href}
+              data-active={active ? "" : undefined}
+              onClick={(e) => !(e.metaKey || e.ctrlKey || e.shiftKey) && pick(it.href)}
               className={cn(
-                "group flex items-center gap-3 rounded-2xl px-3 py-2.5 text-[15px] transition",
+                "group relative flex items-center gap-3 rounded-2xl px-3 py-2.5 text-[15px] transition-colors duration-200",
                 active
-                  ? "bg-gradient-to-r from-brand-400 to-brand-500 font-medium text-white shadow-md shadow-brand-500/30"
+                  ? cn("font-medium text-white", !hlReady && "bg-gradient-to-r from-brand-400 to-brand-500 shadow-md shadow-brand-500/30")
                   : "text-stone-600 hover:bg-brand-50 hover:text-brand-900",
               )}
             >
               <span
                 className={cn(
-                  "flex size-8 items-center justify-center rounded-xl transition",
-                  active ? "bg-white/25" : "bg-brand-50 text-brand-500 group-hover:bg-brand-100",
+                  "flex size-8 items-center justify-center rounded-xl transition duration-200",
+                  active ? "bg-white/25" : "bg-brand-50 text-brand-500 group-hover:translate-x-0.5 group-hover:bg-brand-100 motion-reduce:group-hover:translate-x-0",
                 )}
               >
                 <Icon name={it.icon} className="size-[18px]" />
@@ -257,15 +291,30 @@ export function Sidebar({
             <Link
               key={it.href}
               href={it.href}
-              className={cn("flex flex-col items-center gap-1 py-2.5 text-[11px]", active ? "font-semibold text-brand-800" : "text-stone-500")}
+              onClick={(e) => !(e.metaKey || e.ctrlKey || e.shiftKey) && pick(it.href)}
+              className={cn("group flex flex-col items-center gap-1 py-2.5 text-[11px] transition-colors", active ? "font-semibold text-brand-800" : "text-stone-500")}
             >
               {scan ? (
-                <span className="-mt-7 flex size-14 items-center justify-center rounded-full bg-gradient-to-br from-brand-400 to-brand-700 text-white shadow-lg shadow-brand-700/40 ring-4 ring-white">
+                <span className="-mt-7 flex size-14 items-center justify-center rounded-full bg-gradient-to-br from-brand-400 to-brand-700 text-white shadow-lg shadow-brand-700/40 ring-4 ring-white transition-transform duration-150 group-active:scale-90">
                   <Icon name="finger" className="size-7" />
                 </span>
               ) : (
-                <span className={cn("relative flex h-7 w-12 items-center justify-center rounded-full transition", active && "bg-brand-100")}>
-                  <Icon name={it.icon} className="size-[22px]" />
+                /* เมนูที่เลือก: พื้นหลังยืดออกจากกลาง ไอคอนยกขึ้นนิดหนึ่ง · กดแล้วไอคอนยุบรับนิ้ว */
+                <span className="relative flex h-7 w-12 items-center justify-center">
+                  <span
+                    aria-hidden
+                    className={cn(
+                      "absolute inset-0 rounded-full bg-brand-100 transition duration-300 ease-[cubic-bezier(.34,1.56,.64,1)] motion-reduce:transition-none",
+                      active ? "scale-100 opacity-100" : "scale-x-50 opacity-0",
+                    )}
+                  />
+                  <Icon
+                    name={it.icon}
+                    className={cn(
+                      "relative size-[22px] transition-transform duration-300 ease-[cubic-bezier(.34,1.56,.64,1)] group-active:scale-90 motion-reduce:transition-none",
+                      active && "-translate-y-px scale-105",
+                    )}
+                  />
                   <CountBadge n={badgeOf(it)} className="absolute -top-1.5 right-0.5 h-[18px] min-w-[18px] px-1 text-[10px] ring-2 ring-white" />
                 </span>
               )}
