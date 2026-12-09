@@ -67,6 +67,13 @@ export async function saveRoster(fd: FormData) {
   redirect(withMsg(P, { ok: `บันทึกตารางเวรแล้ว (${rows.length} ช่องที่จัดไว้)${notified ? ` · แจ้งพนักงานที่เวรเปลี่ยน ${notified} คน` : ""}` }));
 }
 
+/** ลิงก์หน้าเวรของฉันที่ไฮไลต์วันที่เปลี่ยน (รอบของวันแรกที่เปลี่ยน · ไม่เกิน 20 วัน) */
+function myRosterHref(marks: string[]) {
+  if (!marks.length) return "/roster/me";
+  const o = new URLSearchParams({ ym: rosterCycle(marks[0].slice(0, 10)).ym, chg: marks.slice(0, 20).join("|") });
+  return `/roster/me?${o.toString()}`;
+}
+
 /**
  * แจ้งพนักงานที่เวรเปลี่ยน (เฉพาะวันนี้เป็นต้นไป) — คนที่เวรถูกเอาออกรู้ว่าใครทำแทน · คนที่ได้เวรเพิ่มรู้ว่าทำแทนใคร
  * คืนจำนวนคนที่ได้รับแจ้ง
@@ -107,13 +114,17 @@ async function notifyRosterChanges(
   }
 
   const lines = new Map<number, string[]>();
+  /** วันที่เปลี่ยนของแต่ละคน (ส่งไปกับลิงก์ → หน้าเวรของฉันใส่กรอบสีส้มที่วันนั้น พร้อมเวรเดิม): "YYYY-MM-DD~เดิม D · ทำแทน นภา" */
+  const marks = new Map<number, string[]>();
   for (const c of changes) {
     let t = `${fmtDate(c.date)}: ${label(c.was)} → ${label(c.now)}`;
+    let m = `เดิม ${label(c.was)}`;
     const src = coverFor.get(c);
-    if (src) t += ` (ทำแทน ${nameOf(src.emp)})`;
+    if (src) (t += ` (ทำแทน ${nameOf(src.emp)})`), (m += ` · ทำแทน ${nameOf(src.emp)}`);
     const subs = coveredBy.get(c);
-    if (subs?.length) t += ` · ${subs.map((x) => nameOf(x.emp)).join(", ")} ทำแทน`;
+    if (subs?.length) (t += ` · ${subs.map((x) => nameOf(x.emp)).join(", ")} ทำแทน`), (m += ` · ${subs.map((x) => nameOf(x.emp)).join(", ")} ทำแทน`);
     lines.set(c.emp.id, [...(lines.get(c.emp.id) ?? []), t]);
+    marks.set(c.emp.id, [...(marks.get(c.emp.id) ?? []), `${c.date}~${m.replace(/[|~]/g, " ")}`]);
   }
 
   const userOf = await userIdsOfEmployees([...lines.keys()]);
@@ -127,7 +138,7 @@ async function notifyRosterChanges(
       kind: "system",
       title: covering ? "คุณได้รับเวรแทนเพื่อน — ตารางเวรของคุณเปลี่ยน" : `ตารางเวรของคุณเปลี่ยน ${ls.length} วัน`,
       body: [...ls.slice(0, 6), ...(ls.length > 6 ? [`และอีก ${ls.length - 6} วัน`] : []), `แก้โดย ${u.displayName}`].join("\n"),
-      href: "/roster/me",
+      href: myRosterHref(marks.get(empId) ?? []),
     });
   }
   if (notices.size) await notify([...notices.keys()], (uid) => notices.get(uid)!);

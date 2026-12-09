@@ -43,6 +43,8 @@ export default async function MyRoster({
     tv?: string;
     wk?: string;
     who?: string;
+    /** วันที่เวรเปลี่ยน (จากลิงก์ในแจ้งเตือน): "YYYY-MM-DD~เดิม D · ทำแทน นภา|…" */
+    chg?: string;
   }>;
 }) {
   const u = await requireUser();
@@ -51,6 +53,14 @@ export default async function MyRoster({
   const today = bkkDateStr();
   const cyc = rosterCycle(today, sp.ym);
   const dates = eachDate(cyc.start, cyc.end);
+  // วันที่เวรเปลี่ยนจากแจ้งเตือน → กรอบสีส้มในปฏิทินของฉัน (เฉพาะวันในรอบที่แสดง)
+  const changed = new Map(
+    (sp.chg ?? "")
+      .split("|")
+      .slice(0, 20)
+      .map((x) => [x.slice(0, 10), x.slice(11, 90).trim()] as const)
+      .filter(([d]) => DAY_RE.test(d) && dates.includes(d)),
+  );
   const day = DAY_RE.test(sp.day ?? "") && dates.includes(sp.day!) ? sp.day! : dates.includes(today) ? today : dates[0];
 
   const [[me], allShifts, hol, depts] = await Promise.all([
@@ -118,7 +128,7 @@ export default async function MyRoster({
   const myCount = myShifts.filter(Boolean).length;
 
   /** ลิงก์ที่คงค่าเดิมไว้ (undefined = ใช้ค่าเดิม · null = เอาออก) */
-  const q = (p: { ym?: string | null; day?: string | null; tv?: string | null; wk?: string | null; who?: string | null }) => {
+  const q = (p: { ym?: string | null; day?: string | null; tv?: string | null; wk?: string | null; who?: string | null; chg?: string | null }) => {
     const cur: Record<string, string | undefined> = {
       ym: cyc.ym,
       dept: sp.dept,
@@ -126,6 +136,7 @@ export default async function MyRoster({
       tv: sp.tv,
       wk: sp.wk,
       who: sp.who,
+      chg: sp.chg,
     };
     const o = new URLSearchParams();
     for (const [k, v] of Object.entries({ ...cur, ...p })) if (v) o.set(k, v);
@@ -243,7 +254,25 @@ export default async function MyRoster({
             title={rosterMe ? "เวรของฉัน" : "วันทำงานของฉัน"}
             subtitle={`รอบนี้${rosterMe ? "มีเวร" : "ทำงาน"} ${myCount} วัน · กดที่วันเพื่อดูว่าใครทำงานวันนั้นบ้าง`}
           />
-          <MyCalendar dates={dates} shifts={myShifts} today={today} selected={day} holiday={holiday} hrefFor={dayHref} />
+          {changed.size > 0 && (
+            <div role="status" className="mb-3 rounded-2xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+              <div className="flex items-start justify-between gap-3">
+                <p className="font-medium">เวรของคุณเปลี่ยน {changed.size} วัน · วันที่มีกรอบสีส้ม</p>
+                <Link href={q({ chg: null })} scroll={false} className="shrink-0 text-xs text-amber-800 underline-offset-4 hover:underline">
+                  ซ่อน
+                </Link>
+              </div>
+              <ul className="mt-1 space-y-0.5 text-[13px]">
+                {[...changed].map(([d, note]) => (
+                  <li key={d}>
+                    {fmtDate(d)}: {shiftShort(myShifts[dates.indexOf(d)]) || "หยุด"}
+                    {note && <span className="text-amber-800"> ({note})</span>}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+          <MyCalendar dates={dates} shifts={myShifts} today={today} selected={day} holiday={holiday} hrefFor={dayHref} changed={changed} />
         </section>
 
         <section id="team" className="min-w-0 scroll-mt-20 lg:col-start-2 lg:row-span-2 lg:row-start-1 lg:rounded-3xl lg:border lg:border-brand-200/70 lg:bg-white/60 lg:p-5">

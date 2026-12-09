@@ -18,6 +18,7 @@ export function MyCalendar({
   holiday,
   hrefFor,
   legend = true,
+  changed,
 }: {
   dates: string[];
   shifts: Array<Shift | null>;
@@ -27,6 +28,8 @@ export function MyCalendar({
   hrefFor: (d: string) => string;
   /** แสดงคำอธิบายรหัสเวร (เฉพาะเวรที่มีในปฏิทินนี้) ด้านล่างในกรอบเดียวกัน */
   legend?: boolean;
+  /** วันที่เวรเปลี่ยน (จากแจ้งเตือน) → กรอบสีส้ม + เวรเดิม */
+  changed?: Map<string, string>;
 }) {
   const lead = dates.length ? isoWeekday(dates[0]) - 1 : 0;
   const used = [...new Map(shifts.filter((s): s is Shift => !!s).map((s) => [s.id, s])).values()].sort((a, b) => a.startTime.localeCompare(b.startTime));
@@ -44,6 +47,7 @@ export function MyCalendar({
         {dates.map((d, i) => {
           const s = shifts[i];
           const first = i === 0 || d.slice(8) === "01";
+          const chg = changed?.get(d);
           return (
             <Link
               key={d}
@@ -51,10 +55,10 @@ export function MyCalendar({
               scroll={false}
               className={cn(
                 "flex min-h-14 flex-col items-center gap-0.5 rounded-xl border px-0.5 pt-1 pb-1.5 transition",
-                d === selected ? "border-brand-600 bg-brand-50 ring-1 ring-brand-600" : "border-transparent hover:bg-brand-50/60",
+                d === selected ? "border-brand-600 bg-brand-50 ring-1 ring-brand-600" : chg !== undefined ? "border-amber-400 bg-amber-50 ring-1 ring-amber-400" : "border-transparent hover:bg-brand-50/60",
                 d < today && "opacity-55",
               )}
-              title={holiday.get(d)}
+              title={[holiday.get(d), chg !== undefined ? `เวรเปลี่ยน${chg ? ` · ${chg}` : ""}` : ""].filter(Boolean).join(" · ") || undefined}
             >
               <span
                 className={cn(
@@ -70,6 +74,7 @@ export function MyCalendar({
               ) : (
                 <span className="text-[11px] text-stone-300">หยุด</span>
               )}
+              {chg !== undefined && <span className="w-full truncate text-[9.5px] leading-tight text-amber-700">{chg.split(" · ")[0] || "เปลี่ยน"}</span>}
             </Link>
           );
         })}

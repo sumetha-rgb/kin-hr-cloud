@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { Fragment, useEffect, useRef, useState } from "react";
+import { releasePushBeforeLogout } from "@/lib/push-client";
 import { cn } from "@/lib/util";
 import { Avatar } from "./avatar";
 import { KinLogo } from "./brand";
@@ -231,7 +232,13 @@ export function Sidebar({
                 <span className="block text-xs text-brand-600">{user.role} · ดูโปรไฟล์</span>
               </span>
             </Link>
-            <form action={logoutAction}>
+            {/* ออกจากระบบ = หยุดแจ้งเตือนของบัญชีนี้บนเครื่องนี้ด้วย (เครื่องที่ใช้ร่วมกัน แจ้งเตือนของคนก่อนจะไม่เด้งให้คนถัดไปเห็น) */}
+            <form
+              action={async () => {
+                await releasePushBeforeLogout();
+                await logoutAction();
+              }}
+            >
               <button className="mt-1 w-full rounded-xl px-3 py-2 text-left text-sm text-stone-500 transition hover:bg-white hover:text-rose-700">ออกจากระบบ</button>
             </form>
           </div>

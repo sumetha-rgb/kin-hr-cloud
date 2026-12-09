@@ -7,6 +7,7 @@ import { DayStatusBadge } from "./attendance/status-badge";
 import { Avatar } from "@/components/avatar";
 import { BarChart, type BarDatum } from "@/components/bar-chart";
 import { Icon } from "@/components/icons";
+import { PushPrompt } from "@/components/push-prompt";
 import { Badge, Card, DesktopOnly, Flash, MobileList, MoreLink, Stat, Table } from "@/components/ui";
 import { pendingForUser } from "@/lib/approval";
 import { requireUser } from "@/lib/auth";
@@ -123,6 +124,8 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
   return (
     <>
       <Flash ok={sp.ok} error={sp.error} />
+      {/* ชวนเปิดแจ้งเตือนบนเครื่องนี้ (ตารางเวรเปลี่ยน ขอแลกเวร สลิป ใบลา) · แสดงเฉพาะเครื่องที่ยังไม่ได้เปิด */}
+      {user.employeeId && <PushPrompt />}
       {missedOut && (
         <Link
           href={`/requests/new?type=time_correction&kind=out&date=${missedOut}`}
