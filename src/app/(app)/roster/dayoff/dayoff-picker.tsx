@@ -4,6 +4,8 @@ import { useMemo, useState } from "react";
 import { cn } from "@/lib/util";
 
 type Kind = "must" | "prefer";
+/** คำขอหยุดของเพื่อนในแผนก (ทุกคนเห็นเหมือนกัน · หัวหน้าเป็นคนอนุมัติ) */
+export type OtherOff = { name: string; kind: Kind; approved: boolean };
 const WD = ["", "จ.", "อ.", "พ.", "พฤ.", "ศ.", "ส.", "อา."];
 const iso = (d: string) => ((new Date(d + "T00:00:00Z").getUTCDay() + 6) % 7) + 1;
 
@@ -27,8 +29,8 @@ export function DayOffPicker({
   holidays: Record<string, string>;
   initial: Record<string, Kind>;
   quota: { must: number; prefer: number };
-  /** เพื่อนที่ขอหยุดแต่ละวัน (ชื่อ) */
-  others: Record<string, string[]>;
+  /** เพื่อนที่ขอหยุดแต่ละวัน */
+  others: Record<string, OtherOff[]>;
   maxOff: number | null;
   locked: boolean;
   /** แบบธรรมดา (พยาบาล): ไม่แบ่งดำ/เทา · แตะ = ขอหยุด · แตะอีกครั้ง = ยกเลิก */
@@ -126,9 +128,8 @@ export function DayOffPicker({
                   <span className="text-[10px] font-semibold">{simple ? "ขอหยุด" : k === "must" ? "ดำ" : "เทา"}</span>
                 ) : full ? (
                   <span className="text-[10px] font-semibold text-rose-600">เต็ม</span>
-                ) : n > 0 ? (
-                  <span className="text-[10px] text-stone-500">หยุด {n}</span>
                 ) : null}
+                {n > 0 && <OffDots list={others[d]} simple={simple} light={!!k} />}
               </button>
             );
           })}
@@ -141,13 +142,97 @@ export function DayOffPicker({
             <b className="text-brand-900">{`${WD[iso(focus)]} ${Number(focus.slice(8))}/${Number(focus.slice(5, 7))}`}</b>
             {holidays[focus] && <span className="text-rose-600"> · {holidays[focus]}</span>}
             {" · "}
-            {others[focus]?.length ? `เพื่อนที่ขอหยุดวันนี้: ${others[focus].join(", ")}` : "ยังไม่มีเพื่อนขอหยุดวันนี้"}
+            {others[focus]?.length ? (
+              <>
+                เพื่อนที่ขอหยุดวันนี้:{" "}
+                {others[focus].map((o, i) => (
+                  <span key={i}>
+                    {i > 0 && ", "}
+                    <OffName o={o} simple={simple} />
+                  </span>
+                ))}
+              </>
+            ) : (
+              "ยังไม่มีเพื่อนขอหยุดวันนี้"
+            )}
             {isFull(focus) && !picks[focus] && <span className="font-medium text-rose-700"> · เต็มแล้ว เลือกวันอื่น</span>}
           </>
         ) : (
           simple ? `แตะวันที่อยากหยุด · แตะอีกครั้งเพื่อยกเลิก · เลือกได้ ${total} วัน` : `แตะวันที่ 1 ครั้ง = ดำ · 2 ครั้ง = เทา · 3 ครั้ง = ยกเลิก · เลือกได้ ${total} วัน`
         )}
       </div>
+
+      <OthersList dates={dates} others={others} simple={simple} />
+    </div>
+  );
+}
+
+const shortDate = (d: string) => `${WD[iso(d)]} ${Number(d.slice(8))}/${Number(d.slice(5, 7))}`;
+
+/** จุดใต้วันที่: 1 จุดต่อเพื่อน 1 คน · ดำ/เทา · จุดกลวง = ยังรอหัวหน้าอนุมัติ */
+function OffDots({ list, simple, light }: { list: OtherOff[]; simple: boolean; light: boolean }) {
+  const shown = list.slice(0, 4);
+  return (
+    <span className="mt-auto flex flex-wrap items-center justify-center gap-0.5" aria-label={`เพื่อนขอหยุด ${list.length} คน`}>
+      {shown.map((o, i) => (
+        <span
+          key={i}
+          className={cn(
+            "size-2 rounded-full border",
+            light ? "border-white" : simple || o.kind === "must" ? "border-stone-900" : "border-stone-400",
+            o.approved && (light ? "bg-white" : simple || o.kind === "must" ? "bg-stone-900" : "bg-stone-400"),
+          )}
+        />
+      ))}
+      {list.length > shown.length && <span className={cn("text-[9px] leading-none", light ? "text-white" : "text-stone-500")}>+{list.length - shown.length}</span>}
+    </span>
+  );
+}
+
+function OffName({ o, simple }: { o: OtherOff; simple: boolean }) {
+  return (
+    <span className="whitespace-nowrap">
+      <b className="font-medium text-stone-800">{o.name}</b>
+      {!simple && <span className={o.kind === "must" ? "text-stone-900" : "text-stone-500"}> ({o.kind === "must" ? "ดำ" : "เทา"})</span>}
+      <span className={o.approved ? "text-emerald-700" : "text-stone-400"}>{o.approved ? " อนุมัติแล้ว" : " รออนุมัติ"}</span>
+    </span>
+  );
+}
+
+/** รายการคำขอของเพื่อนทั้งรอบ — ทุกคนในแผนกเห็นเหมือนกัน */
+function OthersList({ dates, others, simple }: { dates: string[]; others: Record<string, OtherOff[]>; simple: boolean }) {
+  const days = dates.filter((d) => others[d]?.length);
+  return (
+    <div className="mt-4 rounded-3xl border border-brand-200/80 bg-white p-4 shadow-card">
+      <p className="text-sm font-semibold text-brand-900">เพื่อนในแผนกที่ขอหยุดรอบนี้</p>
+      <p className="mt-0.5 text-xs text-stone-500">
+        ทุกคนในแผนกเห็นรายการนี้เหมือนกัน หัวหน้าเป็นคนอนุมัติ · จุดทึบ = อนุมัติแล้ว · จุดกลวง = รออนุมัติ
+      </p>
+      {days.length ? (
+        <ul className="mt-3 divide-y divide-brand-100 text-sm">
+          {days.map((d) => (
+            <li key={d} className="flex gap-3 py-2">
+              <span className="w-16 shrink-0 font-medium tabular-nums text-brand-900">{shortDate(d)}</span>
+              <span className="flex min-w-0 flex-1 flex-wrap gap-x-3 gap-y-1">
+                {others[d].map((o, i) => (
+                  <span key={i} className="inline-flex items-center gap-1.5">
+                    <span
+                      className={cn(
+                        "size-2.5 shrink-0 rounded-full border",
+                        simple || o.kind === "must" ? "border-stone-900" : "border-stone-400",
+                        o.approved && (simple || o.kind === "must" ? "bg-stone-900" : "bg-stone-400"),
+                      )}
+                    />
+                    <OffName o={o} simple={simple} />
+                  </span>
+                ))}
+              </span>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p className="mt-3 rounded-2xl bg-stone-50 p-3 text-center text-sm text-stone-500">ยังไม่มีเพื่อนส่งคำขอหยุดในรอบนี้</p>
+      )}
     </div>
   );
 }

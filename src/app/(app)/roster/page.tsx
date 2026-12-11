@@ -182,7 +182,7 @@ export default async function RosterPage({
                 <span className="block font-semibold text-brand-900">วันหยุดที่พนักงานขอ รอบ {fmtMonth(cyc.year, cyc.month)}</span>
                 <span className="block text-sm text-stone-500">
                   {offPending ? `รอคุณอนุมัติ ${offPending} คน` : offPeople.length ? `ส่งแล้ว ${offPeople.length} คน` : "ยังไม่มีใครส่ง"} · ดำ = ต้องหยุดจริง · เทา = สลับได้ ·
-                  ในตารางมีจุดดำ/เทาบอกวันที่ขอหยุด
+                  ในตาราง ช่องสีดำ/เทา คือวันที่ขอหยุด
                 </span>
               </span>
               <Icon name="chevronRight" className="size-5 text-brand-400 transition group-open:rotate-90" />

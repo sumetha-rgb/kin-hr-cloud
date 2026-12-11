@@ -1,6 +1,6 @@
 import Link from "next/link";
 import type { Shift } from "@/db/schema";
-import { shiftShort, shiftTone } from "@/lib/roster";
+import { offBarTone, offChipTone, offTitle, offTone, shiftShort, shiftTone } from "@/lib/roster";
 import { fmtDate, isoWeekday, WEEKDAY_TH } from "@/lib/time";
 import { cn } from "@/lib/util";
 import type { RosterRow } from "./roster-grid";
@@ -173,8 +173,17 @@ export function DayList({ rows, dates, date, holiday, meId }: { rows: RosterRow[
             </div>
             <ul className="flex flex-wrap gap-1.5">
               {people.map((p) => (
-                <li key={p.id} className={cn("rounded-full px-2.5 py-1 text-[13px]", p.id === meId ? "bg-brand-700 font-semibold text-white" : "bg-brand-50 text-brand-900")}>
+                <li
+                  key={p.id}
+                  title={p.cells[i]?.off ? offTitle(p.cells[i].off!) : undefined}
+                  className={cn(
+                    "rounded-full px-2.5 py-1 text-[13px]",
+                    p.cells[i]?.off ? offChipTone(p.cells[i].off!) : p.id === meId ? "bg-brand-700 font-semibold text-white" : "bg-brand-50 text-brand-900",
+                    p.cells[i]?.off && p.id === meId && "font-semibold",
+                  )}
+                >
                   {p.id === meId ? `${p.name} (คุณ)` : p.name}
+                  {p.cells[i]?.off && <span className="ml-1 text-[11px] opacity-80">ขอหยุด</span>}
                 </li>
               ))}
             </ul>
@@ -205,7 +214,7 @@ export function DayEditor({ rows, dates, date, shifts }: { rows: RosterRow[]; da
               <span className="block truncate text-[15px] font-medium text-brand-900">{r.name}</span>
               <span className="block truncate text-xs text-stone-500">{r.sub}</span>
               {c.off && (
-                <span className={cn("mt-0.5 inline-block rounded-md px-1.5 text-[11px] font-medium text-white", c.off === "must" ? "bg-stone-900" : "bg-stone-400")}>
+                <span className={cn("mt-0.5 inline-block rounded-md px-1.5 text-[11px] font-medium", offChipTone(c.off))}>
                   {c.off === "must" ? "ขอหยุด · ดำ" : "ขอหยุด · เทา (สลับได้)"}
                 </span>
               )}
@@ -281,12 +290,12 @@ export function WeekGrid({
               </td>
               {r.cells.map((c, i) => (
                 <td key={dates[i]} className={cn("px-[1px] py-1", dates[i] === today && "bg-brand-50")}>
-                  {c.shift ? (
+                  {c.shift || c.off ? (
                     <span
-                      className={cn("block truncate rounded-md py-1 text-center text-[10px] font-semibold", shiftTone(c.shift))}
-                      title={`${c.shift.startTime}–${c.shift.endTime}`}
+                      className={cn("block truncate rounded-md py-1 text-center text-[10px] font-semibold", c.off ? offTone(c.off) : shiftTone(c.shift))}
+                      title={[c.off && offTitle(c.off), c.shift && `${c.shift.startTime}–${c.shift.endTime}`].filter(Boolean).join(" · ")}
                     >
-                      {shiftShort(c.shift)}
+                      {c.shift ? shiftShort(c.shift) : "หยุด"}
                     </span>
                   ) : (
                     <span className="block py-1 text-center text-[10px] text-stone-300">-</span>
@@ -359,8 +368,12 @@ export function MonthHeat({
               {r.cells.map((c, i) => (
                 <td key={dates[i]} className={cn("px-[1px] py-[3px]", isRedDay(dates[i], holiday) && "bg-rose-50/40")}>
                   <span
-                    className={cn("block h-5 rounded-[3px]", c.shift ? heatTone(c.shift) : "bg-stone-100", dates[i] === today && "ring-1 ring-brand-700")}
-                    title={`${fmtDate(dates[i])} · ${c.shift ? `${shiftShort(c.shift)} ${c.shift.startTime}–${c.shift.endTime}` : "หยุด"}`}
+                    className={cn(
+                      "block h-5 rounded-[3px]",
+                      c.off ? offBarTone(c.off) : c.shift ? heatTone(c.shift) : "bg-stone-100",
+                      dates[i] === today && "ring-1 ring-brand-700",
+                    )}
+                    title={`${fmtDate(dates[i])} · ${c.shift ? `${shiftShort(c.shift)} ${c.shift.startTime}–${c.shift.endTime}` : "หยุด"}${c.off ? ` · ${offTitle(c.off)}` : ""}`}
                   />
                 </td>
               ))}

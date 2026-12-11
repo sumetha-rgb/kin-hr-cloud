@@ -149,28 +149,22 @@ export function RosterEditor({
                   const changed = key(r, i) in changes;
                   return (
                     <td key={d} className={cn("relative p-0.5", d === today && "bg-brand-50/70")}>
-                      {c.o && (
-                        <span
-                          className={cn("absolute top-0 right-0 z-[1] size-2 rounded-full ring-1 ring-white", c.o === "must" ? "bg-stone-900" : "bg-stone-400")}
-                          title={c.o === "must" ? "ขอหยุด (ดำ · ต้องหยุดจริง)" : "ขอหยุด (เทา · สลับได้)"}
-                        />
-                      )}
                       <button
                         type="button"
                         onClick={(e) => {
                           const b = (e.currentTarget as HTMLElement).getBoundingClientRect();
                           setOpen({ r, i, x: Math.min(b.left, window.innerWidth - 200), y: b.bottom + 4 });
                         }}
-                        title={s ? `${s.label} ${s.time}` : valueOf(r, i) === "off" ? "หยุด" : "ไม่มีเวร (ไม่ต้องมาทำงาน)"}
+                        title={[c.o && (c.o === "must" ? "ขอหยุด (ดำ · ต้องหยุดจริง)" : "ขอหยุด (เทา · สลับได้)"), s ? `${s.label} ${s.time}` : valueOf(r, i) === "off" ? "หยุด" : "ไม่มีเวร (ไม่ต้องมาทำงาน)"].filter(Boolean).join(" · ")}
                         className={cn(
                           "block w-full truncate rounded-md py-1 text-center text-[11px] font-medium",
-                          s ? s.tone : valueOf(r, i) === "off" ? OFF_TONE : "border border-dashed border-stone-200 bg-white",
+                          c.o === "must" ? "bg-stone-900 text-red-500" : c.o === "prefer" ? "bg-stone-300 text-red-600" : s ? s.tone : valueOf(r, i) === "off" ? OFF_TONE : "border border-dashed border-stone-200 bg-white",
                           valueOf(r, i) && !changed && "ring-1 ring-brand-500",
                           changed && "ring-2 ring-amber-500",
                           c.o === "must" && s && "ring-2 ring-rose-500",
                         )}
                       >
-                        {s ? s.label : valueOf(r, i) === "off" ? "หยุด" : " "}
+                        {s ? s.label : valueOf(r, i) === "off" || c.o ? "หยุด" : " "}
                       </button>
                     </td>
                   );
@@ -240,7 +234,7 @@ export function RosterEditor({
 
       <div className="sticky bottom-3 z-20 mt-3 flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-white/90 p-2 backdrop-blur">
         <p className="px-2 text-xs text-stone-500">
-          กดที่ช่องเพื่อเลือกเวร · ช่องว่าง = ไม่มีเวร · กรอบส้ม = แก้แล้วยังไม่บันทึก · กรอบน้ำตาล = จัดไว้แล้ว · จุดดำ/เทา = พนักงานขอหยุด
+          กดที่ช่องเพื่อเลือกเวร · ช่องว่าง = ไม่มีเวร · กรอบส้ม = แก้แล้วยังไม่บันทึก · กรอบน้ำตาล = จัดไว้แล้ว · ช่องดำ/เทา = พนักงานขอหยุด (ยังแสดงเวรเดิม)
           {nChanged > 0 && <b className="ml-2 text-amber-700">แก้ไว้ {nChanged} ช่อง</b>}
         </p>
         <div className="flex gap-2">

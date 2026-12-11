@@ -10,7 +10,7 @@ import { Icon } from "@/components/icons";
 import { SubmitButton } from "@/components/submit-button";
 import { Badge, Card, Field, Flash, Input, PageHeader, SectionHeader } from "@/components/ui";
 import { requireUser } from "@/lib/auth";
-import { dayOffQuota, loadDayOffs } from "@/lib/dayoff";
+import { dayOffMap, dayOffQuota, loadDayOffs } from "@/lib/dayoff";
 import { effectiveMode, effectiveShiftId, loadRoster, rosterCells, rosterCycle, shiftShort, shiftTone } from "@/lib/roster";
 import { activeStaff } from "@/lib/scope";
 import { addDays, bkkDateStr, eachDate, fmtDate, fmtMonth, isoWeekday, WEEKDAY_TH } from "@/lib/time";
@@ -105,13 +105,17 @@ export default async function MyRoster({
   const weekDates = eachDate(weekStart, addDays(weekStart, 6));
   const minD = [cyc.start, today, weekStart].sort()[0];
   const maxD = [horizon, weekDates[6]].sort().at(-1)!;
-  const roster = await loadRoster(minD, maxD, [...new Set([me.id, ...team.map((x) => x.e.id)])]);
+  const teamIds = [...new Set([me.id, ...team.map((x) => x.e.id)])];
+  // คำขอหยุด (ดำ/เทา) ของทุกคนในทีม — ทุกคนเห็นเหมือนกัน (ช่องสีดำ/เทา) หัวหน้าเป็นคนอนุมัติ
+  const [roster, offRows] = await Promise.all([loadRoster(minD, maxD, teamIds), loadDayOffs(minD, maxD, teamIds)]);
+  const offs = dayOffMap(offRows);
+  const withOff = (id: number, ds: string[], cells: ReturnType<typeof rosterCells>) => cells.map((c, i) => ({ ...c, off: offs.get(id)?.get(ds[i]) }));
   const gridRows = team.map(({ e, pos }) => ({
     id: e.id,
     name: e.nickname ? `${e.firstName} (${e.nickname})` : `${e.firstName} ${e.lastName}`,
     sub: pos ?? "-",
     highlight: e.id === me.id,
-    cells: rosterCells(e, dates, roster, byId),
+    cells: withOff(e.id, dates, rosterCells(e, dates, roster, byId)),
   }));
 
   // คนทำงานตามกะประจำ: วันนักขัตฤกษ์ = หยุด (คนทำงานตามตารางเวร ถ้าจัดเวรไว้ต้องมาทำงาน)
@@ -147,7 +151,7 @@ export default async function MyRoster({
   const perDay = dates.map((_, i) => gridRows.filter((r) => r.cells[i]?.shift).length);
   const weekRows = team.map(({ e }, i) => ({
     ...gridRows[i],
-    cells: rosterCells(e, weekDates, roster, byId),
+    cells: withOff(e.id, weekDates, rosterCells(e, weekDates, roster, byId)),
   }));
   const who = gridRows.find((r) => String(r.id) === sp.who && r.id !== me.id);
   const usedShifts = allShifts.filter((s) => gridRows.some((r) => r.cells.some((c) => c.shift?.id === s.id)));
@@ -311,6 +315,18 @@ export default async function MyRoster({
               </div>
               <MyCalendar dates={dates} shifts={who.cells.map((c) => c.shift)} today={today} selected="" holiday={holiday} hrefFor={dayHref} />
             </div>
+          )}
+
+          {gridRows.some((r) => r.cells.some((c) => c.off)) && (
+            <p className="mb-3 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-stone-600">
+              <span className="inline-flex items-center gap-1.5">
+                <span className="rounded-md bg-stone-900 px-1.5 py-0.5 text-[11px] font-semibold text-red-500">ดำ</span>ขอหยุด ต้องหยุดจริง
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <span className="rounded-md bg-stone-300 px-1.5 py-0.5 text-[11px] font-semibold text-red-600">เทา</span>ขอหยุด สลับได้
+              </span>
+              <span className="text-stone-500">ทุกคนเห็นเหมือนกัน · หัวหน้าเป็นคนอนุมัติ</span>
+            </p>
           )}
 
           {tv === "day" && (

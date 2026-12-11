@@ -11,7 +11,7 @@ import { dayOffQuota, dayOffTeam, loadDayOffs, maxOffPerDay } from "@/lib/dayoff
 import { effectiveMode, rosterCycle } from "@/lib/roster";
 import { bkkDateStr, eachDate, fmtDate, fmtMonth } from "@/lib/time";
 import { saveDayOff } from "../actions";
-import { DayOffPicker } from "./dayoff-picker";
+import { DayOffPicker, type OtherOff } from "./dayoff-picker";
 
 export const metadata = { title: "ขอวันหยุดล่วงหน้า" };
 
@@ -60,8 +60,10 @@ export default async function DayOffPage({ searchParams }: { searchParams: Promi
   );
   const nameOf = new Map(team.members.map((m) => [m.id, m.name]));
   const mine = rows.filter((r) => r.employeeId === me.id);
-  const others: Record<string, string[]> = {};
-  for (const r of rows) if (r.employeeId !== me.id && r.status !== "rejected") (others[r.date] ??= []).push(nameOf.get(r.employeeId) ?? "");
+  const others: Record<string, OtherOff[]> = {};
+  for (const r of rows)
+    if (r.employeeId !== me.id && r.status !== "rejected") (others[r.date] ??= []).push({ name: nameOf.get(r.employeeId) ?? "", kind: r.kind, approved: r.status === "approved" });
+  for (const list of Object.values(others)) list.sort((x, y) => (x.kind === y.kind ? x.name.localeCompare(y.name, "th") : x.kind === "must" ? -1 : 1));
   const quota = dayOffQuota(me);
   const maxOff = maxOffPerDay(team.members.length, team.minOnDuty);
   const status = mine.some((r) => r.status === "approved") ? "approved" : mine.some((r) => r.status === "rejected") ? "rejected" : mine.length ? "pending" : "none";
@@ -150,7 +152,7 @@ export default async function DayOffPage({ searchParams }: { searchParams: Promi
                 แผนก {team.deptName} ต้องมีคนอยู่เวรอย่างน้อย <b>{team.minOnDuty} คน</b>ต่อวัน วันที่ขึ้นว่า &quot;เต็ม&quot; เลือกไม่ได้
               </>
             ) : (
-              " ตัวเลขใต้วันที่บอกว่ามีเพื่อนขอหยุดวันนั้นกี่คน"
+              " จุดใต้วันที่คือเพื่อนที่ขอหยุดวันนั้น (1 จุดต่อ 1 คน)"
             )}
           </p>
           <p className="text-xs text-stone-500">หัวหน้าอนุมัติแล้วคุณจะได้รับแจ้งเตือน วันที่ขอหยุดจะแสดงในตารางที่หัวหน้าใช้จัดเวร</p>

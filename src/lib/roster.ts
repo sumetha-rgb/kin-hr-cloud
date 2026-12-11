@@ -67,6 +67,14 @@ export function shiftTone(s: { startTime: string; endTime: string } | undefined 
   return "bg-emerald-100 text-emerald-800";
 }
 
+/** ช่องที่พนักงานขอหยุด (แบบตาราง Excel เดิม): ดำ = พื้นดำตัวแดง · เทา = พื้นเทาตัวแดง — ยังแสดงรหัสเวรเดิมถ้ายังจัดไว้ หัวหน้าเป็นคนตัดสินว่าจะให้หยุดไหม */
+export const offTone = (k: "must" | "prefer") => (k === "must" ? "bg-stone-900 text-red-500" : "bg-stone-300 text-red-600");
+/** ป้ายชื่อคนที่ขอหยุด (ตัวหนังสือยาว ใช้สีอ่านง่าย) */
+export const offChipTone = (k: "must" | "prefer") => (k === "must" ? "bg-stone-900 text-white" : "bg-stone-300 text-stone-900");
+/** แถบสีมุมมองเดือน (ไม่มีตัวอักษร) */
+export const offBarTone = (k: "must" | "prefer") => (k === "must" ? "bg-stone-900" : "bg-stone-300");
+export const offTitle = (k: "must" | "prefer") => (k === "must" ? "ขอหยุด (ดำ · ต้องหยุดจริง)" : "ขอหยุด (เทา · สลับได้)");
+
 /** รอบตารางเวร: วันที่ 26 ของเดือนก่อน ถึง 25 ของเดือนนี้ (ตามตาราง Excel ของฝ่ายการพยาบาลและสหวิชาชีพ) */
 export const ROSTER_CYCLE_START_DAY = 26;
 
