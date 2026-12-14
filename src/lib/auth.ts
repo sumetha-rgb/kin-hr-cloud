@@ -16,6 +16,10 @@ export type CurrentUser = {
   photoVersion: number | null;
   /** ต้องเปลี่ยนรหัสผ่านก่อนใช้งาน (เข้าสู่ระบบครั้งแรก หรือ HR ตั้งรหัสให้ใหม่) */
   mustChangePassword: boolean;
+  /** สิทธิ์ดูการเงิน (ดู lib/finance.ts) */
+  financeAccess: "none" | "branch" | "all";
+  /** สาขาของพนักงานที่ผูกกับบัญชีนี้ */
+  branchId: number | null;
 };
 
 /** ดึงผู้ใช้จาก DB ทุก request (role/สถานะล่าสุดเสมอ) — cache() กันยิงซ้ำใน request เดียว */
@@ -29,7 +33,9 @@ export const getCurrentUser = cache(async (): Promise<CurrentUser | null> => {
       role: users.role,
       active: users.active,
       mustChangePassword: users.mustChangePassword,
+      financeAccess: users.financeAccess,
       employeeId: users.employeeId,
+      branchId: employees.branchId,
       firstName: employees.firstName,
       lastName: employees.lastName,
       empStatus: employees.status,
@@ -51,6 +57,8 @@ export const getCurrentUser = cache(async (): Promise<CurrentUser | null> => {
     nickname: row.nickname,
     photoVersion: row.photoAt ? row.photoAt.getTime() : null,
     mustChangePassword: row.mustChangePassword,
+    financeAccess: row.financeAccess,
+    branchId: row.branchId,
   };
 });
 

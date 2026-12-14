@@ -54,7 +54,7 @@ export default async function AccountPage({ searchParams }: { searchParams: Prom
     u.employeeId ? db.select().from(employmentContracts).where(eq(employmentContracts.employeeId, u.employeeId)).orderBy(desc(employmentContracts.contractDate)) : Promise.resolve([]),
     // หัวหน้าที่อนุมัติคำขอจริง (รายคน หรือหัวหน้าแผนก) — ใช้หลักเดียวกับตอนส่งคำขอ
     u.employeeId
-      ? headOf(u.employeeId).then((id) => (id ? db.select().from(employees).where(eq(employees.id, id)).then((r) => r[0]) : undefined))
+      ? headOf(u.employeeId, true).then((id) => (id ? db.select().from(employees).where(eq(employees.id, id)).then((r) => r[0]) : undefined))
       : Promise.resolve(undefined),
   ]);
   // คนที่เลือกเป็นผู้อนุมัติแทนได้: หัวหน้างาน / HR / ผู้ดูแลระบบ (ต้องเห็นเมนูอนุมัติ)

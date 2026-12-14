@@ -63,6 +63,7 @@ export default async function DepartmentDetail({ params, searchParams }: { param
     if (r.e.id === dept.headEmployeeId) return { text: "ฝ่ายบุคคล (เป็นหัวหน้าเอง)", tone: "gray" as const };
     if (r.e.managerId && byId.get(r.e.managerId)) return { text: `${fullName(byId.get(r.e.managerId)!.e)} (หัวหน้ารายคน)`, tone: "blue" as const };
     if (head) return { text: fullName(head.e), tone: "green" as const };
+    if (dept.hrIsHead) return { text: "ฝ่ายบุคคล (HR)", tone: "green" as const };
     return { text: "ฝ่ายบุคคล (ยังไม่มีหัวหน้า)", tone: "amber" as const };
   };
 
@@ -99,18 +100,35 @@ export default async function DepartmentDetail({ params, searchParams }: { param
               </div>
               <Badge tone="green">{ROLE_LABEL[head.role ?? "employee"]}</Badge>
             </div>
+          ) : dept.hrIsHead ? (
+            <div className="flex items-center gap-4 rounded-2xl bg-emerald-50/60 p-4 ring-1 ring-emerald-100">
+              <span className="flex size-14 shrink-0 items-center justify-center rounded-full bg-emerald-600 text-white">
+                <Icon name="shield" className="size-7" />
+              </span>
+              <div className="min-w-0 flex-1">
+                <p className="text-lg font-semibold text-brand-900">ฝ่ายบุคคล (HR)</p>
+                <p className="text-sm text-stone-600">อนุมัติคำขอ ลา / OT / แก้เวลา ของทุกคนในแผนกนี้ ขั้นเดียวจบ</p>
+                <p className="mt-0.5 text-xs text-stone-500">ผู้อนุมัติ: {hrUsers.length ? hrUsers.map((h) => h.e.nickname || h.e.firstName).join(", ") : "-"}</p>
+              </div>
+              <Badge tone="green">HR</Badge>
+            </div>
           ) : (
             <p className="rounded-2xl bg-amber-50 px-4 py-3 text-sm text-amber-800 ring-1 ring-amber-200">ยังไม่มีหัวหน้าแผนก — คำขอของทุกคนในแผนกนี้ส่งตรงถึงฝ่ายบุคคล</p>
           )}
 
           <form action={setDepartmentHead} className="mt-4 space-y-2">
             <input type="hidden" name="deptId" value={dept.id} />
-            <span className="block text-sm font-medium text-brand-800">{head ? "เปลี่ยนหัวหน้าแผนก" : "ตั้งหัวหน้าแผนก"}</span>
+            <span className="block text-sm font-medium text-brand-800">{head || dept.hrIsHead ? "เปลี่ยนหัวหน้าแผนก" : "ตั้งหัวหน้าแผนก"}</span>
             <EmployeePicker name="headEmployeeId" options={pickerAll} placeholder="พิมพ์ชื่อ ชื่อเล่น หรือรหัส" />
             <div className="flex flex-wrap gap-2">
               <SubmitButton>{head ? "เปลี่ยนหัวหน้า" : "ตั้งเป็นหัวหน้า"}</SubmitButton>
-              {head && (
-                <SubmitButton name="remove" value="1" variant="ghost" confirm={`นำ ${fullName(head.e)} ออกจากหัวหน้าแผนก${dept.name}? คำขอของแผนกนี้จะส่งตรงถึงฝ่ายบุคคล`} confirmLabel="นำออก">
+              {!dept.hrIsHead && (
+                <SubmitButton name="hr" value="1" variant="secondary" confirm={`ให้ฝ่ายบุคคล (HR) เป็นหัวหน้าแผนก${dept.name}? คำขอ ลา / OT / แก้เวลา ของทุกคนในแผนกจะให้ HR อนุมัติขั้นเดียว`} confirmLabel="ตั้ง HR เป็นหัวหน้า">
+                  ให้ HR เป็นหัวหน้าแผนก
+                </SubmitButton>
+              )}
+              {(head || dept.hrIsHead) && (
+                <SubmitButton name="remove" value="1" variant="ghost" confirm={`นำ ${head ? fullName(head.e) : "ฝ่ายบุคคล (HR)"} ออกจากหัวหน้าแผนก${dept.name}? คำขอของแผนกนี้จะส่งตรงถึงฝ่ายบุคคล`} confirmLabel="นำออก">
                   นำหัวหน้าออก
                 </SubmitButton>
               )}
@@ -123,7 +141,7 @@ export default async function DepartmentDetail({ params, searchParams }: { param
         <Card title="ใครดูแลอะไร">
           <div className="space-y-4 text-sm">
             <div>
-              <p className="font-semibold text-brand-900">หัวหน้าแผนก · {head ? fullName(head.e) : <span className="text-amber-700">ยังไม่มี</span>}</p>
+              <p className="font-semibold text-brand-900">หัวหน้าแผนก · {head ? fullName(head.e) : dept.hrIsHead ? "ฝ่ายบุคคล (HR)" : <span className="text-amber-700">ยังไม่มี</span>}</p>
               <ul className="mt-1 list-disc space-y-0.5 pl-5 text-stone-600">
                 {DUTIES.map((d) => (
                   <li key={d}>{d}</li>

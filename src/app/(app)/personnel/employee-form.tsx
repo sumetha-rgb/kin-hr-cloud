@@ -107,6 +107,9 @@ export async function EmployeeForm({ employee: e, suggestedCode }: { employee?: 
           <Field label="วันที่พ้นสภาพ" hint="กรอกเมื่อลาออก">
             <DateInput name="endDate" defaultValue={e?.endDate ?? ""} />
           </Field>
+          <Field label="หมายเหตุการพ้นสภาพ" hint="เช่น ลาออก / เลิกจ้าง / หมดสัญญา">
+            <Input name="endNote" maxLength={200} defaultValue={e?.endNote ?? ""} />
+          </Field>
           <Field label="สาขา">
             <Select name="branchId" placeholder="- เลือก -" defaultValue={e?.branchId ?? ""} options={br.map((b) => ({ value: b.id, label: `${b.code} ${b.name}${b.active ? "" : " (ปิดใช้งาน)"}` }))} />
           </Field>
@@ -139,6 +142,7 @@ export async function EmployeeForm({ employee: e, suggestedCode }: { employee?: 
               options={mgr.filter((m) => m.id !== e?.id).map((m) => ({ id: m.id, code: m.code, name: fullName(m), nickname: m.nickname }))}
             />
             <span className="mt-1 block text-xs text-stone-500">เว้นว่างไว้ = ให้หัวหน้าแผนกอนุมัติ · ตั้งไว้เมื่อคนนี้ต้องให้คนอื่นอนุมัติแทน</span>
+            <Checkbox name="noHead" label="ไม่มีหัวหน้า — คำขอส่งตรงถึง HR" defaultChecked={e?.noHead ?? false} />
           </div>
         </div>
         <div className="mt-3">

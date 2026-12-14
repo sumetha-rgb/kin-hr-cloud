@@ -8,6 +8,7 @@ import { branches, departments, employees, payrollItems, payrollRuns, positions,
 import { Icon, type IconName } from "@/components/icons";
 import { PrintButton } from "@/components/print-button";
 import { requireUser } from "@/lib/auth";
+import { financeScope } from "@/lib/finance";
 import { getSettings } from "@/lib/payroll-run";
 import { fmtDate, fmtMonth } from "@/lib/time";
 import { cn, fmtMoney, fullName } from "@/lib/util";
@@ -72,8 +73,11 @@ function Lines({
 export default async function SlipPage({ params }: { params: Promise<{ id: string; employeeId: string }> }) {
   const u = await requireUser();
   const { id, employeeId } = await params;
-  const hr = u.role === "admin" || u.role === "hr";
-  if (!hr && u.employeeId !== Number(employeeId)) redirect("/payroll/my");
+  // ดูได้: ตัวเอง · สิทธิ์การเงินทุกสาขา · สิทธิ์เฉพาะสาขา (พนักงานสาขาเดียวกัน)
+  const scope = financeScope(u);
+  const self = u.employeeId === Number(employeeId);
+  const hr = !!scope;
+  if (!hr && !self) redirect("/payroll/my");
 
   const [row] = await db
     .select({ i: payrollItems, run: payrollRuns, e: employees, branch: branches.name, dept: departments.name, pos: positions.name })
@@ -85,6 +89,7 @@ export default async function SlipPage({ params }: { params: Promise<{ id: strin
     .leftJoin(positions, eq(employees.positionId, positions.id))
     .where(and(eq(payrollItems.runId, Number(id)), eq(payrollItems.employeeId, Number(employeeId))));
   if (!row || (!hr && row.run.status !== "finalized")) notFound();
+  if (!self && scope && !scope.all && row.e.branchId !== scope.branchId) notFound();
   const { i, run, e } = row;
   // ยอดสะสมตั้งแต่ต้นปีถึงงวดนี้ = งวดก่อนหน้าที่ปิดแล้ว + ยอดยกมา + งวดนี้
   const [company, [prev], [opening]] = await Promise.all([

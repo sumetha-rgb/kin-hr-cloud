@@ -65,6 +65,17 @@ export default async function PersonnelPage({ searchParams }: { searchParams: Pr
     );
   };
 
+  /** สถานะ: พ้นสภาพแสดงหมายเหตุ + วันที่สีแดง */
+  const StatusTag = ({ e }: { e: (typeof rows)[number]["e"] }) =>
+    e.status === "resigned" ? (
+      <span className="inline-flex flex-col items-start gap-0.5">
+        <Badge tone="red">{e.endNote || STATUS_LABEL.resigned}</Badge>
+        <span className="text-xs font-semibold whitespace-nowrap text-rose-600">{e.endDate ? fmtDate(e.endDate) : "ไม่ระบุวันที่"}</span>
+      </span>
+    ) : (
+      <Badge tone={e.status === "active" ? "green" : "blue"}>{STATUS_LABEL[e.status]}</Badge>
+    );
+
   return (
     <>
       <PageHeader
@@ -117,7 +128,7 @@ export default async function PersonnelPage({ searchParams }: { searchParams: Pr
                 <div className="text-sm text-stone-500">{branch ?? "-"}</div>
                 <LicenseFlag id={e.id} />
               </div>
-              <Badge tone={e.status === "active" ? "green" : e.status === "probation" ? "gold" : "gray"}>{STATUS_LABEL[e.status]}</Badge>
+              <StatusTag e={e} />
             </div>
           </MobileCard>
         ))}
@@ -125,7 +136,7 @@ export default async function PersonnelPage({ searchParams }: { searchParams: Pr
       <DesktopOnly>
         <Table head={["รหัส", "ชื่อ-สกุล", "สาขา", "แผนก / ตำแหน่ง", "เริ่มงาน", "สถานะ", "บัญชีผู้ใช้"]} empty={!rows.length}>
           {rows.map(({ e, branch, dept, pos, role, photoAt }) => (
-            <tr key={e.id} data-href={`/personnel/${e.id}`} className={rowTone(e.id)}>
+            <tr key={e.id} data-href={`/personnel/${e.id}`} className={e.status === "resigned" ? "bg-rose-50/50" : rowTone(e.id)}>
               <td>
                 <Link href={`/personnel/${e.id}`} className="font-medium text-brand-600">
                   {e.code}
@@ -149,7 +160,7 @@ export default async function PersonnelPage({ searchParams }: { searchParams: Pr
               </td>
               <td>{fmtDate(e.startDate)}</td>
               <td>
-                <Badge tone={e.status === "active" ? "green" : e.status === "probation" ? "blue" : "gray"}>{STATUS_LABEL[e.status]}</Badge>
+                <StatusTag e={e} />
               </td>
               <td>{role ? ROLE_LABEL[role] : <span className="text-xs text-amber-600">ยังไม่มี</span>}</td>
             </tr>

@@ -168,7 +168,7 @@ export function Select({
   ...props
 }: React.SelectHTMLAttributes<HTMLSelectElement> & { options: Array<{ value: string | number; label: string }>; placeholder?: string }) {
   return (
-    <select {...props} className={fieldClass(props.className)}>
+    <select {...props} className={cn("kin-select", fieldClass(props.className))}>
       {placeholder !== undefined && <option value="">{placeholder}</option>}
       {options.map((o) => (
         <option key={o.value} value={o.value}>

@@ -8,6 +8,7 @@ import { after } from "next/server";
 import { navCounts } from "@/lib/nav-badges";
 import { maybeRunDailyJobs } from "@/lib/daily-jobs";
 import { requireUser } from "@/lib/auth";
+import { financeScope } from "@/lib/finance";
 import { ROLE_LABEL } from "@/lib/util";
 import { logout } from "../login/actions";
 
@@ -17,6 +18,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   after(maybeRunDailyJobs);
   const hr = user.role === "admin" || user.role === "hr";
   const mgr = hr || user.role === "manager";
+  const finance = financeScope(user);
   // ดึงตัวเลขบนเมนูทั้งหมดพร้อมกันในรอบเดียว (ไม่ cache — เห็นตัวเลขล่าสุดเสมอ) · หน้าจอเช็กซ้ำเองทุก 2 นาทีผ่าน /api/badges
   // เมนู "ตารางเวร" เฉพาะคนที่ทำงานตามตารางเวร (พยาบาล ผู้ช่วย วิชาชีพ Part time) — คนทำงานตามกะประจำไม่ต้องมี
   const [counts, [me]] = await Promise.all([
@@ -127,13 +129,22 @@ export default async function AppLayout({ children }: { children: React.ReactNod
           { ...personnel, badge: licenseDue.n, sub: licenseDue.n ? "ใบอนุญาตใกล้หมดอายุ" : personnel.sub },
           { href: "/contracts", label: "สัญญาจ้าง", sub: "ออกสัญญาตามแม่แบบตำแหน่ง", icon: "document", section: MANAGE },
           { href: "/certificates", label: "หนังสือรับรอง", sub: "ออกหนังสือให้พนักงาน", icon: "document", badge: certPending.n, section: MANAGE },
+        ]
+      : []),
+    // เงินเดือน: ตามสิทธิ์ดูการเงิน (lib/finance.ts) ไม่ใช่ตามบทบาท HR
+    ...(finance
+      ? [
           {
             href: "/payroll",
             label: "เงินเดือน",
-            sub: "งวดเงินเดือน โบนัส OT ภาษี",
+            sub: finance.all ? "งวดเงินเดือน โบนัส OT ภาษี" : finance.edit ? "เฉพาะสาขาของฉัน" : "สาขาของฉัน · ดูอย่างเดียว",
             icon: "money",
             section: MANAGE,
           },
+        ]
+      : []),
+    ...(hr
+      ? [
           {
             href: "/warnings",
             label: "ใบเตือน",
@@ -164,6 +175,8 @@ export default async function AppLayout({ children }: { children: React.ReactNod
           },
         ]
       : []),
+    // ระบบอื่นของ KIN — ทุกคนเห็น เปิดในแท็บใหม่ (เข้าระบบให้อัตโนมัติเมื่อตั้ง STOCK_SSO_SECRET แล้ว)
+    { href: "/go/stock", label: "จัดสต็อก", sub: "KIN Stock · เบิกของ ขอซื้อ", icon: "box", external: true, section: "ระบบอื่นของ KIN" },
   ];
 
   // แถบล่างมือถือ: ปุ่มสแกนนิ้วอยู่กลาง (ช่องที่ 3)

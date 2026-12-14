@@ -1,0 +1,1 @@
+ALTER TABLE "users" ADD COLUMN "finance_access" text DEFAULT 'none' NOT NULL;

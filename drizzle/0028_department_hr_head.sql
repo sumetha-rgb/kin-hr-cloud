@@ -1,0 +1,1 @@
+ALTER TABLE "departments" ADD COLUMN "hr_is_head" boolean DEFAULT false NOT NULL;

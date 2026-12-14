@@ -183,6 +183,27 @@
       "when": 1796376829966,
       "tag": "0025_day_off_simple",
       "breakpoints": true
+    },
+    {
+      "idx": 26,
+      "version": "7",
+      "when": 1797237706237,
+      "tag": "0026_employee_end_and_approval",
+      "breakpoints": true
+    },
+    {
+      "idx": 27,
+      "version": "7",
+      "when": 1797239132613,
+      "tag": "0027_finance_access",
+      "breakpoints": true
+    },
+    {
+      "idx": 28,
+      "version": "7",
+      "when": 1797239568614,
+      "tag": "0028_department_hr_head",
+      "breakpoints": true
     }
   ]
 }

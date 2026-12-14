@@ -12,6 +12,9 @@ import { bkkDateStr } from "./time";
  *  - ไม่มีหัวหน้า (แผนกยังไม่ตั้ง / ผู้ยื่นเป็นหัวหน้าเอง) → ส่งตรงถึง HR
  *  - HR ข้ามขั้นหัวหน้าไม่ได้ (เว้นแต่ HR เป็นหัวหน้าของคนนั้นเอง)
  * หัวหน้า = "หัวหน้างาน" ที่ตั้งรายคน (ถ้ามี) มิฉะนั้นใช้หัวหน้าแผนก
+ *  - พนักงานที่ตั้ง "ไม่มีหัวหน้า" (noHead) → ส่งตรงถึง HR ทุกเรื่อง
+ *  - หัวหน้าที่ตั้ง "ให้ HR อนุมัติแทน" (hrApprovesTeam) → คำขอ ลา/OT/แก้เวลา ของลูกทีมส่งตรงถึง HR
+ *    (เรื่องตารางเวร แลกเวร วันหยุด ยังเป็นของหัวหน้าคนนั้นตามเดิม)
  */
 export type Stage = "head" | "hr" | "done";
 export const HEAD_IS_FINAL = new Set(["ot"]);
@@ -20,19 +23,36 @@ type EmpLite = {
   id: number;
   managerId: number | null;
   departmentId: number | null;
+  noHead?: boolean | null;
 };
 
-/** หัวหน้าขั้นที่ 1 จากข้อมูลที่ join มาแล้ว (ไม่ใช่ตัวผู้ยื่นเอง) */
-export function headFrom(emp: EmpLite, deptHead: number | null | undefined): number | null {
-  return headSource(emp, deptHead).headId;
+/** หัวหน้าขั้นที่ 1 จากข้อมูลที่ join มาแล้ว (ไม่ใช่ตัวผู้ยื่นเอง) · skip = หัวหน้าที่ให้ HR อนุมัติแทน (ใช้กับคำขอ) */
+export function headFrom(emp: EmpLite, deptHead: number | null | undefined, skip?: Set<number>): number | null {
+  return headSource(emp, deptHead, skip).headId;
 }
 
-/** หัวหน้าขั้นที่ 1 + ที่มา: person = ตั้งรายคน · dept = หัวหน้าแผนก · none = ไม่มี (ส่งตรงถึง HR) */
-export type HeadSource = "person" | "dept" | "none";
-export function headSource(emp: EmpLite, deptHead: number | null | undefined): { headId: number | null; source: HeadSource } {
-  if (emp.managerId && emp.managerId !== emp.id) return { headId: emp.managerId, source: "person" };
-  if (deptHead && deptHead !== emp.id) return { headId: deptHead, source: "dept" };
-  return { headId: null, source: "none" };
+/** หัวหน้าขั้นที่ 1 + ที่มา: person = ตั้งรายคน · dept = หัวหน้าแผนก · hr = หัวหน้าให้ HR อนุมัติแทน · none = ไม่มี (ส่งตรงถึง HR) */
+export type HeadSource = "person" | "dept" | "hr" | "none";
+export function headSource(
+  emp: EmpLite,
+  deptHead: number | null | undefined,
+  skip?: Set<number>,
+): { headId: number | null; source: HeadSource; skippedHeadId?: number } {
+  if (emp.noHead) return { headId: null, source: "none" };
+  const raw =
+    emp.managerId && emp.managerId !== emp.id
+      ? { headId: emp.managerId, source: "person" as const }
+      : deptHead && deptHead !== emp.id
+        ? { headId: deptHead, source: "dept" as const }
+        : { headId: null, source: "none" as const };
+  if (raw.headId && skip?.has(raw.headId)) return { headId: null, source: "hr", skippedHeadId: raw.headId };
+  return raw;
+}
+
+/** หัวหน้าที่ตั้งให้ HR อนุมัติคำขอของลูกทีมแทน */
+export async function hrApprovedHeads(): Promise<Set<number>> {
+  const rows = await db.select({ id: employees.id }).from(employees).where(eq(employees.hrApprovesTeam, true));
+  return new Set(rows.map((r) => r.id));
 }
 
 /**
@@ -50,19 +70,23 @@ export async function promoteHeads(employeeIds: Array<number | null | undefined>
   return up.length;
 }
 
-/** หัวหน้าขั้นที่ 1 ของพนักงานคนนี้ (อ่านจากฐานข้อมูล) */
-export async function headOf(employeeId: number): Promise<number | null> {
-  const [row] = await db
-    .select({
-      id: employees.id,
-      managerId: employees.managerId,
-      departmentId: employees.departmentId,
-      deptHead: departments.headEmployeeId,
-    })
-    .from(employees)
-    .leftJoin(departments, eq(employees.departmentId, departments.id))
-    .where(eq(employees.id, employeeId));
-  return row ? headFrom(row, row.deptHead) : null;
+/** หัวหน้าขั้นที่ 1 ของพนักงานคนนี้ (อ่านจากฐานข้อมูล) · forRequests = ใช้กับคำขอ ลา/OT/แก้เวลา (ข้ามหัวหน้าที่ให้ HR อนุมัติแทน) */
+export async function headOf(employeeId: number, forRequests = false): Promise<number | null> {
+  const [[row], skip] = await Promise.all([
+    db
+      .select({
+        id: employees.id,
+        managerId: employees.managerId,
+        departmentId: employees.departmentId,
+        noHead: employees.noHead,
+        deptHead: departments.headEmployeeId,
+      })
+      .from(employees)
+      .leftJoin(departments, eq(employees.departmentId, departments.id))
+      .where(eq(employees.id, employeeId)),
+    forRequests ? hrApprovedHeads() : undefined,
+  ]);
+  return row ? headFrom(row, row.deptHead, skip) : null;
 }
 
 /** ผู้อนุมัติแทนที่ยังมีผลวันนี้: Map<หัวหน้า, ผู้อนุมัติแทน> (หัวหน้าตั้งเองระหว่างลา) */
@@ -75,8 +99,8 @@ export async function actingMap(): Promise<Map<number, number>> {
 }
 
 /** หัวหน้าขั้นที่ 1 + ผู้อนุมัติแทน (ถ้าหัวหน้าตั้งไว้และยังไม่หมดเวลา) */
-export async function approversOf(employeeId: number): Promise<{ headId: number | null; actingId: number | null }> {
-  const headId = await headOf(employeeId);
+export async function approversOf(employeeId: number, forRequests = false): Promise<{ headId: number | null; actingId: number | null }> {
+  const headId = await headOf(employeeId, forRequests);
   if (!headId) return { headId, actingId: null };
   const acting = (await actingMap()).get(headId) ?? null;
   return { headId, actingId: acting && acting !== employeeId ? acting : null };
@@ -104,9 +128,9 @@ export function canDecide(
 
 /** คำขอที่รออยู่ทั้งหมด + ขั้นปัจจุบัน + หัวหน้าที่ต้องอนุมัติ (ใช้คัดว่ารอใคร) */
 export async function pendingWithStage() {
-  const [rows, acting] = await Promise.all([pendingRows(), actingMap()]);
+  const [rows, acting, skip] = await Promise.all([pendingRows(), actingMap(), hrApprovedHeads()]);
   return rows.map((x) => {
-    const headId = headFrom(x.e, x.deptHead);
+    const headId = headFrom(x.e, x.deptHead, skip);
     const a = headId ? (acting.get(headId) ?? null) : null;
     return { ...x, headId, actingId: a && a !== x.e.id ? a : null, stage: stageOf(x.r, headId) };
   });

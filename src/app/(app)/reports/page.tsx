@@ -5,13 +5,15 @@ import { DateInput } from "@/components/date-time-input";
 import { Card, Field, PageHeader, Select, Table, btn } from "@/components/ui";
 import { requireRole } from "@/lib/auth";
 import { loadAttendance } from "@/lib/attendance-data";
+import { isFinanceAll } from "@/lib/finance";
 import { bkkDateStr, fmtDate, fmtMonth, monthRange } from "@/lib/time";
 import { fullName } from "@/lib/util";
 
 export const metadata = { title: "รายงาน" };
 
 export default async function ReportsPage({ searchParams }: { searchParams: Promise<{ start?: string; end?: string }> }) {
-  await requireRole("admin", "hr");
+  const u = await requireRole("admin", "hr");
+  const money = isFinanceAll(u); // รายงานเงินเดือน: เฉพาะคนที่มีสิทธิ์การเงินทุกสาขา
   const sp = await searchParams;
   const today = bkkDateStr();
   const [y, m] = today.split("-").map(Number);
@@ -21,7 +23,7 @@ export default async function ReportsPage({ searchParams }: { searchParams: Prom
   const end = valid(sp.end) && sp.end! >= start ? sp.end! : today < def.end ? today : def.end;
 
   const [runs, att] = await Promise.all([
-    db.select().from(payrollRuns).orderBy(desc(payrollRuns.year), desc(payrollRuns.month)),
+    money ? db.select().from(payrollRuns).orderBy(desc(payrollRuns.year), desc(payrollRuns.month)) : Promise.resolve([]),
     loadAttendance({ start, end, includeResigned: true }),
   ]);
   const runOptions = runs.map((r) => ({ value: r.id, label: fmtMonth(r.year, r.month) + (r.status === "draft" ? " (ร่าง)" : "") }));
@@ -48,6 +50,7 @@ export default async function ReportsPage({ searchParams }: { searchParams: Prom
             </div>
           </form>
         </Card>
+        {money && (
         <Card title="รายงานเงินเดือน">
           {runs.length === 0 ? (
             <p className="text-sm text-stone-500">ยังไม่มีงวดเงินเดือน</p>
@@ -68,6 +71,7 @@ export default async function ReportsPage({ searchParams }: { searchParams: Prom
             </form>
           )}
         </Card>
+        )}
         <Card title="รายงานอื่น ๆ">
           <form action="/api/reports/leave" className="mb-3 flex items-end gap-2">
             <Field label="สรุปการลา ปี">

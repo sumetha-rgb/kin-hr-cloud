@@ -1,4 +1,4 @@
-import { asc, eq } from "drizzle-orm";
+import { and, asc, eq } from "drizzle-orm";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import Decimal from "decimal.js";
@@ -7,13 +7,15 @@ import { employees, payrollItems, payrollRuns } from "@/db/schema";
 import { Icon } from "@/components/icons";
 import { SubmitButton } from "@/components/submit-button";
 import { Badge, Flash, PageHeader, Stat, Table, btn } from "@/components/ui";
-import { requireRole } from "@/lib/auth";
+import { financeWhere, requireFinance } from "@/lib/finance";
 import { fmtDateTime, fmtMonth } from "@/lib/time";
 import { fmtMoney, fullName } from "@/lib/util";
 import { adjustItem, deleteRun, finalizeRun, recalcRun, reopenRun } from "../actions";
 
 export default async function RunPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ ok?: string; error?: string }> }) {
-  const u = await requireRole("admin", "hr");
+  const { u, scope } = await requireFinance();
+  const edit = scope.edit; // ผู้จัดการสาขา = ดูอย่างเดียว · ฝ่ายบุคคลสาขา = ใส่ข้อมูลได้เฉพาะคนในสาขา
+  const all = scope.all; // ปิดงวด ลบงวด และไฟล์รวมทั้งบริษัท = เฉพาะสิทธิ์ทุกสาขา
   const { id } = await params;
   const sp = await searchParams;
   const [run] = await db
@@ -25,23 +27,24 @@ export default async function RunPage({ params, searchParams }: { params: Promis
     .select({ i: payrollItems, e: employees })
     .from(payrollItems)
     .innerJoin(employees, eq(payrollItems.employeeId, employees.id))
-    .where(eq(payrollItems.runId, run.id))
+    .where(and(eq(payrollItems.runId, run.id), financeWhere(scope)))
     .orderBy(asc(employees.code));
   const total = (k: keyof typeof payrollItems.$inferSelect) => items.reduce((a, { i }) => a.plus(String(i[k] ?? 0)), new Decimal(0));
-  const draft = run.status === "draft";
+  const draft = run.status === "draft" && edit;
 
   return (
     <>
       <PageHeader
         title={`เงินเดือน ${fmtMonth(run.year, run.month)}`}
-        subtitle={`คำนวณล่าสุด ${fmtDateTime(run.calculatedAt)}${run.finalizedAt ? ` · ปิดงวด ${fmtDateTime(run.finalizedAt)}` : ""}`}
+        subtitle={`${all ? "" : `เฉพาะสาขาของคุณ${edit ? "" : " · ดูอย่างเดียว"}${run.status === "draft" ? " · ฉบับร่าง ตัวเลขอาจเปลี่ยน" : ""} · `}คำนวณล่าสุด ${fmtDateTime(run.calculatedAt)}${run.finalizedAt ? ` · ปิดงวด ${fmtDateTime(run.finalizedAt)}` : ""}`}
         actions={
-          <>
+          edit && <>
             {draft && (
               <Link href={`/payroll/bonus?run=${run.id}`} className={btn.secondary}>
                 จ่ายโบนัส
               </Link>
             )}
+            {all && <>
             <a href={`/api/reports/payroll?runId=${run.id}`} className={btn.secondary}>
               ไฟล์ Excel
             </a>
@@ -54,22 +57,27 @@ export default async function RunPage({ params, searchParams }: { params: Promis
             <a href={`/api/reports/pnd1?runId=${run.id}`} className={btn.secondary}>
               ภ.ง.ด.1
             </a>
+            </>}
             {draft ? (
               <>
                 <form action={recalcRun}>
                   <input type="hidden" name="id" value={run.id} />
                   <SubmitButton variant="secondary">คำนวณใหม่</SubmitButton>
                 </form>
-                <form action={finalizeRun}>
-                  <input type="hidden" name="id" value={run.id} />
-                  <SubmitButton confirm="ปิดงวดแล้วจะแก้ไขไม่ได้ และพนักงานจะเห็นสลิป ยืนยัน?">ปิดงวด</SubmitButton>
-                </form>
-                <form action={deleteRun}>
-                  <input type="hidden" name="id" value={run.id} />
-                  <SubmitButton variant="ghost" confirm="ลบงวดนี้?">
-                    ลบ
-                  </SubmitButton>
-                </form>
+                {all && (
+                  <>
+                    <form action={finalizeRun}>
+                      <input type="hidden" name="id" value={run.id} />
+                      <SubmitButton confirm="ปิดงวดแล้วจะแก้ไขไม่ได้ และพนักงานจะเห็นสลิป ยืนยัน?">ปิดงวด</SubmitButton>
+                    </form>
+                    <form action={deleteRun}>
+                      <input type="hidden" name="id" value={run.id} />
+                      <SubmitButton variant="ghost" confirm="ลบงวดนี้?">
+                        ลบ
+                      </SubmitButton>
+                    </form>
+                  </>
+                )}
               </>
             ) : (
               u.role === "admin" && (
@@ -215,7 +223,7 @@ export default async function RunPage({ params, searchParams }: { params: Promis
           );
         })}
       </Table>
-      {!draft && (
+      {run.status === "finalized" && (
         <p className="mt-3">
           <Badge tone="green">ปิดงวดแล้ว</Badge> <span className="text-sm text-stone-500">พนักงานดูสลิปได้ที่เมนู “สลิปเงินเดือน”</span>
         </p>

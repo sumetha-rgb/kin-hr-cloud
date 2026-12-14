@@ -66,6 +66,8 @@ export async function createRequest(fd: FormData) {
       loadRoster(v.startDate, v.endDate, [empId]),
     ]);
     if (!lt) return fail(P, "ไม่พบประเภทการลา");
+    // ลาอื่นๆ (ลาบวช อบรม ฯลฯ) ต้องบอกเหตุผล ให้หัวหน้า/HR รู้ว่าลาเรื่องอะไร
+    if (lt.code === "OL" && !String(fd.get("reason") ?? "").trim()) return fail(P, "ลาอื่นๆ กรุณาระบุเหตุผล เช่น ลาบวช ไปอบรม");
     const myRoster = roster.get(empId);
     const holSet = new Set(hol.map((h) => h.date));
     const shift = emp?.shift ?? DEFAULT_SHIFT;
@@ -139,7 +141,7 @@ export async function createRequest(fd: FormData) {
 
   // แจ้งผู้อนุมัติขั้นแรก: หัวหน้า (รายคน/หัวหน้าแผนก) — ถ้าไม่มีหัวหน้า ส่งตรงถึง HR
   // หัวหน้า + ผู้อนุมัติแทน (ถ้าหัวหน้าลาอยู่) ได้รับแจ้งทั้งคู่
-  const { headId, actingId } = await approversOf(empId);
+  const { headId, actingId } = await approversOf(empId, true);
   const approvers = headId ? [...(await userIdsOfEmployees([headId, ...(actingId ? [actingId] : [])])).values()] : await hrUserIds(u.id);
   await notify(approvers, {
     kind: "request_new",
@@ -170,7 +172,7 @@ export async function decideRequest(fd: FormData) {
 
   const [r] = await db.select().from(requests).where(eq(requests.id, id));
   if (!r || r.status !== "pending") return fail(P, "คำขอนี้ถูกดำเนินการไปแล้ว");
-  const { headId, actingId } = await approversOf(r.employeeId);
+  const { headId, actingId } = await approversOf(r.employeeId, true);
   const stage = stageOf(r, headId);
   if (!canDecide(u, r, headId, actingId)) {
     return fail(P, stage === "head" ? "คำขอนี้ต้องให้หัวหน้าของพนักงานอนุมัติก่อน" : "คุณไม่มีสิทธิ์อนุมัติคำขอนี้");

@@ -9,6 +9,7 @@ import { employeeLicenses, employees, users, webauthnCredentials } from "@/db/sc
 import { promoteHeads } from "@/lib/approval";
 import { audit } from "@/lib/audit";
 import { requireRole } from "@/lib/auth";
+import { isFinanceAll } from "@/lib/finance";
 import { parseForm, zBool, zDate, zMoney, zOptInt } from "@/lib/form";
 import { withMsg } from "@/lib/util";
 
@@ -37,6 +38,8 @@ const employeeSchema = z.object({
   shiftId: zOptInt,
   attendanceMode: z.enum(["shift", "roster", "exempt"]).default("shift"),
   managerId: zOptInt,
+  noHead: zBool,
+  endNote: z.string().max(200).optional(),
   payType: z.enum(["monthly", "daily"]),
   baseSalary: zMoney,
   monthlyAllowance: zMoney,
@@ -73,6 +76,7 @@ export async function saveEmployee(fd: FormData) {
   if (!r.ok) return fail(P, r.error);
   const { id: _id, ...v } = r.data;
   if (id && v.managerId === id) return fail(P, "หัวหน้างานต้องไม่ใช่ตัวเอง");
+  if (v.noHead) v.managerId = undefined; // ไม่มีหัวหน้า → ไม่ใช้หัวหน้ารายคนด้วย
   if (v.status === "resigned" && !v.endDate) return fail(P, "กรุณาระบุวันที่พ้นสภาพ");
 
   const values = Object.fromEntries(Object.entries(v).map(([k, val]) => [k, val === undefined ? null : val])) as typeof v;
@@ -121,6 +125,10 @@ export async function saveAccount(fd: FormData) {
 
   const [existing] = await db.select().from(users).where(eq(users.employeeId, empId));
   if (existing?.role === "admin" && u.role !== "admin") return fail(P, "แก้ไขบัญชีผู้ดูแลระบบไม่ได้");
+  // สิทธิ์ดูการเงิน: แก้ได้เฉพาะคนที่มีสิทธิ์การเงินทุกสาขา (คนอื่นส่งค่ามาก็ไม่สนใจ)
+  const fa = String(fd.get("financeAccess") ?? "");
+  const financeAccess = isFinanceAll(u) && (fa === "none" || fa === "branch" || fa === "all") ? fa : undefined;
+  if (financeAccess && existing && existing.id === u.id && financeAccess !== "all" && u.role !== "admin") return fail(P, "ลดสิทธิ์การเงินของตัวเองไม่ได้ — ให้คนอื่นที่มีสิทธิ์ทุกสาขาทำ");
   const [dup] = await db
     .select({ id: users.id })
     .from(users)
@@ -134,15 +142,16 @@ export async function saveAccount(fd: FormData) {
         username: v.username,
         role: v.role,
         active: v.active,
+        ...(financeAccess ? { financeAccess } : {}),
         ...(v.password ? { passwordHash: await bcrypt.hash(v.password, 12), mustChangePassword: true } : {}),
       })
       .where(eq(users.id, existing.id));
-    await audit(u.id, v.password ? "update_with_password" : "update", "user", existing.id, { role: v.role, active: v.active });
+    await audit(u.id, v.password ? "update_with_password" : "update", "user", existing.id, { role: v.role, active: v.active, financeAccess });
   } else {
     if (!v.password) return fail(P, "กรุณาตั้งรหัสผ่านเริ่มต้น");
     const [row] = await db
       .insert(users)
-      .values({ username: v.username, role: v.role, active: v.active, employeeId: empId, passwordHash: await bcrypt.hash(v.password, 12), mustChangePassword: true })
+      .values({ username: v.username, role: v.role, active: v.active, employeeId: empId, ...(financeAccess ? { financeAccess } : {}), passwordHash: await bcrypt.hash(v.password, 12), mustChangePassword: true })
       .returning({ id: users.id });
     await audit(u.id, "create", "user", row.id, { role: v.role });
   }
@@ -214,4 +223,33 @@ export async function resetPasswordToId(fd: FormData) {
   await audit(u.id, "unlock", "user", row.username!, { userId: row.userId, reason: "reset_password" });
   await audit(u.id, "reset_password", "user", row.userId);
   redirect(withMsg(P, { ok: `รีเซ็ตรหัสผ่านแล้ว — บอกพนักงานให้เข้าด้วยชื่อผู้ใช้ ${row.username} และรหัส 5 ตัวท้ายบัตรประชาชน ระบบจะให้ตั้งรหัสใหม่ทันที` }));
+}
+
+/** ปิดการใช้งานระบบ (ลาออก / เลิกจ้าง / หมดสัญญา): สถานะพ้นสภาพ + วันที่ + หมายเหตุ + ระงับบัญชีเข้าใช้ทันที */
+export async function deactivateEmployee(fd: FormData) {
+  const u = await requireRole("admin", "hr");
+  const empId = Number(fd.get("employeeId"));
+  const P = `/personnel/${empId}`;
+  const endDate = String(fd.get("endDate") ?? "").trim();
+  const note = String(fd.get("endNote") ?? "").trim().slice(0, 200) || null;
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(endDate)) return fail(P, "กรุณาระบุวันที่พ้นสภาพ");
+  if (u.employeeId === empId) return fail(P, "ปิดการใช้งานบัญชีของตัวเองไม่ได้");
+  const [e] = await db.select({ id: employees.id, startDate: employees.startDate }).from(employees).where(eq(employees.id, empId));
+  if (!e) return fail("/personnel", "ไม่พบพนักงาน");
+  if (endDate < e.startDate) return fail(P, "วันที่พ้นสภาพต้องไม่ก่อนวันเริ่มงาน");
+  await db.update(employees).set({ status: "resigned", endDate, endNote: note }).where(eq(employees.id, empId));
+  await db.update(users).set({ active: false }).where(eq(users.employeeId, empId));
+  await audit(u.id, "deactivate", "employee", empId, { endDate, note });
+  redirect(withMsg(P, { ok: "ปิดการใช้งานแล้ว — พนักงานเข้าระบบไม่ได้ตั้งแต่ตอนนี้" }));
+}
+
+/** เปิดใช้งานอีกครั้ง (ปิดผิดคน / กลับมาทำงาน) */
+export async function reactivateEmployee(fd: FormData) {
+  const u = await requireRole("admin", "hr");
+  const empId = Number(fd.get("employeeId"));
+  const P = `/personnel/${empId}`;
+  await db.update(employees).set({ status: "active", endDate: null, endNote: null }).where(eq(employees.id, empId));
+  await db.update(users).set({ active: true }).where(eq(users.employeeId, empId));
+  await audit(u.id, "reactivate", "employee", empId);
+  redirect(withMsg(P, { ok: "เปิดใช้งานอีกครั้งแล้ว — สถานะเป็นพนักงานประจำ ตรวจสถานะอีกครั้งถ้ายังทดลองงานอยู่" }));
 }

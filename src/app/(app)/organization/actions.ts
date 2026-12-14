@@ -81,7 +81,7 @@ export async function saveDepartment(fd: FormData) {
   // คนขั้นต่ำต่อวัน: แก้เฉพาะจากหน้าตั้งค่าแผนก (ฟอร์มอื่นไม่ส่งช่องนี้มา = คงค่าเดิม)
   const minRaw = fd.has("minOnDuty") ? String(fd.get("minOnDuty") ?? "").trim() : null;
   const minOnDuty = minRaw === null ? undefined : minRaw === "" ? null : Math.max(0, Math.min(200, Math.floor(Number(minRaw)) || 0));
-  const values = { name, parentId: parentId ?? null, headEmployeeId: headEmployeeId ?? null, ...(minOnDuty !== undefined ? { minOnDuty } : {}), ...(fd.has("dayOffMode") ? { dayOffPlanning: fd.get("dayOffMode") !== "none", dayOffSimple: fd.get("dayOffMode") === "simple" } : {}) };
+  const values = { name, parentId: parentId ?? null, headEmployeeId: headEmployeeId ?? null, ...(headEmployeeId ? { hrIsHead: false } : {}), ...(minOnDuty !== undefined ? { minOnDuty } : {}), ...(fd.has("dayOffMode") ? { dayOffPlanning: fd.get("dayOffMode") !== "none", dayOffSimple: fd.get("dayOffMode") === "simple" } : {}) };
   let deptId = id;
   if (id) await db.update(departments).set(values).where(eq(departments.id, id));
   else deptId = (await db.insert(departments).values(values).returning({ id: departments.id }))[0].id;
@@ -238,7 +238,8 @@ export async function assignHeads(fd: FormData) {
   const back = String(fd.get("back") ?? "");
   const P = back.startsWith("/organization/approvals") ? back : "/organization/approvals";
   const ids = [...new Set(fd.getAll("ids").map(Number).filter((n) => Number.isInteger(n) && n > 0))];
-  const managerId = Number(fd.get("managerId")) || null;
+  const noHead = fd.get("noHead") === "on";
+  const managerId = noHead ? null : Number(fd.get("managerId")) || null;
   if (!ids.length) fail(P, "เลือกพนักงานอย่างน้อย 1 คน (ติ๊กช่องหน้าชื่อ)");
   if (managerId) {
     const [m] = await db.select({ status: employees.status }).from(employees).where(eq(employees.id, managerId));
@@ -249,17 +250,32 @@ export async function assignHeads(fd: FormData) {
   if (!targets.length) fail(P, "หัวหน้าเป็นหัวหน้าของตัวเองไม่ได้");
   await db
     .update(employees)
-    .set({ managerId })
+    .set({ managerId, noHead })
     .where(and(inArray(employees.id, targets), ne(employees.status, "resigned")));
   const promoted = managerId ? (await promoteHeads([managerId])) > 0 : false;
   await audit(u.id, "assign_head", "employee", managerId ?? 0, { ids: targets, managerId, promoted });
   const skipped = ids.length - targets.length;
   done(
     P,
-    (managerId ? `มอบหัวหน้าให้ ${targets.length} คนแล้ว` : `ล้างหัวหน้ารายคน ${targets.length} คนแล้ว — กลับไปใช้หัวหน้าแผนก`) +
+    (noHead ? `ตั้ง ${targets.length} คนเป็นไม่มีหัวหน้าแล้ว — คำขอส่งตรงถึง HR` : managerId ? `มอบหัวหน้าให้ ${targets.length} คนแล้ว` : `ล้างหัวหน้ารายคน ${targets.length} คนแล้ว — กลับไปใช้หัวหน้าแผนก`) +
       (skipped ? " (ข้ามตัวหัวหน้าเอง)" : "") +
       (promoted ? " · ปรับสิทธิ์หัวหน้าเป็น “หัวหน้างาน” ให้เห็นเมนูอนุมัติแล้ว" : ""),
   );
+}
+
+/** หัวหน้าที่ให้ HR อนุมัติคำขอ ลา/OT/แก้เวลา ของลูกทีมแทน (ติ๊ก = ส่งตรง HR) */
+export async function saveHrApprovesTeam(fd: FormData) {
+  const u = await guard();
+  const P = "/organization/approvals";
+  const shown = [...new Set(fd.getAll("heads").map(Number).filter((n) => Number.isInteger(n) && n > 0))];
+  const on = new Set(fd.getAll("hr").map(Number));
+  if (!shown.length) fail(P, "ไม่มีหัวหน้าให้ตั้งค่า");
+  const yes = shown.filter((id) => on.has(id));
+  const no = shown.filter((id) => !on.has(id));
+  if (yes.length) await db.update(employees).set({ hrApprovesTeam: true }).where(inArray(employees.id, yes));
+  if (no.length) await db.update(employees).set({ hrApprovesTeam: false }).where(inArray(employees.id, no));
+  await audit(u.id, "update", "approval_chain", 0, { hrApprovesTeam: yes });
+  done(P, yes.length ? `บันทึกแล้ว · ลูกทีมของหัวหน้า ${yes.length} คน ส่งคำขอตรงถึง HR` : "บันทึกแล้ว · หัวหน้าทุกคนอนุมัติคำขอเองตามปกติ");
 }
 
 /* ------------------------- จัดการแผนก (หน้ารายละเอียด) ------------------------- */
@@ -281,14 +297,18 @@ export async function setDepartmentHead(fd: FormData) {
   const u = await guard();
   const id = Number(fd.get("deptId"));
   const P = `/organization/departments/${id}`;
-  const headId = fd.get("remove") === "1" ? null : Number(fd.get("headEmployeeId")) || null;
+  // hr=1 → ให้ฝ่ายบุคคล (HR) เป็นหัวหน้าแผนก · remove=1 → ไม่มีหัวหน้า · อื่นๆ → ตั้งพนักงานคนนั้น
+  const toHr = fd.get("hr") === "1";
+  const headId = fd.get("remove") === "1" || toHr ? null : Number(fd.get("headEmployeeId")) || null;
   const [d] = await db.select().from(departments).where(eq(departments.id, id));
   if (!d) fail("/organization/departments", "ไม่พบแผนก");
-  if (fd.get("remove") !== "1" && !headId) fail(P, "เลือกพนักงานที่จะเป็นหัวหน้าแผนก");
-  await db.update(departments).set({ headEmployeeId: headId }).where(eq(departments.id, id));
+  if (fd.get("remove") !== "1" && !toHr && !headId) fail(P, "เลือกพนักงานที่จะเป็นหัวหน้าแผนก");
+  await db.update(departments).set({ headEmployeeId: headId, hrIsHead: toHr }).where(eq(departments.id, id));
   const promoted = headId ? (await promoteHeads([headId])) > 0 : false;
-  const demoted = d.headEmployeeId && d.headEmployeeId !== headId ? await demoteIfNoTeam(d.headEmployeeId) : false;
-  await audit(u.id, "set_department_head", "department", id, { from: d.headEmployeeId, to: headId, promoted, demoted });
+  // ให้ HR เป็นหัวหน้าแทน: ไม่ลดสิทธิ์หัวหน้าคนเดิม (มักเป็นผู้จัดการสาขาที่ยังต้องดูภาพรวม)
+  const demoted = !toHr && d.headEmployeeId && d.headEmployeeId !== headId ? await demoteIfNoTeam(d.headEmployeeId) : false;
+  await audit(u.id, "set_department_head", "department", id, { from: d.headEmployeeId, to: headId, hrIsHead: toHr, promoted, demoted });
+  if (toHr) done(P, "ตั้งฝ่ายบุคคล (HR) เป็นหัวหน้าแผนกแล้ว — คำขอของคนในแผนกนี้ HR อนุมัติขั้นเดียว");
   done(
     P,
     headId

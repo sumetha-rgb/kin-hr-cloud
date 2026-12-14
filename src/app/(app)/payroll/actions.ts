@@ -6,6 +6,7 @@ import { db } from "@/db";
 import { companySettings, employees, payrollItems, payrollRuns, taxAllowanceClaims, taxOpeningBalances } from "@/db/schema";
 import { audit } from "@/lib/audit";
 import { requireRole } from "@/lib/auth";
+import { filterFinanceScope, inFinanceScope, requireFinanceAll, requireFinanceEdit } from "@/lib/finance";
 import { notify, userIdsOfEmployees } from "@/lib/notify";
 import { calculateRun, recalcItemTotals, setBonuses } from "@/lib/payroll-run";
 import { DEFAULT_OT_OPTIONS, normRate, type OtOption } from "@/lib/ot";
@@ -15,7 +16,7 @@ import { withMsg } from "@/lib/util";
 const fail = (p: string, error: string): never => redirect(withMsg(p, { error }));
 
 export async function createRun(fd: FormData) {
-  const u = await requireRole("admin", "hr");
+  const { u } = await requireFinanceEdit();
   const year = Number(fd.get("year"));
   const month = Number(fd.get("month"));
   if (!(year >= 2000 && year <= 2100 && month >= 1 && month <= 12)) return fail("/payroll", "งวดไม่ถูกต้อง");
@@ -36,7 +37,7 @@ export async function createRun(fd: FormData) {
 }
 
 export async function recalcRun(fd: FormData) {
-  const u = await requireRole("admin", "hr");
+  const { u } = await requireFinanceEdit();
   const id = Number(fd.get("id"));
   let n = 0;
   try {
@@ -49,15 +50,16 @@ export async function recalcRun(fd: FormData) {
 }
 
 export async function adjustItem(fd: FormData) {
-  const u = await requireRole("admin", "hr");
+  const { u, scope } = await requireFinanceEdit();
   const runId = Number(fd.get("runId"));
   const itemId = Number(fd.get("itemId"));
   const otherIncome = Number(String(fd.get("otherIncome") || 0).replace(/,/g, ""));
   const otherDeduction = Number(String(fd.get("otherDeduction") || 0).replace(/,/g, ""));
   if (!(otherIncome >= 0 && otherDeduction >= 0)) return fail(`/payroll/${runId}`, "จำนวนเงินไม่ถูกต้อง");
   const note = (k: string, amount: number) => (amount > 0 ? String(fd.get(k) ?? "").trim().slice(0, 100) || null : null);
-  const [item] = await db.select({ runId: payrollItems.runId }).from(payrollItems).where(eq(payrollItems.id, itemId));
+  const [item] = await db.select({ runId: payrollItems.runId, employeeId: payrollItems.employeeId }).from(payrollItems).where(eq(payrollItems.id, itemId));
   if (item?.runId !== runId) return fail(`/payroll/${runId}`, "ไม่พบรายการ");
+  if (!(await inFinanceScope(scope, item.employeeId))) return fail(`/payroll/${runId}`, "แก้ได้เฉพาะพนักงานในสาขาของคุณ");
   try {
     await recalcItemTotals(itemId, {
       otherIncome: otherIncome.toFixed(2),
@@ -73,7 +75,7 @@ export async function adjustItem(fd: FormData) {
 }
 
 export async function finalizeRun(fd: FormData) {
-  const u = await requireRole("admin", "hr");
+  const u = await requireFinanceAll();
   const id = Number(fd.get("id"));
   try {
     await calculateRun(id);
@@ -105,7 +107,7 @@ export async function reopenRun(fd: FormData) {
 }
 
 export async function deleteRun(fd: FormData) {
-  const u = await requireRole("admin", "hr");
+  const u = await requireFinanceAll();
   const id = Number(fd.get("id"));
   const [run] = await db.select().from(payrollRuns).where(eq(payrollRuns.id, id));
   if (run?.status === "finalized") return fail(`/payroll/${id}`, "ลบงวดที่ปิดแล้วไม่ได้");
@@ -116,11 +118,11 @@ export async function deleteRun(fd: FormData) {
 
 /** บันทึกยอดยกมาภาษีทั้งตาราง (ช่องว่าง/ศูนย์ทั้งแถว = ลบยอดยกมาของคนนั้น) */
 export async function saveOpenings(fd: FormData) {
-  const u = await requireRole("admin", "hr");
+  const { u, scope } = await requireFinanceEdit();
   const year = Number(fd.get("year"));
   const P = `/payroll/tax?year=${year}`;
   if (!(year >= 2000 && year <= 2100)) return fail(P, "ปีไม่ถูกต้อง");
-  const ids = fd.getAll("emp").map(Number).filter(Boolean);
+  const ids = await filterFinanceScope(scope, fd.getAll("emp").map(Number).filter(Boolean));
   const num = (k: string) => {
     const v = String(fd.get(k) ?? "")
       .replace(/,/g, "")
@@ -151,7 +153,7 @@ export async function saveOpenings(fd: FormData) {
 
 /** ตั้งค่า OT: ตัวหารค่าจ้างต่อชั่วโมง และช่วงเวลา/อัตราที่ให้พนักงานเลือก */
 export async function saveOtSettings(fd: FormData) {
-  const u = await requireRole("admin", "hr");
+  const u = await requireFinanceAll();
   const P = "/payroll/settings";
   if (fd.get("reset") === "1") {
     await db.update(companySettings).set({ otOptions: null, otDivisorDays: 30, otHoursPerDay: "8", updatedAt: new Date() }).where(eq(companySettings.id, 1));
@@ -185,11 +187,11 @@ export async function saveOtSettings(fd: FormData) {
 
 /** บันทึกโบนัสทั้งตารางในงวดที่ยังไม่ปิด */
 export async function saveBonuses(fd: FormData) {
-  const u = await requireRole("admin", "hr");
+  const { u, scope } = await requireFinanceEdit();
   const runId = Number(fd.get("runId"));
   const P = `/payroll/bonus?run=${runId}`;
   const note = String(fd.get("note") ?? "").trim().slice(0, 100) || "โบนัส";
-  const ids = fd.getAll("emp").map(Number).filter(Boolean);
+  const ids = await filterFinanceScope(scope, fd.getAll("emp").map(Number).filter(Boolean));
   const list: Array<{ employeeId: number; amount: string; note: string }> = [];
   for (const id of ids) {
     const raw = String(fd.get(`bonus_${id}`) ?? "").replace(/,/g, "").trim();
@@ -210,7 +212,7 @@ export async function saveBonuses(fd: FormData) {
 
 /** ประกันสังคม + วันจ่ายเงินเดือน (ย้ายมาจาก ตั้งค่าองค์กร) */
 export async function savePaySettings(fd: FormData) {
-  const u = await requireRole("admin", "hr");
+  const u = await requireFinanceAll();
   const P = "/payroll/settings";
   const num = (k: string) => Number(String(fd.get(k) ?? "").replace(/,/g, ""));
   const ssoRate = num("ssoRate");
@@ -238,8 +240,9 @@ export async function savePaySettings(fd: FormData) {
 
 /** ทำเครื่องหมายว่าแจ้งประกันสังคมแล้ว (เข้า = สปส.1-03 · ออก = สปส.6-09) */
 export async function markSsoFiled(fd: FormData) {
-  const u = await requireRole("admin", "hr");
+  const { u, scope } = await requireFinanceEdit();
   const id = Number(fd.get("employeeId"));
+  if (!(await inFinanceScope(scope, id))) return fail("/payroll/sso", "แก้ได้เฉพาะพนักงานในสาขาของคุณ");
   const kind = fd.get("kind") === "out" ? "out" : "in";
   const undo = fd.get("undo") === "1";
   const value = undo ? null : bkkDateStr();
@@ -255,7 +258,7 @@ export async function markSsoFiled(fd: FormData) {
 
 /** HR ตรวจ ล.ย.01: อนุมัติ → ตั้งค่าลดหย่อนเพิ่มเติมของพนักงาน · ไม่อนุมัติ → แจ้งพนักงาน */
 export async function decideAllowance(fd: FormData) {
-  const u = await requireRole("admin", "hr");
+  const { u, scope } = await requireFinanceEdit();
   const id = Number(fd.get("claimId"));
   const year = Number(fd.get("year"));
   const P = `/payroll/tax?year=${year}#allowance`;
@@ -265,6 +268,7 @@ export async function decideAllowance(fd: FormData) {
   if (decision === "approved" && !(Number.isFinite(total) && total >= 0 && total < 5_000_000)) return fail(P, "ยอดที่อนุมัติไม่ถูกต้อง");
   const [c] = await db.select().from(taxAllowanceClaims).where(eq(taxAllowanceClaims.id, id));
   if (!c) return fail(P, "ไม่พบแบบแจ้งค่าลดหย่อน");
+  if (!(await inFinanceScope(scope, c.employeeId))) return fail(P, "ตรวจได้เฉพาะพนักงานในสาขาของคุณ");
   await db
     .update(taxAllowanceClaims)
     .set({ status: decision, hrNote, decidedBy: u.id, decidedAt: new Date(), ...(decision === "approved" ? { total: total.toFixed(2) } : {}) })

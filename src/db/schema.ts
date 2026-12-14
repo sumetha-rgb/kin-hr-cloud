@@ -90,6 +90,8 @@ export const departments = pgTable("departments", {
   parentId: integer("parent_id").references((): AnyPgColumn => departments.id, { onDelete: "set null" }),
   // หัวหน้าแผนก: อนุมัติคำขอของคนในแผนกเป็นขั้นแรก (ลา/แก้เวลา → แล้วส่ง HR · OT → จบที่หัวหน้า)
   headEmployeeId: integer("head_employee_id").references((): AnyPgColumn => employees.id, { onDelete: "set null" }),
+  // ฝ่ายบุคคล (HR) เป็นหัวหน้าแผนก: ไม่มีหัวหน้าเป็นตัวบุคคล (headEmployeeId = null) · คำขอของคนในแผนกส่งตรงถึง HR ขั้นเดียว
+  hrIsHead: boolean("hr_is_head").notNull().default(false),
   // จำนวนคนขั้นต่ำที่ต้องอยู่เวรต่อวัน (ใช้กันพนักงานขอวันหยุดตรงกันจนคนไม่พอ) · null = ไม่จำกัด
   minOnDuty: integer("min_on_duty"),
   // ให้พนักงานในแผนกเลือกวันหยุดล่วงหน้าแบบ ดำ/เทา (ใช้กับแผนกวิชาชีพ/กายภาพ · ฝ่ายการพยาบาลหัวหน้าจัดวันหยุดให้)
@@ -158,6 +160,12 @@ export const employees = pgTable(
     positionId: integer("position_id").references(() => positions.id, { onDelete: "set null" }),
     shiftId: integer("shift_id").references(() => shifts.id, { onDelete: "set null" }),
     managerId: integer("manager_id").references((): AnyPgColumn => employees.id, { onDelete: "set null" }),
+    // ไม่มีหัวหน้า (ไม่ใช้หัวหน้าแผนกด้วย) — คำขอส่งตรงถึง HR
+    noHead: boolean("no_head").notNull().default(false),
+    // หัวหน้าคนนี้ไม่ต้องอนุมัติคำขอ ลา/OT/แก้เวลา ของลูกทีม — ส่งตรงถึง HR (ยังจัดเวร/อนุมัติวันหยุดได้ตามเดิม)
+    hrApprovesTeam: boolean("hr_approves_team").notNull().default(false),
+    // หมายเหตุตอนปิดการใช้งาน เช่น ลาออก / เลิกจ้าง / หมดสัญญา (คู่กับ endDate)
+    endNote: text("end_note"),
     payType: payTypeEnum("pay_type").notNull().default("monthly"),
     baseSalary: money("base_salary"), // รายเดือน = เงินเดือน, รายวัน = ค่าแรงต่อวัน
     monthlyAllowance: money("monthly_allowance"),
@@ -208,6 +216,8 @@ export const users = pgTable("users", {
     .references(() => employees.id, { onDelete: "set null" }),
   active: boolean("active").notNull().default(true),
   mustChangePassword: boolean("must_change_password").notNull().default(false), // ต้องตั้งรหัสใหม่ก่อนใช้งาน (เข้าครั้งแรก / HR รีเซ็ต)
+  // สิทธิ์ดูการเงิน (เมนูเงินเดือน): none = ไม่เห็น · branch = เฉพาะสาขาตัวเอง ดูอย่างเดียว · all = ทุกสาขา แก้ไขได้ (admin เห็นทั้งหมดเสมอ)
+  financeAccess: text("finance_access").$type<"none" | "branch" | "all">().notNull().default("none"),
   lastLoginAt: timestamp("last_login_at", { withTimezone: true }),
   createdAt: createdAt(),
 });

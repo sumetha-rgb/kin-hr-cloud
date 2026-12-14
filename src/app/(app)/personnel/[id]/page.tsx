@@ -8,11 +8,13 @@ import { PhotoUploader } from "@/components/photo-uploader";
 import { SubmitButton } from "@/components/submit-button";
 import { Badge, Card, Checkbox, Field, Flash, Input, LinkButton, MoreLink, PageHeader, Select } from "@/components/ui";
 import { requireRole } from "@/lib/auth";
-import { fmtDate, fmtDateTime } from "@/lib/time";
+import { bkkDateStr, fmtDate, fmtDateTime } from "@/lib/time";
 import { fullName, ROLE_LABEL } from "@/lib/util";
 import { isActiveWarning, WARNING_STATUS, WARNING_TONE, warningStatus } from "@/lib/warning";
 import { getWarningConfig } from "@/lib/warning-config";
-import { removeCredential, resetPasswordToId, saveAccount } from "../actions";
+import { DateInput } from "@/components/date-time-input";
+import { isFinanceAll } from "@/lib/finance";
+import { deactivateEmployee, reactivateEmployee, removeCredential, resetPasswordToId, saveAccount } from "../actions";
 import { EmployeeForm } from "../employee-form";
 import { LicenseForm, LicenseList } from "../licenses/license-ui";
 
@@ -51,6 +53,23 @@ export default async function EmployeePage({ params, searchParams }: { params: P
         }
       />
       <Flash ok={sp.ok} error={sp.error} />
+      {e.status === "resigned" && (
+        <div className="mb-5 flex flex-wrap items-center gap-3 rounded-3xl border border-rose-200 bg-rose-50 px-4 py-3 text-rose-800 shadow-card">
+          <Icon name="alert" className="size-5 shrink-0" />
+          <span className="min-w-0 flex-1 text-[15px] sm:text-sm">
+            <b className="font-semibold">ปิดการใช้งานแล้ว · {e.endNote || "พ้นสภาพ"}</b>
+            <span className="block">วันที่ {e.endDate ? fmtDate(e.endDate) : "-"} · เข้าระบบไม่ได้ ไม่อยู่ในตารางเวรและรายชื่อลงเวลา</span>
+          </span>
+          {me.employeeId !== e.id && (
+            <form action={reactivateEmployee}>
+              <input type="hidden" name="employeeId" value={e.id} />
+              <SubmitButton variant="secondary" confirm={`เปิดใช้งาน ${e.firstName} อีกครั้ง? บัญชีจะเข้าระบบได้ทันที และสถานะกลับเป็นพนักงานประจำ`} confirmLabel="เปิดใช้งาน">
+                เปิดใช้งานอีกครั้ง
+              </SubmitButton>
+            </form>
+          )}
+        </div>
+      )}
       <div className="grid gap-5 xl:grid-cols-[1fr_360px]">
         <EmployeeForm employee={e} />
         <div className="space-y-5">
@@ -112,6 +131,22 @@ export default async function EmployeePage({ params, searchParams }: { params: P
               <Field label={account ? "ตั้งรหัสผ่านใหม่" : "รหัสผ่านเริ่มต้น"} hint={account ? "เว้นว่างถ้าไม่ต้องการเปลี่ยน" : "อย่างน้อย 8 ตัวอักษร"}>
                 <Input name="password" type="password" autoComplete="new-password" minLength={8} required={!account} />
               </Field>
+              {isFinanceAll(me) ? (
+                <Field
+                  label="สิทธิ์ดูการเงิน"
+                  hint="เมนูเงินเดือน สลิปทุกคน โบนัส ภาษี รายงานที่มีตัวเงิน · สลิปของตัวเองทุกคนเห็นเสมอ · ฝ่ายบุคคล (HR) ใส่ข้อมูลเงินเดือนของสาขาตัวเองได้อยู่แล้ว ถึงจะตั้ง “ไม่เห็น”"
+                >
+                  <Select
+                    name="financeAccess"
+                    defaultValue={account?.financeAccess ?? "none"}
+                    options={[
+                      { value: "none", label: "ไม่เห็น" },
+                      { value: "branch", label: "เฉพาะสาขาตัวเอง (ดูอย่างเดียว)" },
+                      { value: "all", label: "ทุกสาขา (แก้ไข คำนวณ ปิดงวดได้)" },
+                    ]}
+                  />
+                </Field>
+              ) : null}
               <Checkbox name="active" label="เปิดใช้งานบัญชี" defaultChecked={account?.active ?? true} />
               {account?.lastLoginAt && <p className="text-xs text-stone-400">เข้าระบบล่าสุด {fmtDateTime(account.lastLoginAt)}</p>}
               <div>
@@ -131,6 +166,23 @@ export default async function EmployeePage({ params, searchParams }: { params: P
               </form>
             )}
           </Card>
+
+          {e.status !== "resigned" && me.employeeId !== e.id && (
+            <Card title="ปิดการใช้งานระบบ" subtitle="ลาออก / เลิกจ้าง / หมดสัญญา — บัญชีจะเข้าระบบไม่ได้ทันที">
+              <form action={deactivateEmployee} className="space-y-3">
+                <input type="hidden" name="employeeId" value={e.id} />
+                <Field label="วันที่พ้นสภาพ (วันทำงานวันสุดท้าย)">
+                  <DateInput name="endDate" required defaultValue={e.endDate ?? bkkDateStr()} />
+                </Field>
+                <Field label="หมายเหตุ">
+                  <Input name="endNote" maxLength={200} defaultValue="ลาออก" placeholder="เช่น ลาออก / เลิกจ้าง / หมดสัญญา" />
+                </Field>
+                <SubmitButton variant="danger" confirm={`ปิดการใช้งาน ${fullName(e)}?\nบัญชีจะเข้าระบบไม่ได้ทันที เปิดกลับได้ภายหลัง`} confirmLabel="ปิดการใช้งาน">
+                  ปิดการใช้งาน
+                </SubmitButton>
+              </form>
+            </Card>
+          )}
 
           <Card title="สัญญาจ้าง" actions={<MoreLink href={`/contracts/new?employee=${e.id}`}>+ ออกสัญญา</MoreLink>}>
             {contracts.length === 0 ? (

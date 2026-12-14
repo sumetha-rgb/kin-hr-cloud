@@ -46,7 +46,14 @@ export default async function NewRequest({ searchParams }: { searchParams: Promi
           {type === "leave" && (
             <>
               <Field label="ประเภทการลา">
-                <Select name="leaveTypeId" required options={lts.map((l) => ({ value: l.id, label: l.name + (l.daysPerYear ? ` (${l.daysPerYear} วัน/ปี)` : "") }))} />
+                <Select
+                  name="leaveTypeId"
+                  required
+                  options={lts.map((l) => ({
+                    value: l.id,
+                    label: l.code === "OL" ? `${l.name} (ระบุเหตุผล)` : l.name + (l.daysPerYear ? ` (${l.daysPerYear} วัน/ปี)` : ""),
+                  }))}
+                />
               </Field>
               <div className="grid grid-cols-2 gap-3">
                 <Field label="ตั้งแต่วันที่">

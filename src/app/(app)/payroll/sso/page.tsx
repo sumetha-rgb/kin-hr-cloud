@@ -5,7 +5,7 @@ import { StepNav } from "@/components/filter-bar";
 import { Icon } from "@/components/icons";
 import { SubmitButton } from "@/components/submit-button";
 import { Badge, Card, Flash, PageHeader, Table, btn } from "@/components/ui";
-import { requireRole } from "@/lib/auth";
+import { financeWhere, requireFinanceEdit } from "@/lib/finance";
 import { branchVisible } from "@/lib/staff";
 import { ssoInDue, ssoOutDue } from "@/lib/tax-docs";
 import { addDays, bkkDateStr, fmtDate, fmtMonth, monthRange } from "@/lib/time";
@@ -44,7 +44,7 @@ function FiledButton({ e, kind, filed, back }: { e: Emp; kind: "in" | "out"; fil
 }
 
 export default async function SsoMovementPage({ searchParams }: { searchParams: Promise<{ m?: string; ok?: string; error?: string }> }) {
-  await requireRole("admin", "hr");
+  const { scope } = await requireFinanceEdit();
   const sp = await searchParams;
   const today = bkkDateStr();
   const [y, m] = (/^\d{4}-\d{2}$/.test(sp.m ?? "") ? sp.m! : today.slice(0, 7)).split("-").map(Number);
@@ -55,7 +55,7 @@ export default async function SsoMovementPage({ searchParams }: { searchParams: 
     .select({ e: employees, branch: branches.name })
     .from(employees)
     .leftJoin(branches, eq(employees.branchId, branches.id))
-    .where(and(branchVisible, eq(employees.isTest, false)))
+    .where(and(branchVisible, eq(employees.isTest, false), financeWhere(scope)))
     .orderBy(asc(employees.code));
   const ins = all.filter(({ e }) => e.ssoEnabled && e.startDate >= start && e.startDate <= end);
   const outs = all.filter(({ e }) => e.endDate && e.endDate >= start && e.endDate <= end);
@@ -78,7 +78,7 @@ export default async function SsoMovementPage({ searchParams }: { searchParams: 
   return (
     <>
       <PageHeader title="แจ้งเข้า-ออก ประกันสังคม" subtitle="รายชื่อที่ต้องยื่น สปส.1-03 (พนักงานใหม่) และ สปส.6-09 (พนักงานลาออก) พร้อมกำหนดส่ง" />
-      <PayrollTabs />
+      <PayrollTabs mode={scope.all ? "all" : "branch"} />
       <Flash ok={sp.ok} error={sp.error} />
 
       {pending > 0 ? (
@@ -99,9 +99,11 @@ export default async function SsoMovementPage({ searchParams }: { searchParams: 
 
       <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
         <StepNav label={fmtMonth(y, m)} prev={`?m=${ym(y, m - 1)}`} next={`?m=${ym(y, m + 1)}`} />
-        <a href={`/api/reports/sso-movement?m=${ym(y, m)}`} className={btn.secondary}>
-          ไฟล์ Excel เดือนนี้
-        </a>
+        {scope.all && (
+          <a href={`/api/reports/sso-movement?m=${ym(y, m)}`} className={btn.secondary}>
+            ไฟล์ Excel เดือนนี้
+          </a>
+        )}
       </div>
 
       <Card title={`พนักงานใหม่ ${fmtMonth(y, m)} — สปส.1-03`} subtitle="แจ้งขึ้นทะเบียนผู้ประกันตนภายใน 30 วันนับจากวันเริ่มงาน" padded={false} className="mb-5">

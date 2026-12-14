@@ -49,7 +49,7 @@ export default async function MyRequests({ searchParams }: { searchParams: Promi
   ]);
 
   // ตอนนี้รอใคร: หัวหน้าของฉัน (รายคน/หัวหน้าแผนก) + ชื่อคนที่อนุมัติไปแล้ว
-  const { headId, actingId } = await approversOf(u.employeeId);
+  const { headId, actingId } = await approversOf(u.employeeId, true);
   const names = await namesOf({
     employees: [headId, actingId],
     users: rows.flatMap(({ r }) => [r.headApprovedBy, r.decidedBy]),

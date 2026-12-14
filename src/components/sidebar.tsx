@@ -8,6 +8,7 @@ import { cn } from "@/lib/util";
 import { Avatar } from "./avatar";
 import { KinLogo } from "./brand";
 import { Icon } from "./icons";
+import { InstallApp } from "./install-app";
 
 export { Icon }; // ไฟล์เดิมหลายไฟล์ import Icon จากที่นี่
 
@@ -22,6 +23,8 @@ export type NavItem = {
   section?: string;
   /** path อื่นที่นับเป็นเมนูนี้ด้วย */
   match?: string[];
+  /** เปิดระบบอื่นในแท็บใหม่ (เช่น KIN Stock) */
+  external?: boolean;
 };
 
 /** เลือกเมนูที่ตรงกับ path มากที่สุด (กัน /attendance กับ /attendance/me ติดไฮไลต์พร้อมกัน) */
@@ -187,8 +190,9 @@ export function Sidebar({
             {newSection && <div className="px-3 pt-4 pb-1.5 text-xs font-semibold text-brand-500">{it.section}</div>}
             <Link
               href={it.href}
+              {...(it.external ? { target: "_blank", rel: "noopener", prefetch: false } : {})}
               data-active={active ? "" : undefined}
-              onClick={(e) => !(e.metaKey || e.ctrlKey || e.shiftKey) && pick(it.href)}
+              onClick={(e) => !it.external && !(e.metaKey || e.ctrlKey || e.shiftKey) && pick(it.href)}
               className={cn(
                 "group relative flex items-center gap-3 rounded-2xl px-3 py-2.5 text-[15px] transition-colors duration-200",
                 active
@@ -208,6 +212,7 @@ export function Sidebar({
                 {it.label}
                 {it.sub && <span className={cn("block text-[11px] font-normal", active ? "text-white/85" : "text-stone-400")}>{it.sub}</span>}
               </span>
+              {it.external && <Icon name="external" className="size-4 shrink-0 text-stone-400" />}
               <CountBadge n={badgeOf(it)} inverted={active} />
             </Link>
           </Fragment>
@@ -259,6 +264,8 @@ export function Sidebar({
         <div className="flex-1 overflow-y-auto">{nav}</div>
         <div className="p-3">
           <div className="rounded-2xl bg-brand-50/70 p-2 ring-1 ring-brand-200/70">
+            {/* ติดตั้งแอปบนเครื่องนี้ (คอม / มือถือ) — ซ่อนเองเมื่อเปิดจากแอปที่ติดตั้งแล้ว */}
+            <InstallApp variant="menu" className="mb-1" />
             <Link href="/account" className="flex items-center gap-3 rounded-xl p-2 transition hover:bg-white">
               <Avatar name={user.name} employeeId={user.employeeId} version={user.photoVersion} size={40} className="ring-2 ring-white" />
               <span className="min-w-0 leading-tight">

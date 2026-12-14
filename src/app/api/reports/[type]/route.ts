@@ -9,6 +9,10 @@ import { addressLine, annualWages, ssoInDue, ssoOutDue, WCF_ANNUAL_CAP } from "@
 import { bkkDateStr, monthRange } from "@/lib/time";
 import { fullName, STATUS_LABEL } from "@/lib/util";
 import { branchVisible } from "@/lib/staff";
+import { isFinanceAll } from "@/lib/finance";
+
+/** รายงานที่มีตัวเงิน: เฉพาะคนที่มีสิทธิ์การเงินทุกสาขา */
+const MONEY_REPORTS = new Set(["payroll", "bank", "pnd1", "sso", "pnd1k", "wcf", "sso-movement"]);
 
 const isDate = (s: string | null): s is string => !!s && /^\d{4}-\d{2}-\d{2}$/.test(s);
 
@@ -16,6 +20,8 @@ export async function GET(req: Request, ctx: { params: Promise<{ type: string }>
   const u = await getCurrentUser();
   if (!u || (u.role !== "admin" && u.role !== "hr")) return new Response("Forbidden", { status: 403 });
   const { type } = await ctx.params;
+  const money = isFinanceAll(u);
+  if (MONEY_REPORTS.has(type) && !money) return new Response("Forbidden", { status: 403 });
   const q = new URL(req.url).searchParams;
 
   switch (type) {
@@ -29,7 +35,7 @@ export async function GET(req: Request, ctx: { params: Promise<{ type: string }>
         .where(branchVisible)
         .orderBy(asc(employees.code));
       return csvResponse(`employees-${bkkDateStr()}.csv`, [
-        ["รหัส", "คำนำหน้า", "ชื่อ", "นามสกุล", "ชื่อเล่น", "เลขบัตรประชาชน", "โทร", "อีเมล", "สาขา", "แผนก", "ตำแหน่ง", "วันเริ่มงาน", "สถานะ", "ประเภทจ่าย", "เงินเดือน/ค่าแรง"],
+        ["รหัส", "คำนำหน้า", "ชื่อ", "นามสกุล", "ชื่อเล่น", "เลขบัตรประชาชน", "โทร", "อีเมล", "สาขา", "แผนก", "ตำแหน่ง", "วันเริ่มงาน", "สถานะ", "ประเภทจ่าย", ...(money ? ["เงินเดือน/ค่าแรง"] : [])],
         ...rows.map(({ e, branch, dept, pos }) => [
           e.code,
           e.prefix,
@@ -45,7 +51,7 @@ export async function GET(req: Request, ctx: { params: Promise<{ type: string }>
           e.startDate,
           STATUS_LABEL[e.status],
           e.payType === "monthly" ? "รายเดือน" : "รายวัน",
-          e.baseSalary,
+          ...(money ? [e.baseSalary] : []),
         ]),
       ]);
     }

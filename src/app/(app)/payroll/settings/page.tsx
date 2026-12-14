@@ -6,7 +6,7 @@ import { StepNav } from "@/components/filter-bar";
 import { SubmitButton } from "@/components/submit-button";
 import { Badge, Card, Field, Flash, Input, PageHeader, SectionHeader, Stat, Table } from "@/components/ui";
 import { Icon } from "@/components/icons";
-import { requireRole } from "@/lib/auth";
+import { requireFinanceAll } from "@/lib/finance";
 import { hourlyRate, normRate, otLinesAmount, otOptionsOf } from "@/lib/ot";
 import { getSettings } from "@/lib/payroll-run";
 import { activeStaff } from "@/lib/staff";
@@ -18,7 +18,7 @@ import { PayrollTabs } from "../payroll-tabs";
 export const metadata = { title: "ตั้งค่าเงินเดือน" };
 
 export default async function PayrollSettingsPage({ searchParams }: { searchParams: Promise<{ m?: string; ok?: string; error?: string }> }) {
-  await requireRole("admin", "hr");
+  await requireFinanceAll();
   const sp = await searchParams;
   const today = bkkDateStr();
   const [y, m] = (/^\d{4}-\d{2}$/.test(sp.m ?? "") ? sp.m! : today.slice(0, 7)).split("-").map(Number);

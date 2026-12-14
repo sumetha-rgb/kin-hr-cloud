@@ -1,4 +1,4 @@
-import { asc, desc, eq } from "drizzle-orm";
+import { and, asc, desc, eq } from "drizzle-orm";
 import Link from "next/link";
 import Decimal from "decimal.js";
 import { db } from "@/db";
@@ -6,7 +6,7 @@ import { departments, employees, payrollItems, payrollRuns } from "@/db/schema";
 import { FilterBar, FilterSelect } from "@/components/filter-bar";
 import { Icon } from "@/components/icons";
 import { Card, Flash, LinkButton, PageHeader, Stat, btn } from "@/components/ui";
-import { requireRole } from "@/lib/auth";
+import { financeWhere, requireFinanceEdit } from "@/lib/finance";
 import { estimateBonusTax } from "@/lib/payroll";
 import { calculateRun, getSettings } from "@/lib/payroll-run";
 import { fmtMonth } from "@/lib/time";
@@ -17,7 +17,7 @@ import { PayrollTabs } from "../payroll-tabs";
 export const metadata = { title: "จ่ายโบนัส" };
 
 export default async function BonusPage({ searchParams }: { searchParams: Promise<{ run?: string; ok?: string; error?: string }> }) {
-  await requireRole("admin", "hr");
+  const { scope } = await requireFinanceEdit();
   const sp = await searchParams;
   const runs = await db.select().from(payrollRuns).orderBy(desc(payrollRuns.year), desc(payrollRuns.month));
   const drafts = runs.filter((r) => r.status === "draft");
@@ -34,7 +34,7 @@ export default async function BonusPage({ searchParams }: { searchParams: Promis
       }
     />
   );
-  const tabs = <PayrollTabs />;
+  const tabs = <PayrollTabs mode={scope.all ? "all" : "branch"} />;
   if (!run)
     return (
       <>
@@ -55,7 +55,7 @@ export default async function BonusPage({ searchParams }: { searchParams: Promis
       .from(payrollItems)
       .innerJoin(employees, eq(payrollItems.employeeId, employees.id))
       .leftJoin(departments, eq(employees.departmentId, departments.id))
-      .where(eq(payrollItems.runId, run.id))
+      .where(and(eq(payrollItems.runId, run.id), financeWhere(scope)))
       .orderBy(asc(employees.code));
   let [items, settings] = await Promise.all([loadItems(), getSettings()]);
   // งวดร่างที่คำนวณไว้ก่อนมีฐานภาษี → คำนวณใหม่ครั้งเดียว ให้ตัวอย่างภาษีโบนัสใช้ได้ทุกคน

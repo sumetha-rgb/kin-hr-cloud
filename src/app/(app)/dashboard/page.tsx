@@ -7,6 +7,7 @@ import { StepNav } from "@/components/filter-bar";
 import { Icon } from "@/components/icons";
 import { Card, PageHeader, Stat, Table } from "@/components/ui";
 import { requireRole } from "@/lib/auth";
+import { isFinanceAll } from "@/lib/finance";
 import { loadAttendance } from "@/lib/attendance-data";
 import { bkkDateStr, fmtMonth, monthRange } from "@/lib/time";
 import { cn, fmtMoney, fullName } from "@/lib/util";
@@ -19,7 +20,8 @@ const pct = (a: number, b: number) => (b ? Math.round((a / b) * 1000) / 10 : 0);
 const deptKey = (id: number | null) => (id ? String(id) : "none");
 
 export default async function Dashboard({ searchParams }: { searchParams: Promise<{ m?: string; d?: string }> }) {
-  await requireRole("admin", "hr");
+  const u = await requireRole("admin", "hr");
+  const money = isFinanceAll(u);
   const sp = await searchParams;
   const today = bkkDateStr();
   const month = /^\d{4}-\d{2}$/.test(sp.m ?? "") ? sp.m! : today.slice(0, 7);
@@ -33,12 +35,14 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
     db.select().from(departments).orderBy(asc(departments.name)),
     db.select({ e: employees, pos: positions.name }).from(employees).leftJoin(positions, eq(employees.positionId, positions.id)).where(branchVisible).orderBy(asc(employees.code)),
     loadAttendance({ start, end: end > today ? today : end }),
-    // ค่า OT และรายได้ของงวดเดือนนี้ (ถ้าคำนวณแล้ว)
-    db
-      .select({ emp: payrollItems.employeeId, ot: payrollItems.otAmount, otHours: payrollItems.otHours, gross: payrollItems.gross })
-      .from(payrollItems)
-      .innerJoin(payrollRuns, eq(payrollItems.runId, payrollRuns.id))
-      .where(and(eq(payrollRuns.year, y), eq(payrollRuns.month, m))),
+    // ค่า OT และรายได้ของงวดเดือนนี้ (ถ้าคำนวณแล้ว) — เฉพาะคนที่มีสิทธิ์การเงินทุกสาขา (ไม่มีสิทธิ์ = แสดงเป็นชั่วโมง)
+    money
+      ? db
+          .select({ emp: payrollItems.employeeId, ot: payrollItems.otAmount, otHours: payrollItems.otHours, gross: payrollItems.gross })
+          .from(payrollItems)
+          .innerJoin(payrollRuns, eq(payrollItems.runId, payrollRuns.id))
+          .where(and(eq(payrollRuns.year, y), eq(payrollRuns.month, m)))
+      : Promise.resolve([] as Array<{ emp: number; ot: string; otHours: string; gross: string }>),
     // วันลาที่ใช้ไปตั้งแต่ต้นปี
     db
       .select({ emp: requests.employeeId, days: sql<string>`coalesce(sum(${requests.days}), 0)` })
@@ -135,7 +139,7 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
         <Stat
           label={hasPayroll ? "ค่า OT เดือนนี้" : "ชั่วโมง OT ที่อนุมัติ"}
           value={hasPayroll ? `${fmtMoney(sum("ot"))} ฿` : `${sum("ot")} ชม.`}
-          hint={hasPayroll ? `${pct(sum("ot"), totalGross)}% ของรายได้รวม` : "ยังไม่ได้คำนวณงวดเงินเดือน"}
+          hint={hasPayroll ? `${pct(sum("ot"), totalGross)}% ของรายได้รวม` : money ? "ยังไม่ได้คำนวณงวดเงินเดือน" : "จาก OT ที่อนุมัติ"}
           tone="warn"
           icon={<Icon name="clock" className="size-5" />}
         />

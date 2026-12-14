@@ -6,7 +6,8 @@ import { db } from "@/db";
 import { employees } from "@/db/schema";
 import { Icon } from "@/components/icons";
 import { PrintButton } from "@/components/print-button";
-import { isHR, requireUser } from "@/lib/auth";
+import { requireUser } from "@/lib/auth";
+import { canEditFinance, financeScope, inFinanceScope } from "@/lib/finance";
 import { bahtText } from "@/lib/bahttext";
 import { annualTaxSummary, getSettings } from "@/lib/payroll-run";
 import { addressLine } from "@/lib/tax-docs";
@@ -282,7 +283,9 @@ export default async function Pnd50Tawi({ params }: { params: Promise<{ year: st
   const p = await params;
   const year = Number(p.year);
   const empId = Number(p.employeeId);
-  const hr = isHR(u);
+  // ฝ่ายการเงิน/บุคคล: ดู 50 ทวิ ของพนักงานในสาขาที่ตัวเองมีสิทธิ์ · คนอื่น: ของตัวเองเท่านั้น
+  const scope = financeScope(u);
+  const hr = canEditFinance(u) && !!scope && (await inFinanceScope(scope, empId));
   if (!hr && u.employeeId !== empId) notFound();
   const [[e], company, sum, all] = await Promise.all([
     db.select().from(employees).where(eq(employees.id, empId)),

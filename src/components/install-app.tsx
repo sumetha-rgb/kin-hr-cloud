@@ -5,7 +5,7 @@ import { createPortal } from "react-dom";
 import { cn } from "@/lib/util";
 import { Icon } from "./icons";
 
-type Platform = "ios" | "android";
+type Platform = "ios" | "android" | "pc";
 type BeforeInstallPromptEvent = Event & { prompt: () => Promise<void>; userChoice: Promise<{ outcome: "accepted" | "dismissed" }> };
 
 function detect() {
@@ -14,13 +14,18 @@ function detect() {
   const android = /Android/.test(ua);
   const inApp = /Line\/|FBAN|FBAV|Instagram|MicroMessenger/i.test(ua); // เปิดจากในแอปแชท/โซเชียล ติดตั้งไม่ได้
   const standalone = window.matchMedia("(display-mode: standalone)").matches || (navigator as Navigator & { standalone?: boolean }).standalone === true;
-  return { ios, android, inApp, standalone };
+  const edge = /Edg\//.test(ua);
+  const firefox = /Firefox\//.test(ua);
+  const safari = !ios && /Safari\//.test(ua) && !/Chrome\/|Chromium\/|Edg\//.test(ua);
+  const pc = !ios && !android;
+  return { ios, android, pc, inApp, standalone, edge, firefox, safari };
 }
 
 const ICON = {
   share: "M12 3v12M8 7l4-4 4 4M5 12v7a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-7",
   plus: "M4 6a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2zM12 8v8M8 12h8",
   dots: "M12 5h.01M12 12h.01M12 19h.01",
+  monitor: "M3 5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2zM8 21h8M12 16v5",
   download: "M12 4v11M7 10l5 5 5-5M5 20h14",
   check: "M5 12l5 5 9-11",
 };
@@ -75,16 +80,33 @@ const STEPS: Record<Platform, Array<{ t: React.ReactNode; d?: React.ReactNode }>
     { t: (<>แตะ <b>“ติดตั้ง”</b></>), d: "ไอคอน KIN HR จะอยู่บนหน้าจอหลักและในรายการแอป" },
     { t: "เปิดแอป KIN HR แล้วลงเวลาด้วยการสแกนนิ้วหรือใบหน้าได้เลย" },
   ],
+  pc: [
+    { t: "เปิดเว็บนี้ด้วย Google Chrome หรือ Microsoft Edge", d: "Firefox ติดตั้งเป็นแอปไม่ได้ · Mac ใช้ Safari ได้ (ดูข้อ 4)" },
+    {
+      t: (
+        <>
+          กดไอคอน <b>ติดตั้ง</b> <Glyph d={ICON.monitor} /> ท้ายช่องที่อยู่เว็บ (มุมขวาบน)
+        </>
+      ),
+      d: "ถ้าไม่เห็นไอคอน — Chrome: กด ⋮ > “แคสต์ บันทึก และแชร์” > “ติดตั้งหน้าเป็นแอป” · Edge: กด ••• > “แอป” > “ติดตั้งไซต์นี้เป็นแอป”",
+    },
+    { t: (<>กด <b>“ติดตั้ง”</b></>), d: "แอป KIN HR จะเปิดเป็นหน้าต่างของตัวเอง และมีไอคอนบนเดสก์ท็อป / เมนู Start" },
+    { t: "Mac + Safari", d: "เมนู “ไฟล์” ด้านบน > “เพิ่มลงใน Dock” > “เพิ่ม” (macOS Sonoma ขึ้นไป)" },
+    { t: "ครั้งต่อไปเปิด KIN HR จากไอคอนได้เลย", d: "ปักหมุดไว้ที่แถบงาน (Taskbar) ได้ด้วยการคลิกขวาที่ไอคอน > “ปักหมุดที่แถบงาน”" },
+  ],
 };
 
-const PLATFORM_LABEL: Record<Platform, string> = { ios: "iPhone / iPad", android: "Android" };
+const PLATFORM_LABEL: Record<Platform, string> = { ios: "iPhone / iPad", android: "Android", pc: "คอมพิวเตอร์" };
 
 /**
- * กล่อง "ติดตั้งแอป" (หน้าเข้าสู่ระบบ) — มีปุ่มแยก iPhone / Android กดแล้วเปิดวิธีติดตั้งของระบบนั้น
- * Android + Chrome กดติดตั้งได้ทันทีในหน้าต่างวิธีติดตั้ง
+ * ปุ่ม "ติดตั้งบนเครื่องนี้" — มือถือ (iPhone / Android) และคอมพิวเตอร์ (Chrome / Edge / Safari บน Mac)
+ * เบราว์เซอร์ที่ติดตั้งได้ทันที (Chrome / Edge ทั้งมือถือและคอม) กดแล้วขึ้นหน้าต่างติดตั้งของระบบเลย
+ * ที่เหลือเปิดวิธีติดตั้งทีละขั้นของเครื่องนั้น · เปิดจากแอปที่ติดตั้งแล้วจะไม่แสดงปุ่ม
+ *  - variant="box"  = กล่องใหญ่ เลือกชนิดเครื่อง
+ *  - variant="link" = ปุ่มเล็กบรรทัดเดียว (หน้าเข้าสู่ระบบ)
+ *  - variant="menu" = แถวเมนูในแถบข้าง
  */
-/** variant="link" = ปุ่มเล็กบรรทัดเดียว (หน้าเข้าสู่ระบบ) · กดแล้วเปิดวิธีติดตั้งแบบเดียวกัน */
-export function InstallApp({ className, variant = "box", label = "ติดตั้งแอปบนมือถือ" }: { className?: string; variant?: "box" | "link"; label?: string }) {
+export function InstallApp({ className, variant = "box", label = "ติดตั้งบนเครื่องนี้" }: { className?: string; variant?: "box" | "link" | "menu"; label?: string }) {
   const [open, setOpen] = useState(false);
   const [tab, setTab] = useState<Platform>("ios");
   const [env, setEnv] = useState<ReturnType<typeof detect> | null>(null);
@@ -94,7 +116,9 @@ export function InstallApp({ className, variant = "box", label = "ติดต�
   useEffect(() => {
     const e = detect();
     setEnv(e);
-    if (e.android) setTab("android");
+    setTab(e.ios ? "ios" : e.android ? "android" : "pc");
+    // ให้เบราว์เซอร์นับว่าเป็นแอปที่ติดตั้งได้ (ใช้ service worker ตัวเดียวกับแจ้งเตือน — ไม่แคชหน้าเว็บ)
+    if ("serviceWorker" in navigator) navigator.serviceWorker.getRegistration("/sw.js").then((r) => r ?? navigator.serviceWorker.register("/sw.js")).catch(() => {});
     const onPrompt = (ev: Event) => {
       ev.preventDefault();
       setPrompt(ev as BeforeInstallPromptEvent);
@@ -115,7 +139,7 @@ export function InstallApp({ className, variant = "box", label = "ติดต�
     return () => document.removeEventListener("keydown", onKey);
   }, [open]);
 
-  if (env?.standalone) return null; // เปิดจากแอปที่ติดตั้งแล้ว ไม่ต้องแสดง
+  if (env?.standalone || (variant === "menu" && installed)) return null; // เปิดจากแอปที่ติดตั้งแล้ว ไม่ต้องแสดง
 
   async function installNow() {
     if (!prompt) return;
@@ -129,14 +153,30 @@ export function InstallApp({ className, variant = "box", label = "ติดต�
     setTab(p);
     setOpen(true);
   };
-  const mine: Platform | null = env?.ios ? "ios" : env?.android ? "android" : null;
+  const mine: Platform | null = env ? (env.ios ? "ios" : env.android ? "android" : "pc") : null;
+  // มีหน้าต่างติดตั้งของระบบ → กดแล้วติดตั้งเลย · ไม่มี → เปิดวิธีติดตั้งของเครื่องนี้
+  const quick = () => (prompt && !env?.inApp ? installNow() : openFor(mine ?? "ios"));
 
   return (
     <>
-      {variant === "link" ? (
+      {variant === "menu" ? (
         <button
           type="button"
-          onClick={() => openFor(mine ?? "ios")}
+          onClick={quick}
+          className={cn("flex w-full items-center gap-3 rounded-xl px-3 py-2 text-left text-sm text-brand-800 transition hover:bg-white", className)}
+        >
+          <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-white text-brand-600 ring-1 ring-brand-200">
+            <Glyph d={mine === "pc" ? ICON.monitor : ICON.download} className="size-[17px] align-middle" />
+          </span>
+          <span className="min-w-0 leading-tight">
+            <span className="block font-medium">{label}</span>
+            <span className="block text-[11px] text-stone-500">{mine === "pc" ? "เปิดเป็นแอปบนคอม ไม่ต้องหาเว็บ" : "เปิดจากหน้าจอโฮมได้ทันที"}</span>
+          </span>
+        </button>
+      ) : variant === "link" ? (
+        <button
+          type="button"
+          onClick={quick}
           className={cn("inline-flex shrink-0 items-center gap-1.5 rounded-full whitespace-nowrap border border-brand-200 bg-white px-3.5 py-2 text-sm font-medium text-brand-800 transition hover:border-brand-300 hover:bg-brand-50", className)}
         >
           <svg viewBox="0 0 24 24" className="size-4 text-brand-500" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
@@ -153,13 +193,13 @@ export function InstallApp({ className, variant = "box", label = "ติดต�
             </svg>
           </span>
           <span className="min-w-0 flex-1 leading-tight">
-            <span className="block font-semibold text-brand-900">ติดตั้งแอป KIN HR บนมือถือ</span>
-            <span className="block text-xs text-stone-500">ไม่ต้องโหลดจาก App Store / Play Store · เปิดลงเวลาได้จากหน้าจอโฮม</span>
+            <span className="block font-semibold text-brand-900">ติดตั้งแอป KIN HR บนมือถือหรือคอม</span>
+            <span className="block text-xs text-stone-500">ไม่ต้องโหลดจาก App Store / Play Store · เปิดได้จากหน้าจอโฮมหรือเดสก์ท็อป</span>
           </span>
         </div>
-        <p className="mt-3 mb-1.5 text-xs font-medium text-stone-500">เลือกระบบของมือถือเพื่อดูวิธีติดตั้ง</p>
-        <div className="grid grid-cols-2 gap-2">
-          {(["ios", "android"] as const).map((p) => (
+        <p className="mt-3 mb-1.5 text-xs font-medium text-stone-500">เลือกชนิดเครื่องเพื่อดูวิธีติดตั้ง</p>
+        <div className="grid grid-cols-3 gap-2">
+          {(["ios", "android", "pc"] as const).map((p) => (
             <button
               key={p}
               type="button"
@@ -169,7 +209,7 @@ export function InstallApp({ className, variant = "box", label = "ติดต�
                 mine === p ? "border-brand-500 bg-brand-50 text-brand-900" : "border-brand-200 bg-white text-brand-800 hover:bg-brand-50",
               )}
             >
-              {p === "ios" ? "iPhone" : "Android"}
+              {p === "ios" ? "iPhone" : p === "android" ? "Android" : "คอม"}
               {mine === p && <span className="rounded-full bg-brand-600 px-1.5 py-px text-[10px] whitespace-nowrap text-white">เครื่องนี้</span>}
               <Icon name="chevronRight" className="size-4 text-brand-400" />
             </button>
@@ -185,19 +225,19 @@ export function InstallApp({ className, variant = "box", label = "ติดต�
           <div
             role="dialog"
             aria-modal="true"
-            aria-label="วิธีติดตั้งแอป"
+            aria-label="ติดตั้งแอปบนเครื่องนี้"
             onClick={(e) => e.stopPropagation()}
             className="animate-in max-h-[92dvh] w-full overflow-y-auto rounded-t-[28px] bg-white pb-[max(1.25rem,env(safe-area-inset-bottom))] shadow-lift sm:max-w-md sm:rounded-[28px]"
           >
             <div className="sticky top-0 z-10 bg-white/95 px-5 pt-3 pb-3 backdrop-blur">
               <div className="mx-auto mb-3 h-1.5 w-10 rounded-full bg-brand-200 sm:hidden" />
               <div className="flex items-center justify-between">
-                <h2 className="text-lg font-semibold text-brand-900">ติดตั้งแอปบนมือถือ</h2>
+                <h2 className="text-lg font-semibold text-brand-900">ติดตั้งแอปบนเครื่องนี้</h2>
                 <button type="button" onClick={() => setOpen(false)} className="flex size-9 items-center justify-center rounded-full text-brand-700 hover:bg-brand-50" aria-label="ปิด">
                   <Icon name="x" className="size-5" />
                 </button>
               </div>
-              <div className="mt-3 grid grid-cols-2 gap-1 rounded-full bg-brand-50 p-1 ring-1 ring-brand-100">
+              <div className="mt-3 grid grid-cols-3 gap-1 rounded-full bg-brand-50 p-1 ring-1 ring-brand-100">
                 {(Object.entries(PLATFORM_LABEL) as Array<[Platform, string]>).map(([k, label]) => (
                   <button
                     key={k}
@@ -214,15 +254,15 @@ export function InstallApp({ className, variant = "box", label = "ติดต�
             <div className="px-5">
               {env?.inApp && (
                 <p className="mb-4 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
-                  ตอนนี้เปิดจากในแอปแชท/โซเชียล ซึ่งติดตั้งไม่ได้ — กรุณาเปิดลิงก์นี้ใน {tab === "ios" ? "Safari" : "Chrome"} ก่อน
+                  ตอนนี้เปิดจากในแอปแชท/โซเชียล ซึ่งติดตั้งไม่ได้ — กรุณาเปิดลิงก์นี้ใน {tab === "ios" ? "Safari" : tab === "pc" ? "Chrome หรือ Edge" : "Chrome"} ก่อน
                 </p>
               )}
 
-              {tab === "android" && (installed || prompt) && (
+              {tab === mine && (installed || prompt) && (
                 <div className="mb-4 rounded-2xl border border-emerald-200 bg-emerald-50 p-4 text-center">
                   {installed ? (
                     <p className="font-medium text-emerald-700">
-                      <Glyph d={ICON.check} /> ติดตั้งแล้ว — เปิดแอป KIN HR จากหน้าจอหลักได้เลย
+                      <Glyph d={ICON.check} /> ติดตั้งแล้ว — เปิดแอป KIN HR จาก{tab === "pc" ? "ไอคอนบนเดสก์ท็อป" : "หน้าจอหลัก"}ได้เลย
                     </p>
                   ) : (
                     <>
@@ -252,8 +292,14 @@ export function InstallApp({ className, variant = "box", label = "ติดต�
                 <b>หมายเหตุ</b>
                 <ul className="mt-1 list-disc space-y-1 pl-5 text-brand-700">
                   <li>ไม่ต้องโหลดจาก App Store / Play Store และไม่กินพื้นที่เครื่อง</li>
-                  <li>เปิดแอปครั้งแรกให้กด “อนุญาต” ตำแหน่ง (GPS) เพื่อใช้ลงเวลา</li>
-                  <li>หลังติดตั้งแล้ว ให้ลงทะเบียนมือถือที่เมนู “ลงเวลาเข้า-ออก” 1 ครั้ง</li>
+                  {tab === "pc" ? (
+                    <li>ใช้งานได้ทุกเมนูเหมือนเปิดในเว็บ แต่เปิดได้จากไอคอนทันที ไม่ต้องพิมพ์ที่อยู่เว็บ</li>
+                  ) : (
+                    <>
+                      <li>เปิดแอปครั้งแรกให้กด “อนุญาต” ตำแหน่ง (GPS) เพื่อใช้ลงเวลา</li>
+                      <li>หลังติดตั้งแล้ว ให้ลงทะเบียนมือถือที่เมนู “ลงเวลาเข้า-ออก” 1 ครั้ง</li>
+                    </>
+                  )}
                   {tab === "ios" && <li>บน iPhone แนะนำให้ติดตั้งผ่าน Safari</li>}
                 </ul>
               </div>

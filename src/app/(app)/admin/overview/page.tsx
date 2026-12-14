@@ -55,11 +55,11 @@ export default async function AdminOverview() {
     db.select({ n: count() }).from(holidays).where(and(gte(holidays.date, `${year}-01-01`), sql`${holidays.date} <= ${`${year}-12-31`}`)),
     // ไม่มีหัวหน้าจริง ๆ = ไม่มีทั้งหัวหน้ารายคนและหัวหน้าแผนก (คำขอส่งตรงถึง HR)
     db
-      .select({ id: employees.id, managerId: employees.managerId, departmentId: employees.departmentId, deptHead: departments.headEmployeeId })
+      .select({ id: employees.id, managerId: employees.managerId, departmentId: employees.departmentId, noHead: employees.noHead, deptHead: departments.headEmployeeId, deptHr: departments.hrIsHead })
       .from(employees)
       .leftJoin(departments, eq(employees.departmentId, departments.id))
       .where(active)
-      .then((rows) => [{ n: rows.filter((r) => !headFrom(r, r.deptHead)).length }]),
+      .then((rows) => [{ n: rows.filter((r) => !r.noHead && !r.deptHr && !headFrom(r, r.deptHead)).length }]),
     db.select({ n: count() }).from(auditLogs).where(and(eq(auditLogs.action, "login_failed"), gte(auditLogs.createdAt, dayAgo))),
     lockedUsernames().then((s) => [...s]),
     db.select({ n: countDistinct(auditLogs.userId) }).from(auditLogs).where(and(eq(auditLogs.action, "login"), gte(auditLogs.createdAt, weekAgo))),

@@ -93,6 +93,16 @@ export default async function DepartmentsPage({
                         </span>
                       </span>
                     </span>
+                  ) : d.hrIsHead ? (
+                    <span className="flex items-center gap-2.5 rounded-xl bg-emerald-50/70 px-3 py-2">
+                      <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-emerald-600 text-white">
+                        <Icon name="shield" className="size-4" />
+                      </span>
+                      <span className="min-w-0 leading-tight">
+                        <span className="block text-[11px] text-emerald-700">หัวหน้าแผนก · อนุมัติคำขอ</span>
+                        <span className="block truncate text-sm font-medium text-brand-900">ฝ่ายบุคคล (HR)</span>
+                      </span>
+                    </span>
                   ) : (
                     <span className="rounded-xl bg-amber-50 px-3 py-2 text-xs text-amber-800">ยังไม่มีหัวหน้า — คำขอส่งตรงถึงฝ่ายบุคคล</span>
                   )}

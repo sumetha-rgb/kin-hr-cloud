@@ -1,4 +1,4 @@
-import { asc, desc, eq, gte, or } from "drizzle-orm";
+import { and, asc, desc, eq, gte, or } from "drizzle-orm";
 import Link from "next/link";
 import { db } from "@/db";
 import { employees, taxAllowanceClaims } from "@/db/schema";
@@ -7,7 +7,7 @@ import { SubmitButton } from "@/components/submit-button";
 import { StepNav } from "@/components/filter-bar";
 import { Badge, Card, Flash, PageHeader } from "@/components/ui";
 import { PayrollTabs } from "../payroll-tabs";
-import { requireRole } from "@/lib/auth";
+import { financeWhere, requireFinanceEdit } from "@/lib/finance";
 import { annualTaxSummary } from "@/lib/payroll-run";
 import { bkkDateStr, fmtDateTime } from "@/lib/time";
 import { CLAIM_STATUS, computeAllowance } from "@/lib/tax-allowance";
@@ -20,25 +20,26 @@ export const metadata = { title: "ภาษีทั้งปี" };
 const cell = "w-full min-w-0 rounded-lg border border-brand-200 bg-white px-2 py-1.5 text-right text-sm tabular-nums focus:border-brand-400 focus:outline-none";
 
 export default async function TaxYearPage({ searchParams }: { searchParams: Promise<{ year?: string; ok?: string; error?: string }> }) {
-  await requireRole("admin", "hr");
+  const { scope } = await requireFinanceEdit();
   const sp = await searchParams;
   const year = Number(sp.year) || Number(bkkDateStr().slice(0, 4));
   const [emps, sum, claims] = await Promise.all([
     db
       .select()
       .from(employees)
-      .where(or(activeStaff, gte(employees.endDate, `${year}-01-01`)))
+      .where(and(or(activeStaff, gte(employees.endDate, `${year}-01-01`)), financeWhere(scope)))
       .orderBy(asc(employees.code)),
     annualTaxSummary(year),
     db
       .select({ c: taxAllowanceClaims, e: employees })
       .from(taxAllowanceClaims)
       .innerJoin(employees, eq(taxAllowanceClaims.employeeId, employees.id))
-      .where(eq(taxAllowanceClaims.year, year))
+      .where(and(eq(taxAllowanceClaims.year, year), financeWhere(scope)))
       .orderBy(desc(taxAllowanceClaims.submittedAt)),
   ]);
   const pendingClaims = claims.filter(({ c }) => c.status === "pending").length;
-  const totals = [...sum.values()].reduce((a, v) => ({ income: a.income + Number(v.total.income), tax: a.tax + Number(v.total.tax) }), { income: 0, tax: 0 });
+  const mine = new Set(emps.map((e) => e.id)); // ฝ่ายบุคคลสาขา: รวมเฉพาะคนในสาขา
+  const totals = [...sum.entries()].filter(([id]) => mine.has(id)).map(([, v]) => v).reduce((a, v) => ({ income: a.income + Number(v.total.income), tax: a.tax + Number(v.total.tax) }), { income: 0, tax: 0 });
 
   return (
     <>
@@ -47,9 +48,10 @@ export default async function TaxYearPage({ searchParams }: { searchParams: Prom
         subtitle="ยอดยกมาก่อนใช้ระบบ · เงินได้และภาษีสะสม · พิมพ์หนังสือรับรองการหักภาษี (50 ทวิ)"
         actions={<StepNav prev={`?year=${year - 1}`} next={`?year=${year + 1}`} label={`ปี ${year + 543}`} />}
       />
-      <PayrollTabs />
+      <PayrollTabs mode={scope.all ? "all" : "branch"} />
       <Flash ok={sp.ok} error={sp.error} />
 
+      {scope.all && (
       <Card className="mb-5" title={`เอกสารสิ้นปีภาษี ${year + 543}`} subtitle={`ยื่นภายในสิ้นเดือน ก.พ. ${year + 544} · ใช้ข้อมูลจากงวดที่ปิดแล้วและยอดยกมา`}>
         <div className="grid gap-3 sm:grid-cols-3">
           {[
@@ -67,6 +69,7 @@ export default async function TaxYearPage({ searchParams }: { searchParams: Prom
           ))}
         </div>
       </Card>
+      )}
 
       <Card
         className="mb-5 scroll-mt-6"
