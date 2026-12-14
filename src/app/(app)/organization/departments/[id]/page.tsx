@@ -62,7 +62,7 @@ export default async function DepartmentDetail({ params, searchParams }: { param
   const approverOf = (r: (typeof members)[number]) => {
     if (r.e.id === dept.headEmployeeId) return { text: "ฝ่ายบุคคล (เป็นหัวหน้าเอง)", tone: "gray" as const };
     if (r.e.managerId && byId.get(r.e.managerId)) return { text: `${fullName(byId.get(r.e.managerId)!.e)} (หัวหน้ารายคน)`, tone: "blue" as const };
-    if (head) return { text: fullName(head.e), tone: "green" as const };
+    if (head) return { text: `${head.e.nickname || head.e.firstName} → ฝ่ายบุคคล (HR)`, tone: "green" as const };
     if (dept.hrIsHead) return { text: "ฝ่ายบุคคล (HR)", tone: "green" as const };
     return { text: "ฝ่ายบุคคล (ยังไม่มีหัวหน้า)", tone: "amber" as const };
   };
@@ -85,7 +85,7 @@ export default async function DepartmentDetail({ params, searchParams }: { param
 
       <div className="mb-5 grid gap-5 lg:grid-cols-[1.1fr_1fr]">
         {/* หัวหน้าแผนก */}
-        <Card title="หัวหน้าแผนก" subtitle="ผู้อนุมัติขั้นแรกของคนในแผนกนี้">
+        <Card title="หัวหน้าแผนก" subtitle={dept.hrIsHead ? "ผู้อนุมัติคำขอของคนในแผนกนี้" : "อนุมัติขั้นที่ 1 แล้วส่งต่อฝ่ายบุคคล (HR) คนไหนก็ได้ อนุมัติขั้นสุดท้าย"}>
           {head ? (
             <div className="flex items-center gap-4 rounded-2xl bg-emerald-50/60 p-4 ring-1 ring-emerald-100">
               <Avatar name={fullName(head.e)} employeeId={head.e.id} version={head.photoAt?.getTime()} size={56} />
@@ -151,7 +151,7 @@ export default async function DepartmentDetail({ params, searchParams }: { param
             <div>
               <p className="font-semibold text-brand-900">ฝ่ายบุคคล · {hrUsers.length ? hrUsers.map((h) => h.e.nickname || h.e.firstName).join(", ") : "-"}</p>
               <ul className="mt-1 list-disc space-y-0.5 pl-5 text-stone-600">
-                <li>อนุมัติขั้นสุดท้ายของใบลาและคำขอแก้เวลา</li>
+                <li>อนุมัติขั้นสุดท้ายของใบลาและคำขอแก้เวลา หลังหัวหน้าอนุมัติ (HR คนไหนก็ได้)</li>
                 <li>อนุมัติคำขอของหัวหน้าแผนกเอง</li>
                 <li>เงินเดือน สัญญาจ้าง หนังสือรับรอง ใบเตือน</li>
               </ul>
@@ -192,7 +192,7 @@ export default async function DepartmentDetail({ params, searchParams }: { param
               ย้าย
             </SubmitButton>
           </div>
-          <Table flush head={[<SelectAll key="all" />, "พนักงาน", "ตำแหน่ง", "ผู้อนุมัติขั้นแรก", "สิทธิ์", ""]} empty={members.length ? false : "ยังไม่มีคนในแผนกนี้"}>
+          <Table flush head={[<SelectAll key="all" />, "พนักงาน", "ตำแหน่ง", "ผู้อนุมัติ (ขั้นที่ 1 → ขั้นสุดท้าย)", "สิทธิ์", ""]} empty={members.length ? false : "ยังไม่มีคนในแผนกนี้"}>
             {members.map((r) => {
               const ap = approverOf(r);
               const isHead = r.e.id === dept.headEmployeeId;
