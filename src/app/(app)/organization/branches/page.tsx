@@ -2,6 +2,7 @@ import { asc, count, eq } from "drizzle-orm";
 import Link from "next/link";
 import { db } from "@/db";
 import { branches, employees } from "@/db/schema";
+import { BranchMap3D } from "@/components/branch-map-3d";
 import { GpsFillButton } from "@/components/gps-fill-button";
 import { SubmitButton } from "@/components/submit-button";
 import { Badge, Card, Checkbox, Field, Flash, Input, Table, btn } from "@/components/ui";
@@ -25,14 +26,18 @@ export default async function BranchesPage({ searchParams }: { searchParams: Pro
     <div className="grid gap-5 xl:grid-cols-[1fr_380px]">
       <Card
         title={`สาขาทั้งหมด ${rows.length} แห่ง`}
-        subtitle="พนักงานลงเวลาได้เมื่ออยู่ในรัศมีของสาขาที่เปิดใช้งาน (ยกเว้นคนที่อนุญาตให้ลงเวลานอกสถานที่)"
+        subtitle="พนักงานลงเวลาได้เมื่ออยู่ในรัศมีของสาขาที่เปิดใช้งาน (ยกเว้นคนที่อนุญาตให้ลงเวลานอกสถานที่) · กดชื่อสาขาเพื่อดูแผนที่และปรับรัศมี"
         padded={false}
       >
         <Table flush head={["สาขา", "พิกัด / รัศมีลงเวลา", "พนักงาน", "สถานะ", ""]} empty={!rows.length}>
           {rows.map(({ b, n }) => (
             <tr key={b.id} data-href={`/organization/branches?edit=${b.id}`}>
               <td>
-                <span className="block font-medium text-brand-900">{b.name}</span>
+                {b.latitude != null && b.longitude != null ? (
+                  <BranchMap3D id={b.id} name={b.name} code={b.code} address={b.address} lat={b.latitude} lng={b.longitude} radiusM={b.radiusM} />
+                ) : (
+                  <span className="block font-medium text-brand-900">{b.name}</span>
+                )}
                 <span className="block text-xs font-normal text-stone-500">
                   {b.code}
                   {b.address ? ` · ${b.address}` : ""}

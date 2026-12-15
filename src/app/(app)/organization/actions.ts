@@ -57,6 +57,22 @@ export async function saveBranch(fd: FormData) {
   done(P, "บันทึกสาขาแล้ว");
 }
 
+/** ปรับเฉพาะรัศมีลงเวลา — จากหน้าต่างแผนที่ของสาขา (ลากแถบแล้วกดบันทึก) */
+export async function saveBranchRadius(fd: FormData) {
+  const u = await guard();
+  const P = "/organization/branches";
+  const id = Number(fd.get("id"));
+  const radiusM = Number(fd.get("radiusM"));
+  if (!id || !Number.isInteger(radiusM) || radiusM < 20 || radiusM > 5000) fail(P, "รัศมีต้องอยู่ระหว่าง 20–5,000 เมตร");
+  try {
+    await db.update(branches).set({ radiusM }).where(eq(branches.id, id));
+  } catch (e) {
+    fail(P, dbError(e));
+  }
+  await audit(u.id, "update", "branch", id, { radiusM });
+  done(P, `บันทึกรัศมีลงเวลา ${radiusM} ม. แล้ว`);
+}
+
 export async function deleteBranch(fd: FormData) {
   const u = await guard();
   const id = Number(fd.get("id"));

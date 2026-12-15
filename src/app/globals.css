@@ -315,3 +315,23 @@ select.kin-select option {
   color: #2c1e0f;
   background: #fff;
 }
+
+/* หมุดสาขาบนแผนที่ 3 มิติ (components/branch-map-3d.tsx) */
+.kin-map-pin {
+  width: 26px;
+  height: 34px;
+  background: #7c5a2e;
+  clip-path: path("M13 34C13 34 0 20.5 0 13a13 13 0 0 1 26 0c0 7.5-13 21-13 21z");
+  filter: drop-shadow(0 2px 3px rgb(0 0 0 / 0.35));
+  position: relative;
+}
+.kin-map-pin::after {
+  content: "";
+  position: absolute;
+  left: 8px;
+  top: 8px;
+  width: 10px;
+  height: 10px;
+  border-radius: 9999px;
+  background: #fff;
+}
