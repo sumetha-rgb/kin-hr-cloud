@@ -16,14 +16,17 @@ export function fullName(e: { prefix?: string | null; firstName: string; lastNam
 }
 
 /** สร้าง URL พร้อมข้อความแจ้งผล ใช้กับ redirect() หลัง server action */
-export function withMsg(path: string, msg: { ok?: string; error?: string }): string {
+/** tone "off" = แถบแจ้งผลสีส้ม (ระงับ / ปิดใช้งาน) แยกจากสีเขียวของการบันทึก/เปิดใช้งาน */
+export function withMsg(path: string, msg: { ok?: string; error?: string; tone?: "off" }): string {
   // เก็บ #anchor ไว้ท้าย URL (เช่น /personnel/5#licenses)
   const [noHash, hash] = path.split("#");
   const [base, qs] = noHash.split("?");
   const p = new URLSearchParams(qs);
   p.delete("ok");
   p.delete("error");
+  p.delete("tone");
   if (msg.ok) p.set("ok", msg.ok);
+  if (msg.ok && msg.tone) p.set("tone", msg.tone);
   if (msg.error) p.set("error", msg.error);
   const s = p.toString();
   return (s ? `${base}?${s}` : base) + (hash ? `#${hash}` : "");

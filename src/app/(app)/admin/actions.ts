@@ -58,7 +58,7 @@ export async function setUserActive(fd: FormData) {
   if (target.role === "admin" && me.role !== "admin") redirect(withMsg(P, { error: "แก้ไขบัญชีผู้ดูแลระบบไม่ได้" }));
   await db.update(users).set({ active }).where(eq(users.id, id));
   await audit(me.id, active ? "enable_user" : "disable_user", "user", target.username);
-  redirect(withMsg(P, { ok: `${active ? "เปิดใช้งาน" : "ระงับ"}บัญชี ${target.username} แล้ว` }));
+  redirect(withMsg(P, { ok: `${active ? "เปิดใช้งาน" : "ระงับ"}บัญชี ${target.username} แล้ว`, tone: active ? undefined : "off" }));
 }
 
 /** ปลดล็อกบัญชีที่ใส่รหัสผิดเกินกำหนด (บันทึกเป็นประวัติ ไม่ลบประวัติเดิม) */

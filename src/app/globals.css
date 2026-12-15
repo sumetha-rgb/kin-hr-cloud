@@ -64,11 +64,6 @@ body {
   .toast-out {
     animation: toast-leave 0.2s ease-in both;
   }
-  @media (min-width: 1024px) {
-    .toast-in {
-      animation-name: toast-up;
-    }
-  }
   .toast-timer {
     animation: shrink-x linear both;
   }
@@ -130,12 +125,6 @@ body {
   from {
     opacity: 0;
     transform: translateY(-120%);
-  }
-}
-@keyframes toast-up {
-  from {
-    opacity: 0;
-    transform: translateY(16px) scale(0.97);
   }
 }
 @keyframes toast-leave {

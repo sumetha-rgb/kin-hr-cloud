@@ -98,15 +98,41 @@ const STEPS: Record<Platform, Array<{ t: React.ReactNode; d?: React.ReactNode }>
 
 const PLATFORM_LABEL: Record<Platform, string> = { ios: "iPhone / iPad", android: "Android", pc: "คอมพิวเตอร์" };
 
+const platformOf = (e: ReturnType<typeof detect>): Platform => (e.ios ? "ios" : e.android ? "android" : "pc");
+
+/** แจ้งระบบว่าบัญชีนี้ติดตั้งแอปแล้ว (HR ดูได้ที่ ดูแลระบบ > บัญชีผู้ใช้) · เปิดจากแอป = วันละครั้งต่อเครื่อง */
+function reportInstalled(platform: Platform, opened: boolean) {
+  const key = "kin-app-seen";
+  const today = new Date().toISOString().slice(0, 10);
+  if (opened) {
+    try {
+      if (localStorage.getItem(key) === today) return;
+      localStorage.setItem(key, today);
+    } catch {}
+  }
+  fetch("/api/app-installed", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ platform, opened }), keepalive: true }).catch(() => {});
+}
+
 /**
  * ปุ่ม "ติดตั้งบนเครื่องนี้" — มือถือ (iPhone / Android) และคอมพิวเตอร์ (Chrome / Edge / Safari บน Mac)
  * เบราว์เซอร์ที่ติดตั้งได้ทันที (Chrome / Edge ทั้งมือถือและคอม) กดแล้วขึ้นหน้าต่างติดตั้งของระบบเลย
  * ที่เหลือเปิดวิธีติดตั้งทีละขั้นของเครื่องนั้น · เปิดจากแอปที่ติดตั้งแล้วจะไม่แสดงปุ่ม
  *  - variant="box"  = กล่องใหญ่ เลือกชนิดเครื่อง
  *  - variant="link" = ปุ่มเล็กบรรทัดเดียว (หน้าเข้าสู่ระบบ)
- *  - variant="menu" = แถวเมนูในแถบข้าง
+ *  - variant="menu" = แถวเล็กในแถบข้าง (ต้องเข้าสู่ระบบแล้ว) · บันทึกว่าติดตั้งแล้ว และซ่อนเองเมื่อบัญชีนี้ติดตั้งแล้ว
  */
-export function InstallApp({ className, variant = "box", label = "ติดตั้งบนเครื่องนี้" }: { className?: string; variant?: "box" | "link" | "menu"; label?: string }) {
+export function InstallApp({
+  className,
+  variant = "box",
+  label = "ติดตั้งบนเครื่องนี้",
+  installedBefore = false,
+}: {
+  className?: string;
+  variant?: "box" | "link" | "menu";
+  label?: string;
+  /** บัญชีนี้เคยติดตั้งแอปแล้ว (จากฐานข้อมูล) → แถวเมนูไม่ต้องแสดง */
+  installedBefore?: boolean;
+}) {
   const [open, setOpen] = useState(false);
   const [tab, setTab] = useState<Platform>("ios");
   const [env, setEnv] = useState<ReturnType<typeof detect> | null>(null);
@@ -116,21 +142,26 @@ export function InstallApp({ className, variant = "box", label = "ติดต�
   useEffect(() => {
     const e = detect();
     setEnv(e);
-    setTab(e.ios ? "ios" : e.android ? "android" : "pc");
+    setTab(platformOf(e));
+    // แถวเมนูอยู่ในหน้าที่เข้าสู่ระบบแล้ว: เปิดจากแอปที่ติดตั้ง → บันทึกว่าติดตั้งแล้ว
+    if (variant === "menu" && e.standalone) reportInstalled(platformOf(e), true);
     // ให้เบราว์เซอร์นับว่าเป็นแอปที่ติดตั้งได้ (ใช้ service worker ตัวเดียวกับแจ้งเตือน — ไม่แคชหน้าเว็บ)
     if ("serviceWorker" in navigator) navigator.serviceWorker.getRegistration("/sw.js").then((r) => r ?? navigator.serviceWorker.register("/sw.js")).catch(() => {});
     const onPrompt = (ev: Event) => {
       ev.preventDefault();
       setPrompt(ev as BeforeInstallPromptEvent);
     };
-    const onInstalled = () => setInstalled(true);
+    const onInstalled = () => {
+      setInstalled(true);
+      if (variant === "menu") reportInstalled(platformOf(e), false);
+    };
     window.addEventListener("beforeinstallprompt", onPrompt);
     window.addEventListener("appinstalled", onInstalled);
     return () => {
       window.removeEventListener("beforeinstallprompt", onPrompt);
       window.removeEventListener("appinstalled", onInstalled);
     };
-  }, []);
+  }, [variant]);
 
   useEffect(() => {
     if (!open) return;
@@ -139,13 +170,16 @@ export function InstallApp({ className, variant = "box", label = "ติดต�
     return () => document.removeEventListener("keydown", onKey);
   }, [open]);
 
-  if (env?.standalone || (variant === "menu" && installed)) return null; // เปิดจากแอปที่ติดตั้งแล้ว ไม่ต้องแสดง
+  if (env?.standalone || (variant === "menu" && (installed || installedBefore))) return null; // ติดตั้ง/เปิดจากแอปแล้ว ไม่ต้องแสดง
 
   async function installNow() {
     if (!prompt) return;
     await prompt.prompt();
     const { outcome } = await prompt.userChoice;
-    if (outcome === "accepted") setInstalled(true);
+    if (outcome === "accepted") {
+      setInstalled(true);
+      if (variant === "menu" && env) reportInstalled(platformOf(env), false);
+    }
     setPrompt(null);
   }
 
@@ -163,15 +197,10 @@ export function InstallApp({ className, variant = "box", label = "ติดต�
         <button
           type="button"
           onClick={quick}
-          className={cn("flex w-full items-center gap-3 rounded-xl px-3 py-2 text-left text-sm text-brand-800 transition hover:bg-white", className)}
+          className={cn("flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-[13px] font-medium text-brand-700 transition hover:bg-white hover:text-brand-900", className)}
         >
-          <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-white text-brand-600 ring-1 ring-brand-200">
-            <Glyph d={mine === "pc" ? ICON.monitor : ICON.download} className="size-[17px] align-middle" />
-          </span>
-          <span className="min-w-0 leading-tight">
-            <span className="block font-medium">{label}</span>
-            <span className="block text-[11px] text-stone-500">{mine === "pc" ? "เปิดเป็นแอปบนคอม ไม่ต้องหาเว็บ" : "เปิดจากหน้าจอโฮมได้ทันที"}</span>
-          </span>
+          <Glyph d={mine === "pc" ? ICON.monitor : ICON.download} className="size-4 shrink-0 align-middle text-brand-500" />
+          <span className="truncate">{label}</span>
         </button>
       ) : variant === "link" ? (
         <button

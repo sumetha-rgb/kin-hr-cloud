@@ -1,4 +1,4 @@
-import { and, asc, count, eq, ilike, isNull, ne, or, type SQL } from "drizzle-orm";
+import { and, asc, count, eq, ilike, isNotNull, isNull, ne, or, type SQL } from "drizzle-orm";
 import Link from "next/link";
 import { db } from "@/db";
 import { employeePhotos, employees, users, webauthnCredentials } from "@/db/schema";
@@ -18,11 +18,15 @@ import { pushCountSub, usageSummary } from "@/lib/usage-status";
 
 export const metadata = { title: "ดูแลระบบ · บัญชีผู้ใช้" };
 
+const APP_LABEL = { ios: "iPhone", android: "Android", pc: "คอม" } as const;
+
 const FILTERS = [
   { value: "locked", label: "ถูกล็อกชั่วคราว" },
   { value: "no_device", label: "ยังไม่ลงทะเบียนมือถือ" },
   { value: "never", label: "ยังไม่เคยเข้าระบบ" },
   { value: "no_push", label: "ยังไม่เปิดแจ้งเตือน" },
+  { value: "no_app", label: "ยังไม่ติดตั้งแอป" },
+  { value: "app", label: "ติดตั้งแอปแล้ว" },
   { value: "approver_no_push", label: "ผู้อนุมัติที่ยังไม่เปิดแจ้งเตือน" },
   { value: "disabled", label: "ถูกระงับ" },
   { value: "no_account", label: "พนักงานที่ยังไม่มีบัญชี" },
@@ -45,6 +49,8 @@ export default async function AdminUsers({ searchParams }: { searchParams: Promi
   if (sp.role) conds.push(eq(users.role, sp.role as "hr"));
   if (sp.filter === "never") conds.push(isNull(users.lastLoginAt), eq(users.active, true));
   if (sp.filter === "disabled") conds.push(eq(users.active, false));
+  if (sp.filter === "no_app") conds.push(isNull(users.appInstalledAt), eq(users.active, true));
+  if (sp.filter === "app") conds.push(isNotNull(users.appInstalledAt));
 
   const devices = db
     .select({ userId: webauthnCredentials.userId, n: count().as("n") })
@@ -65,6 +71,7 @@ export default async function AdminUsers({ searchParams }: { searchParams: Promi
   if (sp.filter === "locked") rows = rows.filter((r) => locked.has(r.u.username));
   // ชื่อที่ถูกล็อกแต่ไม่มีบัญชีจริง (มีคนพยายามเดาชื่อผู้ใช้) — แสดงแยกให้ปลดล็อก/รับรู้ได้
   const strayLocked = [...locked].filter((name) => !rows.some((r) => r.u.username === name));
+  if (sp.filter === "no_app") rows = rows.filter((r) => r.e && r.e.status !== "resigned" && !r.e.isTest);
   if (sp.filter === "no_device") rows = rows.filter((r) => r.e && r.e.status !== "resigned" && !r.devices);
   const isApprover = (r: (typeof rows)[number]) => r.u.role === "hr" || (!!r.e && usage.approverIds.has(r.e.id));
   if (sp.filter === "no_push" || sp.filter === "approver_no_push")
@@ -113,12 +120,15 @@ export default async function AdminUsers({ searchParams }: { searchParams: Promi
     <>
       <Flash ok={sp.ok} error={sp.error} />
       {/* สรุปช่วงเริ่มใช้งาน (ไม่นับบัญชีทดสอบและคนที่ลาออก) — กดการ์ดเพื่อดูรายชื่อที่ยังค้าง */}
-      <div className="mb-4 grid grid-cols-1 gap-3 sm:grid-cols-3">
+      <div className="mb-4 grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
         <Link href="/admin/users?filter=never" className="rounded-3xl transition hover:opacity-90">
           <Stat label="เข้าระบบแล้ว" value={`${usage.loggedIn}/${usage.total}`} hint="กดดูคนที่ยังไม่เคยเข้า" tone={usage.loggedIn === usage.total ? "good" : "warn"} icon={<Icon name="user" className="size-4" />} />
         </Link>
         <Link href="/admin/users?filter=no_push" className="rounded-3xl transition hover:opacity-90">
           <Stat label="เปิดแจ้งเตือนเด้งแล้ว" value={`${usage.pushOn}/${usage.total}`} hint="กดดูคนที่ยังไม่เปิด" tone={usage.pushOn === usage.total ? "good" : "warn"} icon={<Icon name="bell" className="size-4" />} />
+        </Link>
+        <Link href="/admin/users?filter=no_app" className="rounded-3xl transition hover:opacity-90">
+          <Stat label="ติดตั้งแอปแล้ว" value={`${usage.appOn}/${usage.total}`} hint="กดดูคนที่ยังไม่ติดตั้ง" tone={usage.appOn === usage.total ? "good" : "warn"} icon={<Icon name="checkCircle" className="size-4" />} />
         </Link>
         <Link href="/admin/users?filter=approver_no_push" className="rounded-3xl transition hover:opacity-90">
           <Stat
@@ -173,7 +183,7 @@ export default async function AdminUsers({ searchParams }: { searchParams: Promi
             </div>
             <div className="mt-2 flex items-center justify-between gap-2 text-xs text-stone-500">
               <span>
-                มือถือ {r.devices ? `${r.devices} เครื่อง` : "ยังไม่ลงทะเบียน"} · แจ้งเตือน{r.push ? "เปิดแล้ว" : "ยังไม่เปิด"} · เข้าล่าสุด {r.u.lastLoginAt ? fmtDateTime(r.u.lastLoginAt) : "ยังไม่เคย"}
+                แอป{r.u.appInstalledAt ? `ติดตั้งแล้ว${r.u.appPlatform ? ` (${APP_LABEL[r.u.appPlatform]})` : ""}` : "ยังไม่ติดตั้ง"} · มือถือ {r.devices ? `${r.devices} เครื่อง` : "ยังไม่ลงทะเบียน"} · แจ้งเตือน{r.push ? "เปิดแล้ว" : "ยังไม่เปิด"} · เข้าล่าสุด {r.u.lastLoginAt ? fmtDateTime(r.u.lastLoginAt) : "ยังไม่เคย"}
               </span>
             </div>
             <div className="mt-3">
@@ -183,7 +193,7 @@ export default async function AdminUsers({ searchParams }: { searchParams: Promi
         ))}
       </MobileList>
       <DesktopOnly>
-        <Table head={["ผู้ใช้", "ชื่อผู้ใช้", "สิทธิ์", "มือถือที่ลงเวลา", "แจ้งเตือนเด้ง", "เข้าระบบล่าสุด", "สถานะ", ""]} empty={!rows.length}>
+        <Table head={["ผู้ใช้", "ชื่อผู้ใช้", "สิทธิ์", "แอป", "มือถือที่ลงเวลา", "แจ้งเตือนเด้ง", "เข้าระบบล่าสุด", "สถานะ", ""]} empty={!rows.length}>
           {rows.map((r) => (
             <tr key={r.u.id} data-href={r.e ? `/personnel/${r.e.id}` : undefined}>
               <td>
@@ -199,6 +209,18 @@ export default async function AdminUsers({ searchParams }: { searchParams: Promi
               <td>
                 <Badge tone={r.u.role === "admin" ? "red" : r.u.role === "hr" ? "gold" : r.u.role === "manager" ? "blue" : "gray"}>{ROLE_LABEL[r.u.role]}</Badge>
                 {isApprover(r) && <span className="mt-0.5 block text-xs text-stone-400">ผู้อนุมัติ</span>}
+              </td>
+              <td>
+                {r.u.appInstalledAt ? (
+                  <span className="leading-tight">
+                    <Badge tone="green">ติดตั้งแล้ว{r.u.appPlatform ? ` · ${APP_LABEL[r.u.appPlatform]}` : ""}</Badge>
+                    <span className="mt-0.5 block text-xs text-stone-400">{fmtDateTime(r.u.appInstalledAt)}</span>
+                  </span>
+                ) : r.e ? (
+                  <span className="text-xs whitespace-nowrap text-amber-700">ยังไม่ติดตั้ง</span>
+                ) : (
+                  "-"
+                )}
               </td>
               <td>{r.devices ? <Badge tone="green">{r.devices} เครื่อง</Badge> : r.e ? <span className="text-xs text-amber-700">ยังไม่ลงทะเบียน</span> : "-"}</td>
               <td>{r.push ? <Badge tone="green">เปิดแล้ว {r.push} เครื่อง</Badge> : r.e ? <span className="text-xs text-amber-700">ยังไม่เปิด</span> : "-"}</td>

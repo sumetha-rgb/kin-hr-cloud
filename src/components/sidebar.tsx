@@ -131,6 +131,7 @@ export function Sidebar({
     role: string;
     employeeId: number | null;
     photoVersion: number | null;
+    appInstalled?: boolean;
   };
   logoutAction: () => Promise<void>;
   /** จำนวนการแจ้งเตือนที่ยังไม่ได้อ่าน */
@@ -265,7 +266,7 @@ export function Sidebar({
         <div className="p-3">
           <div className="rounded-2xl bg-brand-50/70 p-2 ring-1 ring-brand-200/70">
             {/* ติดตั้งแอปบนเครื่องนี้ (คอม / มือถือ) — ซ่อนเองเมื่อเปิดจากแอปที่ติดตั้งแล้ว */}
-            <InstallApp variant="menu" className="mb-1" />
+            <InstallApp variant="menu" installedBefore={user.appInstalled} />
             <Link href="/account" className="flex items-center gap-3 rounded-xl p-2 transition hover:bg-white">
               <Avatar name={user.name} employeeId={user.employeeId} version={user.photoVersion} size={40} className="ring-2 ring-white" />
               <span className="min-w-0 leading-tight">

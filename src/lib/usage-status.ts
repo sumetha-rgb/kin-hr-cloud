@@ -17,14 +17,14 @@ export async function approverEmployeeIds(): Promise<Set<number>> {
   return new Set([...roles, ...heads, ...mgrs].map((r) => r.id).filter((x): x is number => x != null));
 }
 
-export type UsageRow = { userId: number; employeeId: number; name: string; role: string; loggedIn: boolean; push: number; approver: boolean };
+export type UsageRow = { userId: number; employeeId: number; name: string; role: string; loggedIn: boolean; push: number; approver: boolean; app: boolean };
 
 /** สรุปการเข้าใช้งาน/เปิดแจ้งเตือน ของบัญชีที่ใช้งานได้ (ไม่นับบัญชีทดสอบและคนที่ลาออก) */
 export async function usageSummary() {
   const push = pushCountSub();
   const [rows, approvers] = await Promise.all([
     db
-      .select({ userId: users.id, employeeId: employees.id, first: employees.firstName, last: employees.lastName, nick: employees.nickname, role: users.role, lastLoginAt: users.lastLoginAt, push: push.n })
+      .select({ userId: users.id, employeeId: employees.id, first: employees.firstName, last: employees.lastName, nick: employees.nickname, role: users.role, lastLoginAt: users.lastLoginAt, appAt: users.appInstalledAt, push: push.n })
       .from(users)
       .innerJoin(employees, eq(users.employeeId, employees.id))
       .leftJoin(push, eq(push.userId, users.id))
@@ -39,12 +39,14 @@ export async function usageSummary() {
     loggedIn: !!r.lastLoginAt,
     push: Number(r.push ?? 0),
     approver: approvers.has(r.employeeId) || r.role === "hr",
+    app: !!r.appAt,
   }));
   const appr = list.filter((r) => r.approver);
   return {
     total: list.length,
     loggedIn: list.filter((r) => r.loggedIn).length,
     pushOn: list.filter((r) => r.push > 0).length,
+    appOn: list.filter((r) => r.app).length,
     approvers: appr.length,
     approversPushOn: appr.filter((r) => r.push > 0).length,
     approversNoPush: appr.filter((r) => r.push === 0),

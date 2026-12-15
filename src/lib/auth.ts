@@ -20,6 +20,8 @@ export type CurrentUser = {
   financeAccess: "none" | "branch" | "all";
   /** สาขาของพนักงานที่ผูกกับบัญชีนี้ */
   branchId: number | null;
+  /** เคยติดตั้งแอป (PWA) แล้ว */
+  appInstalled: boolean;
 };
 
 /** ดึงผู้ใช้จาก DB ทุก request (role/สถานะล่าสุดเสมอ) — cache() กันยิงซ้ำใน request เดียว */
@@ -34,6 +36,7 @@ export const getCurrentUser = cache(async (): Promise<CurrentUser | null> => {
       active: users.active,
       mustChangePassword: users.mustChangePassword,
       financeAccess: users.financeAccess,
+      appInstalledAt: users.appInstalledAt,
       employeeId: users.employeeId,
       branchId: employees.branchId,
       firstName: employees.firstName,
@@ -59,6 +62,7 @@ export const getCurrentUser = cache(async (): Promise<CurrentUser | null> => {
     mustChangePassword: row.mustChangePassword,
     financeAccess: row.financeAccess,
     branchId: row.branchId,
+    appInstalled: !!row.appInstalledAt,
   };
 });
 

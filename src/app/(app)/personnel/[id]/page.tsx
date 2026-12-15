@@ -149,6 +149,14 @@ export default async function EmployeePage({ params, searchParams }: { params: P
               ) : null}
               <Checkbox name="active" label="เปิดใช้งานบัญชี" defaultChecked={account?.active ?? true} />
               {account?.lastLoginAt && <p className="text-xs text-stone-400">เข้าระบบล่าสุด {fmtDateTime(account.lastLoginAt)}</p>}
+              {account && (
+                <p className="text-xs text-stone-400">
+                  แอป:{" "}
+                  {account.appInstalledAt
+                    ? `ติดตั้งแล้ว${account.appPlatform ? ` (${{ ios: "iPhone", android: "Android", pc: "คอม" }[account.appPlatform]})` : ""} ${fmtDateTime(account.appInstalledAt)}`
+                    : "ยังไม่ติดตั้ง"}
+                </p>
+              )}
               <div>
                 <SubmitButton>{account ? "บันทึกบัญชี" : "สร้างบัญชี"}</SubmitButton>
               </div>

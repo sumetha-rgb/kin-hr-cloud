@@ -3,6 +3,7 @@ import { db } from "@/db";
 import { employees } from "@/db/schema";
 import { Suspense } from "react";
 import { NavProgress } from "@/components/nav-progress";
+import { KeepScroll } from "@/components/keep-scroll";
 import { Sidebar, type NavItem } from "@/components/sidebar";
 import { after } from "next/server";
 import { navCounts } from "@/lib/nav-badges";
@@ -187,6 +188,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
       {/* เส้นวิ่งบนสุดระหว่างรอหน้าใหม่ */}
       <Suspense fallback={null}>
         <NavProgress />
+        <KeepScroll />
       </Suspense>
       <Sidebar
         items={items}
@@ -196,6 +198,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
           role: ROLE_LABEL[user.role],
           employeeId: user.employeeId,
           photoVersion: user.photoVersion,
+          appInstalled: user.appInstalled,
         }}
         logoutAction={logout}
         unread={unread}

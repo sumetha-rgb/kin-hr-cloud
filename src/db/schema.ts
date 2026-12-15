@@ -219,6 +219,10 @@ export const users = pgTable("users", {
   // สิทธิ์ดูการเงิน (เมนูเงินเดือน): none = ไม่เห็น · branch = เฉพาะสาขาตัวเอง ดูอย่างเดียว · all = ทุกสาขา แก้ไขได้ (admin เห็นทั้งหมดเสมอ)
   financeAccess: text("finance_access").$type<"none" | "branch" | "all">().notNull().default("none"),
   lastLoginAt: timestamp("last_login_at", { withTimezone: true }),
+  // ติดตั้งแอป (PWA): ครั้งแรกที่เปิดจากแอปที่ติดตั้ง หรือกดติดตั้งสำเร็จ · เครื่องล่าสุด (ios / android / pc) · เปิดจากแอปล่าสุด
+  appInstalledAt: timestamp("app_installed_at", { withTimezone: true }),
+  appPlatform: text("app_platform").$type<"ios" | "android" | "pc">(),
+  appOpenedAt: timestamp("app_opened_at", { withTimezone: true }),
   createdAt: createdAt(),
 });
 
