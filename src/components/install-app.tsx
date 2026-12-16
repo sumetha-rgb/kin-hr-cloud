@@ -58,7 +58,7 @@ const STEPS: Record<Platform, Array<{ t: React.ReactNode; d?: React.ReactNode }>
       d: "ถ้าไม่เห็น ให้เลื่อนรายการลงด้านล่าง",
     },
     { t: (<>แตะ <b>“เพิ่ม”</b> มุมขวาบน</>), d: "ถ้ามีสวิตช์ “เปิดเป็นเว็บแอป” ให้เปิดไว้" },
-    { t: "เปิดแอป KIN HR จากหน้าจอโฮม", d: "เข้าสู่ระบบอีกครั้ง 1 ครั้ง แล้วลงเวลาด้วย Face ID หรือ Touch ID ได้เลย" },
+    { t: "เปิดแอป KIN HR จากหน้าจอโฮม", d: "เข้าสู่ระบบอีกครั้ง 1 ครั้ง (ติ๊ก จดจำไว้) แล้วกดสแกนที่แถบล่างลงเวลาได้เลย" },
   ],
   android: [
     { t: "เปิดเว็บนี้ด้วย Chrome", d: "ถ้าเปิดจาก LINE / Facebook ให้กด ⋮ มุมขวาบน แล้วเลือก “เปิดใน Chrome” ก่อน" },
@@ -119,6 +119,7 @@ function reportInstalled(platform: Platform, opened: boolean) {
  * ที่เหลือเปิดวิธีติดตั้งทีละขั้นของเครื่องนั้น · เปิดจากแอปที่ติดตั้งแล้วจะไม่แสดงปุ่ม
  *  - variant="box"  = กล่องใหญ่ เลือกชนิดเครื่อง
  *  - variant="link" = ปุ่มเล็กบรรทัดเดียว (หน้าเข้าสู่ระบบ)
+ *  - variant="top"  = ปุ่มมุมขวาบนของหน้าเข้าสู่ระบบ · เครื่องที่ติดตั้งได้ทันทีจะเป็นปุ่มสีเข้ม กดแล้วติดตั้งเลย
  *  - variant="menu" = แถวเล็กในแถบข้าง (ต้องเข้าสู่ระบบแล้ว) · บันทึกว่าติดตั้งแล้ว และซ่อนเองเมื่อบัญชีนี้ติดตั้งแล้ว
  */
 export function InstallApp({
@@ -128,7 +129,7 @@ export function InstallApp({
   installedBefore = false,
 }: {
   className?: string;
-  variant?: "box" | "link" | "menu";
+  variant?: "box" | "link" | "menu" | "top";
   label?: string;
   /** บัญชีนี้เคยติดตั้งแอปแล้ว (จากฐานข้อมูล) → แถวเมนูไม่ต้องแสดง */
   installedBefore?: boolean;
@@ -174,11 +175,17 @@ export function InstallApp({
 
   async function installNow() {
     if (!prompt) return;
-    await prompt.prompt();
-    const { outcome } = await prompt.userChoice;
-    if (outcome === "accepted") {
-      setInstalled(true);
-      if (variant === "menu" && env) reportInstalled(platformOf(env), false);
+    try {
+      await prompt.prompt();
+      const { outcome } = await prompt.userChoice;
+      if (outcome === "accepted") {
+        setInstalled(true);
+        if (variant === "menu" && env) reportInstalled(platformOf(env), false);
+      }
+    } catch {
+      // เบราว์เซอร์ไม่ยอมเปิดหน้าต่างติดตั้ง → เปิดวิธีติดตั้งทีละขั้นแทน
+      setTab(env ? platformOf(env) : "ios");
+      setOpen(true);
     }
     setPrompt(null);
   }
@@ -201,6 +208,19 @@ export function InstallApp({
         >
           <Glyph d={mine === "pc" ? ICON.monitor : ICON.download} className="size-4 shrink-0 align-middle text-brand-500" />
           <span className="truncate">{label}</span>
+        </button>
+      ) : variant === "top" ? (
+        <button
+          type="button"
+          onClick={quick}
+          className={cn(
+            "inline-flex items-center gap-1.5 rounded-full px-3.5 py-2 text-sm font-semibold whitespace-nowrap shadow-sm ring-1 transition",
+            prompt && !env?.inApp ? "bg-brand-800 text-white ring-brand-800 hover:bg-brand-900" : "bg-white/90 text-brand-800 ring-brand-200 backdrop-blur hover:bg-white",
+            className,
+          )}
+        >
+          <Glyph d={mine === "pc" ? ICON.monitor : ICON.download} className="size-4" />
+          {prompt && !env?.inApp ? "ติดตั้งแอป" : label}
         </button>
       ) : variant === "link" ? (
         <button

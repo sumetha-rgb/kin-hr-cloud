@@ -27,6 +27,10 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
   const external = video.startsWith("http");
   return (
     <main className="relative flex min-h-dvh flex-col bg-[radial-gradient(70%_50%_at_50%_0%,#f6ede1_0%,transparent_70%),linear-gradient(#fbf8f4,#f7f2ec)] px-5 py-8">
+      {/* มุมขวาบน: ติดตั้งแอป — Android/คอม (Chrome, Edge) กดแล้วติดตั้งเลย · iPhone และเครื่องอื่นเปิดวิธีติดตั้งทีละขั้น */}
+      <div className="absolute top-[max(1rem,env(safe-area-inset-top))] right-4 z-10">
+        <InstallApp variant="top" label="ติดตั้งแอป" />
+      </div>
       <div className="mx-auto grid w-full max-w-[400px] flex-1 content-center gap-10 lg:max-w-[900px] lg:grid-cols-[400px_1fr] lg:items-center">
         <div>
           {/* โลโก้ */}
