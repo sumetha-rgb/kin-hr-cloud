@@ -249,7 +249,7 @@ export default async function EmployeePage({ params, searchParams }: { params: P
                     <form action={removeDevice} className="mt-2">
                       <input type="hidden" name="employeeId" value={e.id} />
                       <input type="hidden" name="deviceId" value={c.id} />
-                      <SubmitButton variant="secondary" confirm="เลิกจำมือถือเครื่องนี้? เครื่องนี้จะสแกนหน้าเข้าสู่ระบบไม่ได้ ต้องเข้าด้วยรหัสผ่าน" confirmLabel="เลิกจำเครื่องนี้">
+                      <SubmitButton variant="secondary" confirm="เลิกจำมือถือเครื่องนี้? เครื่องนี้จะไม่อยู่ในรายการมือถือที่ใช้ลงเวลาของพนักงานคนนี้" confirmLabel="เลิกจำเครื่องนี้">
                         เลิกจำมือถือเครื่องนี้
                       </SubmitButton>
                     </form>
@@ -258,7 +258,7 @@ export default async function EmployeePage({ params, searchParams }: { params: P
               </ul>
             )}
             <p className="mt-3 text-xs text-stone-400">
-              มือถือที่เคยสแกนหน้าลงเวลา จะสแกนหน้าเข้าสู่ระบบได้โดยไม่ต้องใส่รหัสผ่าน · ถ้ามือถือหายหรือส่งต่อให้คนอื่น ให้กดเลิกจำที่นี่
+              มือถือที่พนักงานใช้สแกนหน้าลงเวลา (ระบบจำให้เองตอนสแกนครั้งแรก) · ถ้ามือถือหายหรือส่งต่อให้คนอื่น ให้กดเลิกจำที่นี่
             </p>
           </Card>
         </div>

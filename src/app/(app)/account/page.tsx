@@ -290,7 +290,7 @@ export default async function AccountPage({ searchParams }: { searchParams: Prom
                   ))}
                 </ul>
               )}
-              <p className="mt-3 text-xs text-stone-500">มือถือในรายการนี้สแกนหน้าเข้าสู่ระบบได้ ถ้ามือถือหาย ให้แจ้งฝ่ายบุคคล</p>
+              <p className="mt-3 text-xs text-stone-500">มือถือที่คุณใช้สแกนหน้าลงเวลา ถ้ามือถือหายหรือเปลี่ยนเครื่อง ให้แจ้งฝ่ายบุคคล</p>
             </Card>
           )}
         </div>

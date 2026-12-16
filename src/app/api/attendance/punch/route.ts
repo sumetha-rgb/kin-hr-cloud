@@ -101,7 +101,7 @@ export async function POST(req: Request) {
     .returning({ id: attendanceLogs.id });
   await Promise.all([
     db.insert(attendancePhotos).values({ logId: log.id, data: photo }),
-    // จำมือถือเครื่องนี้ไว้ → ครั้งหน้าสแกนหน้าเข้าสู่ระบบได้
+    // จำมือถือเครื่องนี้ไว้ (HR ดูได้ว่าพนักงานใช้มือถือเครื่องไหนลงเวลา)
     device && device.userId === user.id ? touchDevice(device.id) : bindDevice(user.id, b.deviceName ?? null),
   ]);
 

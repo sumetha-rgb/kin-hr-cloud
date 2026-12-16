@@ -158,7 +158,7 @@ export async function saveAccount(fd: FormData) {
   redirect(withMsg(P, { ok: "บันทึกบัญชีผู้ใช้แล้ว" }));
 }
 
-/** เลิกจำมือถือ (หาย/ส่งต่อ) → เครื่องนั้นสแกนหน้าเข้าสู่ระบบไม่ได้อีก ต้องเข้าด้วยรหัสผ่าน */
+/** เลิกจำมือถือ (หาย/ส่งต่อ) → ลบออกจากรายการมือถือที่ใช้ลงเวลาของพนักงาน */
 export async function removeDevice(fd: FormData) {
   const u = await requireRole("admin", "hr");
   const empId = Number(fd.get("employeeId"));

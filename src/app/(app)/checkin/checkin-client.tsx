@@ -2,7 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
-import { FACE_SHOT_KEY, FaceScan, type ScanLocation } from "@/components/face-scan";
+import { FaceScan, type ScanLocation } from "@/components/face-scan";
 import { Icon } from "@/components/icons";
 import { cn } from "@/lib/util";
 
@@ -113,8 +113,6 @@ export function CheckinClient({
   const [again, setAgain] = useState(false); // ลงเวลาครบแล้ว แต่ต้องการเข้างานอีกรอบ
   /** กล้องเปิดอยู่เพื่อสแกนเข้า/ออก */
   const [scanFor, setScanFor] = useState<"in" | "out" | null>(null);
-  /** รูปจากการสแกนหน้าตอนเข้าสู่ระบบ — กดลงเวลาได้เลยไม่ต้องสแกนซ้ำ */
-  const [handoff, setHandoff] = useState<string | null>(null);
   const posRef = useRef<Promise<Pos> | null>(null);
   /** เพิ่งลงเวลาสำเร็จ — แสดงการ์ดยืนยันใหญ่แทนปุ่ม จนกด "ตกลง" */
   const [just, setJust] = useState<{ type: "in" | "out"; time: string; branch: string; photo: string | null } | null>(null);
@@ -130,13 +128,7 @@ export function CheckinClient({
     setNow(new Date());
     const t = setInterval(() => setNow(new Date()), 1000);
     locate();
-    try {
-      const raw = sessionStorage.getItem(FACE_SHOT_KEY);
-      sessionStorage.removeItem(FACE_SHOT_KEY);
-      const shot = raw ? (JSON.parse(raw) as { photo: string; at: number }) : null;
-      if (shot && Date.now() - shot.at < 3 * 60_000) setHandoff(shot.photo);
-      else if (autoScan && !doneToday) startScan(next);
-    } catch {}
+    if (autoScan && !doneToday) startScan(next);
     if (autoScan) router.replace("/checkin", { scroll: false });
     return () => clearInterval(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -175,7 +167,6 @@ export function CheckinClient({
       const r = await postJSON("/api/attendance/punch", { type, ...(p ?? {}), photo, deviceName: await deviceName() });
       const t = new Date(r.punchedAt).toLocaleTimeString("th-TH", { hour: "2-digit", minute: "2-digit", timeZone: "Asia/Bangkok" });
       setJust({ type, time: t, branch: r.branch ?? "นอกสถานที่", photo });
-      setHandoff(null);
       navigator.vibrate?.(30); // Android สั่นสั้น ๆ ให้รู้ว่าติดแล้ว (iPhone ไม่รองรับ ไม่เป็นไร)
       setAgain(false);
       router.refresh();
@@ -296,29 +287,6 @@ export function CheckinClient({
             className="success-text mt-5 min-h-11 rounded-full bg-white px-8 text-[15px] font-medium text-emerald-800 ring-1 ring-emerald-300 transition active:scale-95"
           >
             ตกลง
-          </button>
-        </section>
-      ) : handoff && !showDone ? (
-        /* เพิ่งสแกนหน้าเข้าสู่ระบบ: ใช้รูปนั้นลงเวลาได้เลย */
-        <section className="animate-in rounded-3xl border border-brand-200/80 bg-white p-6 text-center shadow-card">
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src={handoff} alt="รูปจากการสแกนหน้า" className="mx-auto size-24 rounded-full object-cover ring-4 ring-brand-50" />
-          <h2 className="mt-3 text-xl font-semibold text-brand-900">สวัสดี คุณ{firstName}</h2>
-          <p className="mt-0.5 text-sm text-stone-500">ยืนยันใบหน้าแล้ว ลงเวลาได้เลยโดยไม่ต้องสแกนซ้ำ</p>
-          <button
-            type="button"
-            disabled={busy}
-            onClick={() => submit(next, handoff)}
-            className={cn(
-              "mt-5 flex min-h-14 w-full items-center justify-center gap-2 rounded-2xl text-lg font-semibold text-white shadow-lg transition active:scale-[.98] disabled:opacity-60",
-              isOut ? "bg-gradient-to-b from-rose-500 to-rose-700 shadow-rose-700/25" : "bg-gradient-to-b from-emerald-500 to-emerald-700 shadow-emerald-700/25",
-            )}
-          >
-            {busy ? <span className="size-5 animate-spin rounded-full border-2 border-white/40 border-t-white" /> : <Icon name="clock" className="size-5" />}
-            {busy ? phaseText : `${scanLabel} ${now?.toLocaleTimeString("th-TH", { hour: "2-digit", minute: "2-digit", timeZone: "Asia/Bangkok" }) ?? ""} น.`}
-          </button>
-          <button type="button" onClick={() => { setHandoff(null); router.push("/"); }} className="mt-3 text-sm font-medium text-brand-700 underline-offset-4 hover:underline">
-            ยังไม่ลงเวลา ไปหน้าหลัก
           </button>
         </section>
       ) : showDone ? (

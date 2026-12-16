@@ -6,7 +6,6 @@ import { redirect } from "next/navigation";
 import { db } from "@/db";
 import { employees, users } from "@/db/schema";
 import { audit } from "@/lib/audit";
-import { currentDevice, forgetDevice, touchDevice } from "@/lib/device";
 import { failedAttempts, lockEnabled, LOCK_MAX, LOCK_MIN } from "@/lib/lockout";
 import { createSession, destroySession } from "@/lib/session";
 
@@ -62,32 +61,6 @@ export async function login(_prev: { error?: string } | undefined, fd: FormData)
   await audit(u.id, "login", "user", username);
   if (u.mustChange) redirect("/change-password");
   redirect(next.startsWith("/") && !next.startsWith("//") ? next : "/");
-}
-
-/**
- * เข้าสู่ระบบด้วยการสแกนหน้า: ใช้ได้เฉพาะมือถือที่ผูกกับบัญชีแล้ว (cookie hr_dev จากการยืนยันกับเครื่องตอนลงเวลาครั้งแรก)
- * รูปที่สแกนไม่ส่งมาที่นี่ — หน้าเว็บเก็บไว้ชั่วคราวเพื่อกดลงเวลาต่อได้ทันที
- */
-export async function faceLogin(next: string): Promise<{ error?: string }> {
-  const d = await currentDevice().catch((e) => {
-    console.error("[faceLogin]", e);
-    return null;
-  });
-  if (!d) return { error: "มือถือเครื่องนี้ยังไม่ได้ผูกกับบัญชี หรือถูกยกเลิกแล้ว — เข้าด้วยรหัสพนักงานและรหัสผ่าน" };
-  const [u] = await db.select({ username: users.username, mustChange: users.mustChangePassword }).from(users).where(eq(users.id, d.userId)).limit(1);
-  if (!u) return { error: "ไม่พบบัญชี — เข้าด้วยรหัสพนักงานและรหัสผ่าน" };
-  await createSession(d.userId, true);
-  await Promise.all([touchDevice(d.id), db.update(users).set({ lastLoginAt: new Date() }).where(eq(users.id, d.userId))]);
-  await audit(d.userId, "login_face", "user", u.username);
-  if (u.mustChange) redirect("/change-password");
-  // สแกนหน้าเข้ามา = ส่วนใหญ่จะลงเวลา → ไปหน้าลงเวลาเลย (ถ้าไม่ได้ขอหน้าอื่นไว้)
-  const safe = next.startsWith("/") && !next.startsWith("//") ? next : "/";
-  redirect(safe === "/" ? "/checkin" : safe);
-}
-
-/** "ไม่ใช่เครื่องของฉัน" → เลิกจำเครื่องนี้ ต้องเข้าด้วยรหัสผ่าน และยืนยันกับเครื่องใหม่ตอนลงเวลาครั้งถัดไป */
-export async function forgetThisDevice() {
-  await forgetDevice();
 }
 
 export async function logout() {

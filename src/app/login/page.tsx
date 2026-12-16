@@ -1,14 +1,9 @@
 import { redirect } from "next/navigation";
 import { Icon } from "@/components/icons";
 import { InstallApp } from "@/components/install-app";
-import { and, eq, isNotNull } from "drizzle-orm";
-import { db } from "@/db";
-import { branches } from "@/db/schema";
 import { getCurrentUser } from "@/lib/auth";
-import { currentDevice } from "@/lib/device";
 import { getSettings } from "@/lib/payroll-run";
-import type { DemoAccount } from "./login-form";
-import { LoginPanel, type LoginBranch } from "./login-panel";
+import { LoginForm, type DemoAccount } from "./login-form";
 
 export const metadata = { title: "เข้าสู่ระบบ" };
 
@@ -25,17 +20,7 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
   if (await getCurrentUser()) redirect("/");
   const { next } = await searchParams;
   // ปุ่มบัญชีทดลอง: HR เปิด/ปิดได้ที่ ดูแลระบบ → ตั้งค่าระบบ (ถ้าอ่านฐานข้อมูลไม่ได้ ให้ซ่อนไว้ก่อน)
-  const [settings, device] = await Promise.all([getSettings().catch(() => null), currentDevice().catch(() => null)]);
-  // มือถือที่ผูกกับบัญชีแล้ว → สแกนหน้าเข้าสู่ระบบได้ + แสดงพื้นที่สาขาที่ใกล้ที่สุด
-  const zones: LoginBranch[] = device
-    ? (
-        await db
-          .select({ name: branches.name, latitude: branches.latitude, longitude: branches.longitude, radiusM: branches.radiusM })
-          .from(branches)
-          .where(and(eq(branches.active, true), isNotNull(branches.latitude), isNotNull(branches.longitude)))
-          .catch(() => [])
-      ).map((b) => ({ ...b, latitude: b.latitude!, longitude: b.longitude! }))
-    : [];
+  const settings = await getSettings().catch(() => null);
   const demo = settings?.demoLogin ? DEMO_ACCOUNTS : [];
   // วิดีโอสอนใช้งาน: ลิงก์ที่ HR ตั้งไว้ (เช่น YouTube) หรือวิดีโอในแอป
   const video = settings?.tutorialVideoUrl || "/help/video";
@@ -44,7 +29,20 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
     <main className="relative flex min-h-dvh flex-col bg-[radial-gradient(70%_50%_at_50%_0%,#f6ede1_0%,transparent_70%),linear-gradient(#fbf8f4,#f7f2ec)] px-5 py-8">
       <div className="mx-auto grid w-full max-w-[400px] flex-1 content-center gap-10 lg:max-w-[900px] lg:grid-cols-[400px_1fr] lg:items-center">
         <div>
-          <LoginPanel next={next ?? "/"} demo={demo} device={device ? { name: device.nickname || device.firstName || "" } : null} branches={zones} />
+          {/* โลโก้ */}
+          <div className="mb-7 flex flex-col items-center text-center">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src="/kin-logo.png?v=3" alt="KIN Rehabilitation & Homecare" width={96} height={96} />
+            <p className="mt-3 text-lg font-semibold tracking-wide text-brand-900">KIN HR</p>
+            <p className="text-xs text-brand-500">Rehabilitation &amp; Homecare</p>
+          </div>
+
+          {/* ฟอร์ม — เข้าสู่ระบบด้วยรหัสผ่านอย่างเดียว (สแกนหน้าใช้ลงเวลาเท่านั้น) */}
+          <section className="animate-in rounded-[28px] bg-white p-6 shadow-[0_24px_48px_-28px_rgba(94,72,48,0.35)] ring-1 ring-brand-100 sm:p-7">
+            <h1 className="text-2xl font-semibold text-brand-900">เข้าสู่ระบบ</h1>
+            <p className="mt-1 mb-6 text-sm text-stone-600">ใช้รหัสพนักงานและรหัสผ่านที่ได้รับจากฝ่ายบุคคล</p>
+            <LoginForm next={next ?? "/"} demo={demo} />
+          </section>
 
           {/* มือถือ: ลิงก์ช่วยเหลือใต้ฟอร์ม */}
           <div className="mt-6 flex flex-col items-center gap-3 lg:hidden">
@@ -64,7 +62,7 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
             {[
               ["เข้าสู่ระบบ", "ใช้รหัสพนักงานและรหัสผ่านที่ฝ่ายบุคคลให้มา"],
               ["เปลี่ยนรหัสผ่าน", "ที่เมนู โปรไฟล์ของฉัน ให้เป็นรหัสที่จำได้เอง"],
-              ["สแกนหน้าลงเวลา", "กดสแกนเข้างานบนมือถือของตัวเอง ครั้งต่อไปสแกนหน้าเข้าสู่ระบบได้เลย"],
+              ["สแกนหน้าลงเวลา", "กดปุ่มสแกนเข้างานที่แถบด้านล่าง · ติ๊กจดจำไว้ ไม่ต้องเข้าระบบใหม่ 90 วัน"],
             ].map(([t, d], i) => (
               <li key={t} className="flex gap-3">
                 <span className="flex size-7 shrink-0 items-center justify-center rounded-full bg-brand-100 text-sm font-semibold text-brand-700">{i + 1}</span>

@@ -29,7 +29,6 @@ function loadDetector() {
 }
 
 /** รูปจากการสแกนหน้าตอนเข้าสู่ระบบ (หน้า login) — หน้าลงเวลาใช้ต่อได้ทันทีภายใน 3 นาที */
-export const FACE_SHOT_KEY = "kinhr:faceShot";
 
 const PHOTO_W = 200;
 const PHOTO_H = 220;

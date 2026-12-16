@@ -5,10 +5,10 @@ import { db } from "@/db";
 import { employees, trustedDevices, users } from "@/db/schema";
 
 /**
- * มือถือที่ผูกกับบัญชี (สแกนหน้าได้โดยไม่ต้องยืนยันกับเครื่องทุกครั้ง)
+ * มือถือที่พนักงานใช้ลงเวลา
  *  - ผูกอัตโนมัติตอนสแกนหน้าลงเวลาสำเร็จครั้งแรกบนเครื่องนั้น (ไม่ต้องยืนยันกับเครื่อง)
  *  - token จริงอยู่ใน cookie httpOnly ของมือถือ · ฐานข้อมูลเก็บแค่ sha256
- *  - ออกจากระบบแล้ว cookie ยังอยู่ จึงเข้าสู่ระบบด้วยการสแกนหน้าได้
+ *  - ใช้บอก HR ว่าพนักงานลงเวลาจากมือถือเครื่องไหน (ไม่ใช้เข้าสู่ระบบ — เข้าสู่ระบบด้วยรหัสผ่านเท่านั้น)
  */
 const DEVICE_COOKIE = "hr_dev";
 const MAX_AGE = 60 * 60 * 24 * 400; // เบราว์เซอร์จำ cookie ได้นานสุด ~400 วัน
@@ -47,14 +47,6 @@ export async function currentDevice(): Promise<BoundDevice | null> {
 
 export async function touchDevice(id: number) {
   await db.update(trustedDevices).set({ lastUsedAt: new Date() }).where(eq(trustedDevices.id, id));
-}
-
-/** เลิกจำเครื่องนี้ (กด "ไม่ใช่เครื่องของฉัน" ที่หน้าเข้าสู่ระบบ) */
-export async function forgetDevice() {
-  const jar = await cookies();
-  const token = jar.get(DEVICE_COOKIE)?.value;
-  if (token) await db.update(trustedDevices).set({ revokedAt: new Date() }).where(eq(trustedDevices.tokenHash, hash(token)));
-  jar.delete(DEVICE_COOKIE);
 }
 
 /** รูปสแกนหน้า: data URL ของ JPEG เท่านั้น ไม่เกิน ~150 KB → คืน base64 · ผิดรูปแบบ = null */
