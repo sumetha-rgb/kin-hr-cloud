@@ -115,21 +115,20 @@ function reportInstalled(platform: Platform, opened: boolean) {
 
 /**
  * ปุ่ม "ติดตั้งบนเครื่องนี้" — มือถือ (iPhone / Android) และคอมพิวเตอร์ (Chrome / Edge / Safari บน Mac)
- * เบราว์เซอร์ที่ติดตั้งได้ทันที (Chrome / Edge ทั้งมือถือและคอม) กดแล้วขึ้นหน้าต่างติดตั้งของระบบเลย
- * ที่เหลือเปิดวิธีติดตั้งทีละขั้นของเครื่องนั้น · เปิดจากแอปที่ติดตั้งแล้วจะไม่แสดงปุ่ม
- *  - variant="box"  = กล่องใหญ่ เลือกชนิดเครื่อง
+ * กดปุ่มแล้วเปิดหน้าต่าง "ติดตั้งแอป" เสมอ ข้างในเลือกเครื่อง (iPhone / Android / คอม) และดูวิธีติดตั้งทีละขั้น
+ * เครื่องที่เบราว์เซอร์ติดตั้งได้ทันที (Chrome / Edge) มีปุ่ม "ติดตั้งเลย" อยู่บนสุดในหน้าต่าง · เปิดจากแอปที่ติดตั้งแล้วจะไม่แสดงปุ่ม
+ *  - variant="top"  = ปุ่มมุมขวาบนของหน้าเข้าสู่ระบบ · เครื่องที่ติดตั้งได้ทันทีจะเป็นปุ่มสีเข้ม
  *  - variant="link" = ปุ่มเล็กบรรทัดเดียว (หน้าเข้าสู่ระบบ)
- *  - variant="top"  = ปุ่มมุมขวาบนของหน้าเข้าสู่ระบบ · เครื่องที่ติดตั้งได้ทันทีจะเป็นปุ่มสีเข้ม กดแล้วติดตั้งเลย
  *  - variant="menu" = แถวเล็กในแถบข้าง (ต้องเข้าสู่ระบบแล้ว) · บันทึกว่าติดตั้งแล้ว และซ่อนเองเมื่อบัญชีนี้ติดตั้งแล้ว
  */
 export function InstallApp({
   className,
-  variant = "box",
+  variant = "top",
   label = "ติดตั้งบนเครื่องนี้",
   installedBefore = false,
 }: {
   className?: string;
-  variant?: "box" | "link" | "menu" | "top";
+  variant?: "top" | "link" | "menu";
   label?: string;
   /** บัญชีนี้เคยติดตั้งแอปแล้ว (จากฐานข้อมูล) → แถวเมนูไม่ต้องแสดง */
   installedBefore?: boolean;
@@ -195,8 +194,8 @@ export function InstallApp({
     setOpen(true);
   };
   const mine: Platform | null = env ? (env.ios ? "ios" : env.android ? "android" : "pc") : null;
-  // มีหน้าต่างติดตั้งของระบบ → กดแล้วติดตั้งเลย · ไม่มี → เปิดวิธีติดตั้งของเครื่องนี้
-  const quick = () => (prompt && !env?.inApp ? installNow() : openFor(mine ?? "ios"));
+  // เปิดหน้าต่างให้เลือกเครื่องเสมอ (ข้างในมีปุ่ม "ติดตั้งเลย" ถ้าเครื่องนี้ติดตั้งได้ทันที)
+  const quick = () => openFor(mine ?? "ios");
 
   return (
     <>
@@ -222,7 +221,7 @@ export function InstallApp({
           <Glyph d={mine === "pc" ? ICON.monitor : ICON.download} className="size-4" />
           {prompt && !env?.inApp ? "ติดตั้งแอป" : label}
         </button>
-      ) : variant === "link" ? (
+      ) : (
         <button
           type="button"
           onClick={quick}
@@ -233,38 +232,7 @@ export function InstallApp({
           </svg>
           {label}
         </button>
-      ) : (
-      <div className={cn("rounded-2xl border border-brand-200 bg-white p-3 shadow-sm", className)}>
-        <div className="flex items-center gap-3">
-          <span className="flex size-11 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-brand-400 to-brand-700 text-white shadow-sm">
-            <svg viewBox="0 0 24 24" className="size-6" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-              <path d="M8 2h8a2 2 0 0 1 2 2v16a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2zM12 7v7M9 11l3 3 3-3M11 19h2" />
-            </svg>
-          </span>
-          <span className="min-w-0 flex-1 leading-tight">
-            <span className="block font-semibold text-brand-900">ติดตั้งแอป KIN HR บนมือถือหรือคอม</span>
-            <span className="block text-xs text-stone-500">ไม่ต้องโหลดจาก App Store / Play Store · เปิดได้จากหน้าจอโฮมหรือเดสก์ท็อป</span>
-          </span>
-        </div>
-        <p className="mt-3 mb-1.5 text-xs font-medium text-stone-500">เลือกชนิดเครื่องเพื่อดูวิธีติดตั้ง</p>
-        <div className="grid grid-cols-3 gap-2">
-          {(["ios", "android", "pc"] as const).map((p) => (
-            <button
-              key={p}
-              type="button"
-              onClick={() => openFor(p)}
-              className={cn(
-                "flex min-h-11 items-center justify-center gap-1.5 rounded-xl border px-3 py-2 text-sm font-medium transition",
-                mine === p ? "border-brand-500 bg-brand-50 text-brand-900" : "border-brand-200 bg-white text-brand-800 hover:bg-brand-50",
-              )}
-            >
-              {p === "ios" ? "iPhone" : p === "android" ? "Android" : "คอม"}
-              {mine === p && <span className="rounded-full bg-brand-600 px-1.5 py-px text-[10px] whitespace-nowrap text-white">เครื่องนี้</span>}
-              <Icon name="chevronRight" className="size-4 text-brand-400" />
-            </button>
-          ))}
-        </div>
-      </div>
+
       )}
 
       {/* portal ไปที่ body — ถ้าอยู่ใต้กล่องที่มี animation/transform, position:fixed จะไม่เต็มจอ */}
@@ -281,7 +249,10 @@ export function InstallApp({
             <div className="sticky top-0 z-10 bg-white/95 px-5 pt-3 pb-3 backdrop-blur">
               <div className="mx-auto mb-3 h-1.5 w-10 rounded-full bg-brand-200 sm:hidden" />
               <div className="flex items-center justify-between">
-                <h2 className="text-lg font-semibold text-brand-900">ติดตั้งแอปบนเครื่องนี้</h2>
+                <div>
+                  <h2 className="text-lg font-semibold text-brand-900">ติดตั้งแอป KIN HR</h2>
+                  <p className="text-xs text-stone-500">ไม่ต้องโหลดจาก App Store / Play Store</p>
+                </div>
                 <button type="button" onClick={() => setOpen(false)} className="flex size-9 items-center justify-center rounded-full text-brand-700 hover:bg-brand-50" aria-label="ปิด">
                   <Icon name="x" className="size-5" />
                 </button>
