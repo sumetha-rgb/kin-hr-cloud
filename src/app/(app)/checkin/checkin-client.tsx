@@ -101,7 +101,8 @@ export function CheckinClient({
   /** เวลาเข้างานของกะที่ยังไม่ได้ออก */
   inAt: string | null;
   /** วันนี้เข้า-ออกครบแล้ว */
-  doneToday: { in: string; out: string } | null;
+  /** วันนี้ครบแล้ว: in = เข้าครั้งแรก, out = ออกครั้งสุดท้าย, rounds = ทุกรอบ */
+  doneToday: { in: string; out: string; rounds: { in: string | null; out: string | null; offsite: boolean }[] } | null;
 }) {
   const router = useRouter();
   const [now, setNow] = useState<Date | null>(null);
@@ -326,17 +327,39 @@ export function CheckinClient({
           <span className="mx-auto flex size-14 items-center justify-center rounded-full bg-emerald-500 text-white shadow">
             <Icon name="tick" className="size-7" strokeWidth={2.4} />
           </span>
-          <h2 className="mt-3 text-lg font-semibold text-emerald-800">วันนี้ลงเวลาครบแล้ว</h2>
+          <h2 className="mt-3 text-lg font-semibold text-emerald-800">
+            วันนี้ลงเวลาครบแล้ว{doneToday.rounds.length > 1 ? ` · ${doneToday.rounds.length} รอบ` : ""}
+          </h2>
           <div className="mx-auto mt-4 grid max-w-xs grid-cols-2 divide-x divide-emerald-200 rounded-2xl bg-white py-3 ring-1 ring-emerald-100">
             <div>
-              <p className="text-xs text-stone-500">เข้างาน</p>
+              <p className="text-xs text-stone-500">{doneToday.rounds.length > 1 ? "เข้างานครั้งแรก" : "เข้างาน"}</p>
               <p className="text-xl font-semibold text-brand-900 tabular-nums">{doneToday.in}</p>
             </div>
             <div>
-              <p className="text-xs text-stone-500">ออกงาน</p>
+              <p className="text-xs text-stone-500">{doneToday.rounds.length > 1 ? "ออกงานครั้งสุดท้าย" : "ออกงาน"}</p>
               <p className="text-xl font-semibold text-brand-900 tabular-nums">{doneToday.out}</p>
             </div>
           </div>
+          {doneToday.rounds.length > 1 && (
+            <ol className="mx-auto mt-3 max-w-xs divide-y divide-emerald-50 overflow-hidden rounded-2xl bg-white text-left text-sm ring-1 ring-emerald-100">
+              {doneToday.rounds.map((r, i) => (
+                <li key={i} className="flex items-center gap-2.5 px-3 py-2">
+                  <span className="flex size-6 shrink-0 items-center justify-center rounded-full bg-brand-100 text-xs font-semibold text-brand-700">{i + 1}</span>
+                  <span className="font-semibold text-brand-900 tabular-nums">
+                    {r.in ?? "–"} – {r.out ?? "–"}
+                  </span>
+                  <span
+                    className={cn(
+                      "ml-auto rounded-full px-2 py-0.5 text-[11px] font-medium whitespace-nowrap",
+                      r.offsite ? "bg-sky-50 text-sky-700" : "bg-emerald-50 text-emerald-700",
+                    )}
+                  >
+                    {r.offsite ? "นอกสถานที่" : "สาขา"}
+                  </span>
+                </li>
+              ))}
+            </ol>
+          )}
           <button type="button" onClick={() => setAgain(true)} className="mt-4 text-sm font-medium text-brand-700 underline-offset-4 hover:underline">
             ต้องการเข้างานอีกรอบ
           </button>

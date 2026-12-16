@@ -117,7 +117,12 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
   const [myWeek] = user.employeeId && shiftLine !== "ไม่ต้องลงเวลา" ? await loadAttendance({ start: weekStart, end: addDays(weekStart, 6), employeeIds: [user.employeeId] }) : [];
   const lastIn = mine.findLast((l) => l.type === "in");
   const lastOut = mine.findLast((l) => l.type === "out");
-  const nextAction = mine.at(-1)?.type === "in" ? "สแกนออกงาน" : "สแกนเข้างาน";
+  const firstIn = mine.find((l) => l.type === "in");
+  const roundsToday = mine.filter((l) => l.type === "in").length;
+  // วันนี้ครบแล้ว = สแกนล่าสุดเป็นออก และมีเข้าแล้ว → การ์ดบอกว่าครบ + จำนวนรอบ (เวลา = เข้าครั้งแรก – ออกครั้งสุดท้าย)
+  const doneToday = !!firstIn && mine.at(-1)?.type === "out";
+  const working = mine.at(-1)?.type === "in";
+  const nextAction = doneToday ? (roundsToday > 1 ? `ลงเวลาครบ ${roundsToday} รอบ` : "ลงเวลาครบแล้ว") : working ? "สแกนออกงาน" : "สแกนเข้างาน";
   // ลืมสแกนออก: วันทำงานล่าสุดใน 7 วันก่อนหน้าที่มีเวลาเข้าแต่ไม่มีเวลาออก และยังไม่ได้ยื่นขอแก้เวลา
   const missedOut = user.employeeId ? await findMissedScanOut(user.employeeId, today) : null;
 
@@ -185,13 +190,20 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
               href="/checkin"
               className="flex items-center gap-4 rounded-3xl bg-white p-4 text-brand-900 shadow-lg shadow-black/20 transition active:scale-[.99] sm:p-5"
             >
-              <span className="flex size-14 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-brand-400 to-brand-700 text-white shadow">
-                <Icon name="faceScan" className="size-8" />
+              <span
+                className={cn(
+                  "flex size-14 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br text-white shadow",
+                  doneToday ? "from-emerald-400 to-emerald-700" : "from-brand-400 to-brand-700",
+                )}
+              >
+                {doneToday ? <Icon name="tick" className="size-8" strokeWidth={2.4} /> : <Icon name="faceScan" className="size-8" />}
               </span>
               <span className="min-w-0">
                 <span className="block text-lg font-semibold">{nextAction}</span>
                 <span className="block text-sm text-brand-700">
-                  เข้า {lastIn ? `${bkkTimeStr(lastIn.punchedAt)} น.` : "—"} · ออก {lastOut ? `${bkkTimeStr(lastOut.punchedAt)} น.` : "—"}
+                  {working && lastIn
+                    ? `เข้างาน ${bkkTimeStr(lastIn.punchedAt)} น.${roundsToday > 1 ? ` · รอบที่ ${roundsToday}` : ""}`
+                    : `เข้า ${firstIn ? `${bkkTimeStr(firstIn.punchedAt)} น.` : "—"} · ออก ${lastOut ? `${bkkTimeStr(lastOut.punchedAt)} น.` : "—"}`}
                 </span>
                 {shiftLine && <span className="mt-0.5 block text-xs font-medium text-stone-500">{shiftLine}</span>}
               </span>
@@ -240,8 +252,8 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
                 <span className="hidden text-xs text-stone-600 tabular-nums md:block">
                   {d.firstIn ? bkkTimeStr(d.firstIn) : "–"} · {d.lastOut ? bkkTimeStr(d.lastOut) : "–"}
                 </span>
-                <span className="hidden md:block">
-                  <DayStatusBadge d={d} />
+                <span className="hidden w-full min-w-0 md:block">
+                  <DayStatusBadge d={d} compact />
                 </span>
                 <span
                   className={cn(

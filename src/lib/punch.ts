@@ -8,6 +8,21 @@ import { atBkk, bkkDateStr } from "./time";
  * ใช้ช่วงเวลาแทน "วันนี้" เพื่อให้กะข้ามวัน (เข้า 22:00 ออก 07:00) สแกนออกได้หลังเที่ยงคืน
  * ถ้าลืมสแกนออกเกินช่วงนี้ ระบบจะถือว่าเริ่มกะใหม่ (HR แก้เวลาที่ลืมได้ภายหลัง)
  */
+/** รอบเข้า-ออกของวัน (เข้า → ออก) · offsite = สแกนเข้ารอบนั้นนอกพื้นที่สาขา */
+export type PunchRound = { in: Date | null; out: Date | null; offsite: boolean };
+
+/** จับคู่รายการสแกน (เรียงตามเวลา) เป็นรอบ: เข้า → ออกถัดไป · ออกที่ไม่มีเข้าก่อนหน้า = รอบที่ไม่มีเวลาเข้า */
+export function punchRounds(logs: { type: string; punchedAt: Date; note: string | null }[]): PunchRound[] {
+  const rounds: PunchRound[] = [];
+  for (const l of logs) {
+    const cur = rounds.at(-1);
+    if (l.type === "in") rounds.push({ in: l.punchedAt, out: null, offsite: !!l.note?.includes("นอก") });
+    else if (cur && cur.in && !cur.out) cur.out = l.punchedAt;
+    else rounds.push({ in: null, out: l.punchedAt, offsite: false });
+  }
+  return rounds;
+}
+
 export const OPEN_PUNCH_HOURS = 18;
 
 /** วันนี้ HR ตั้งว่าไม่ต้องลงเวลาหรือไม่ (ช่วงวันรายคน เช่น ปฏิบัติงานนอกสถานที่) — คืนเหตุผลและวันสิ้นสุด */

@@ -280,7 +280,7 @@ export function DesktopOnly({ children }: { children: React.ReactNode }) {
   return <div className="hidden md:block">{children}</div>;
 }
 
-const badgeTone = {
+export const badgeTone = {
   gray: "bg-stone-100 text-stone-600",
   blue: "bg-sky-50 text-sky-700",
   gold: "bg-brand-100 text-brand-800",

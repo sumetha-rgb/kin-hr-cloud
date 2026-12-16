@@ -5,7 +5,7 @@ import { attendanceLogs, attendancePhotos, branches, employees } from "@/db/sche
 import { Icon } from "@/components/icons";
 import { Card } from "@/components/ui";
 import { requireUser } from "@/lib/auth";
-import { exemptToday, nextPunchType, offsiteAfterFirst, OPEN_PUNCH_HOURS } from "@/lib/punch";
+import { exemptToday, nextPunchType, offsiteAfterFirst, OPEN_PUNCH_HOURS, punchRounds } from "@/lib/punch";
 import { addDays, atBkk, bkkDateStr, bkkTimeStr, fmtDate } from "@/lib/time";
 import { cn } from "@/lib/util";
 import { CheckinClient } from "./checkin-client";
@@ -43,6 +43,17 @@ export default async function CheckinPage({ searchParams }: { searchParams: Prom
   const logs = punches.filter((x) => x.punchedAt >= listFrom);
   const lastIn = logs.findLast((l) => l.type === "in");
   const lastOut = logs.findLast((l) => l.type === "out");
+  const firstIn = logs.find((l) => l.type === "in");
+  const t = (d: Date | null) => (d ? bkkTimeStr(d) : null);
+  // ครบแล้ว: เข้าครั้งแรก – ออกครั้งสุดท้าย + ทุกรอบ (ไม่ใช่แค่รอบสุดท้าย)
+  const doneToday =
+    next === "in" && lastIn && lastOut && lastOut.punchedAt > lastIn.punchedAt
+      ? {
+          in: bkkTimeStr((firstIn ?? lastIn).punchedAt),
+          out: bkkTimeStr(lastOut.punchedAt),
+          rounds: punchRounds(logs).map((x) => ({ in: t(x.in), out: t(x.out), offsite: x.offsite })),
+        }
+      : null;
   // รายการที่มีรูปสแกนหน้า (แสดงว่า "สแกนหน้า" แทน "สแกนนิ้ว")
   const withPhoto = new Set(
     logs.length ? (await db.select({ id: attendancePhotos.logId }).from(attendancePhotos).where(inArray(attendancePhotos.logId, logs.map((l) => l.id)))).map((r) => r.id) : [],
@@ -69,7 +80,7 @@ export default async function CheckinPage({ searchParams }: { searchParams: Prom
         offsite={emp && !emp.allowRemoteCheckin && !exempt ? await offsiteAfterFirst(employeeId, emp.departmentId) : "off"}
         next={next}
         inAt={next === "out" && last ? bkkTimeStr(last.punchedAt) : null}
-        doneToday={next === "in" && !!lastIn && !!lastOut && lastOut.punchedAt > lastIn.punchedAt ? { in: bkkTimeStr(lastIn.punchedAt), out: bkkTimeStr(lastOut.punchedAt) } : null}
+        doneToday={doneToday}
       />
       <Card title="การลงเวลาวันนี้" className="mx-auto max-w-md">
         {logs.length === 0 ? (
