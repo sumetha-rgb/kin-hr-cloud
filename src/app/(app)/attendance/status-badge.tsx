@@ -17,7 +17,7 @@ export function DayStatusBadge({ d }: { d: DayRecord }) {
       exempt: "blue",
     } as const
   )[d.status];
-  const label = d.status === "leave" && d.leave ? d.leave.name + (d.leave.portion < 1 ? " (ครึ่งวัน)" : "") : d.status === "holiday" ? d.holiday : DAY_STATUS_LABEL[d.status];
+  const label = d.status === "leave" && d.leave ? d.leave.name + (d.leave.portion < 1 ? " (ครึ่งวัน)" : "") : d.status === "holiday" ? d.holiday : d.status === "exempt" && d.exemptReason ? `ไม่ต้องลงเวลา · ${d.exemptReason}` : DAY_STATUS_LABEL[d.status];
   return (
     <span className="inline-flex flex-wrap gap-1">
       <Badge tone={tone}>{label}</Badge>

@@ -1,33 +1,35 @@
-import { verifyAuthenticationResponse, type AuthenticationResponseJSON } from "@simplewebauthn/server";
 import { and, desc, eq, gte } from "drizzle-orm";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { db } from "@/db";
-import { attendanceLogs, branches, employees, webauthnCredentials } from "@/db/schema";
+import { attendanceLogs, attendancePhotos, branches, employees } from "@/db/schema";
 import { getCurrentUser } from "@/lib/auth";
+import { bindDevice, currentDevice, parsePunchPhoto, touchDevice } from "@/lib/device";
 import { nearestBranch } from "@/lib/geo";
 import { getSettings } from "@/lib/payroll-run";
-import { lastRecentPunch, nextPunchType } from "@/lib/punch";
-import { takeChallenge } from "@/lib/session";
-import { fromB64url, getRp } from "@/lib/webauthn";
+import { lastRecentPunch, nextPunchType, exemptToday, offsiteAfterFirst } from "@/lib/punch";
 
 const bodySchema = z.object({
-  response: z.custom<AuthenticationResponseJSON>((v) => typeof v === "object" && v !== null && "id" in v),
+  /** รูปจากการสแกนหน้า (data URL JPEG) — ต้องมีทุกครั้ง เป็นหลักฐานว่าใครลงเวลา */
+  photo: z.string().max(300_000).optional(),
+  deviceName: z.string().max(100).optional(),
   type: z.enum(["in", "out"]),
-  latitude: z.number().min(-90).max(90),
-  longitude: z.number().min(-180).max(180),
-  accuracy: z.number().min(0),
+  /** ตำแหน่ง: ต้องมีตอนสแกนเข้า · สแกนออกไม่บังคับ (ถ้ามีก็บันทึกไว้ให้ HR ดู) */
+  latitude: z.number().min(-90).max(90).optional(),
+  longitude: z.number().min(-180).max(180).optional(),
+  accuracy: z.number().min(0).optional(),
 });
 
-const err = (error: string, status = 400) => NextResponse.json({ error }, { status });
+const err = (error: string, status = 400, extra?: Record<string, unknown>) => NextResponse.json({ error, ...extra }, { status });
 
 export async function POST(req: Request) {
   const user = await getCurrentUser();
   if (!user?.employeeId) return err("กรุณาเข้าสู่ระบบด้วยบัญชีพนักงาน", 401);
 
   const parsed = bodySchema.safeParse(await req.json().catch(() => null));
-  if (!parsed.success) return err("หาตำแหน่งไม่ได้ — เปิดตำแหน่ง (GPS) ในมือถือ แล้วกดลงเวลาอีกครั้ง");
+  if (!parsed.success) return err("ข้อมูลไม่ครบ — กดสแกนอีกครั้ง");
   const b = parsed.data;
+  const hasPos = b.latitude != null && b.longitude != null;
 
   // 0) ลำดับต้องถูก: ต้องสแกนเข้างานก่อนจึงสแกนออกได้ และสแกนเข้าซ้ำระหว่างยังไม่ออกไม่ได้
   const expected = nextPunchType(await lastRecentPunch(user.employeeId));
@@ -35,46 +37,33 @@ export async function POST(req: Request) {
     return err(b.type === "out" ? "ยังไม่ได้สแกนเข้างาน — กรุณาสแกนเข้างานก่อน" : "คุณสแกนเข้างานแล้ว — ครั้งถัดไปให้สแกนออกงาน", 409);
   }
 
-  // 1) ยืนยันลายนิ้วมือ (WebAuthn, userVerification = required)
-  const challenge = await takeChallenge("punch", user.id);
-  if (!challenge) return err("หมดเวลา — กดลงเวลาแล้วสแกนอีกครั้ง");
-  const [cred] = await db
-    .select()
-    .from(webauthnCredentials)
-    .where(and(eq(webauthnCredentials.id, b.response.id), eq(webauthnCredentials.userId, user.id)));
-  if (!cred) return err("มือถือเครื่องนี้ไม่ใช่เครื่องที่ลงทะเบียนไว้ — ใช้เครื่องเดิม หรือแจ้งฝ่ายบุคคลให้รีเซ็ตเพื่อลงทะเบียนเครื่องใหม่", 403);
+  // 1) ต้องมีรูปสแกนหน้า (ไม่ตรวจว่าเป็นหน้าใคร — HR ดูรูปย้อนหลังได้)
+  const photo = parsePunchPhoto(b.photo);
+  if (!photo) return err("ไม่ได้รับรูปจากการสแกนหน้า — กดสแกนแล้วมองกล้องอีกครั้ง");
+  const device = await currentDevice();
 
-  const { rpID, origin } = await getRp();
-  let newCounter = cred.counter;
-  try {
-    const v = await verifyAuthenticationResponse({
-      response: b.response,
-      expectedChallenge: challenge,
-      expectedOrigin: origin,
-      expectedRPID: rpID,
-      requireUserVerification: true,
-      credential: { id: cred.id, publicKey: fromB64url(cred.publicKey), counter: cred.counter, transports: cred.transports ?? undefined },
-    });
-    if (!v.verified) return err("สแกนไม่สำเร็จ — กดลงเวลาแล้วสแกนนิ้วหรือใบหน้าอีกครั้ง", 403);
-    newCounter = v.authenticationInfo.newCounter;
-  } catch (e) {
-    console.error("[punch] verify failed", e);
-    return err("สแกนไม่สำเร็จ — กดลงเวลาแล้วสแกนนิ้วหรือใบหน้าอีกครั้ง", 403);
-  }
-
-  // 2) ตรวจตำแหน่ง (geofence)
+  // 2) ตรวจตำแหน่ง (geofence) — เฉพาะสแกนเข้า · สแกนออกได้ทุกที่
   const [settings, [emp], activeBranches] = await Promise.all([
     getSettings(),
     db.select().from(employees).where(eq(employees.id, user.employeeId)),
     db.select().from(branches).where(eq(branches.active, true)),
   ]);
   if (!emp) return err("ไม่พบข้อมูลพนักงาน", 404);
-  if (b.accuracy > settings.maxGpsAccuracyM) {
+  const isIn = b.type === "in";
+  if (isIn && !hasPos) return err("หาตำแหน่งไม่ได้ — เปิดตำแหน่ง (GPS) ในมือถือ แล้วกดสแกนเข้างานอีกครั้ง");
+  if (isIn && b.accuracy != null && b.accuracy > settings.maxGpsAccuracyM) {
     return err(`ตำแหน่งยังไม่แม่น (คลาดเคลื่อน ${Math.round(b.accuracy)} ม.) — ออกไปที่โล่งหรือเปิด Wi-Fi แล้วลองใหม่`);
   }
-  const near = nearestBranch(b.latitude, b.longitude, activeBranches);
-  const inside = near && near.distance <= near.branch.radiusM;
-  if (!inside && !emp.allowRemoteCheckin) {
+  const near = hasPos ? nearestBranch(b.latitude!, b.longitude!, activeBranches) : null;
+  const inside = !!near && near.distance <= near.branch.radiusM;
+  // สแกนเข้านอกพื้นที่: ได้รับสิทธิ์ลงเวลานอกสถานที่ หรือแผนกเปิดกฎ "หลังรอบแรกที่สาขา" และวันนี้ลงรอบแรกครบแล้ว
+  // วันที่ HR ตั้งว่าไม่ต้องลงเวลา (เช่น ปฏิบัติงานนอกสถานที่) — ถ้าจะสแกนก็สแกนได้ทุกที่
+  const anywhere = emp.allowRemoteCheckin || (isIn && !inside && !!(await exemptToday(emp.id)));
+  const offsite = isIn && !inside && !anywhere ? await offsiteAfterFirst(emp.id, emp.departmentId) : "off";
+  if (offsite === "locked") {
+    return err("สแกนเข้านอกพื้นที่ได้หลังจากสแกนเข้าและสแกนออกรอบแรกที่สาขาแล้ว — วันนี้ให้สแกนรอบแรกในพื้นที่สาขาก่อน", 403);
+  }
+  if (isIn && !inside && !anywhere && offsite !== "unlocked") {
     if (!near) return err("ยังไม่ได้ตั้งพิกัดสาขา — แจ้งฝ่ายบุคคล");
     return err(
       `คุณอยู่ห่าง ${near.branch.name} ${Math.round(near.distance)} ม. (ลงเวลาได้ในระยะ ${near.branch.radiusM} ม.) — เดินเข้าใกล้สาขาแล้วลองใหม่ ถ้าทำงานนอกสถานที่ ให้ยื่น "ขอแก้เวลา" ภายหลัง`,
@@ -92,30 +81,35 @@ export async function POST(req: Request) {
   if (last && last.type === b.type) return err("ลงเวลาไปแล้วเมื่อสักครู่");
 
   const now = new Date();
-  await Promise.all([
-    db.insert(attendanceLogs).values({
+  const [log] = await db
+    .insert(attendanceLogs)
+    .values({
       employeeId: emp.id,
       type: b.type,
       punchedAt: now,
       method: "biometric",
       branchId: inside ? near!.branch.id : null,
-      latitude: b.latitude,
-      longitude: b.longitude,
-      accuracyM: b.accuracy,
+      latitude: b.latitude ?? null,
+      longitude: b.longitude ?? null,
+      accuracyM: b.accuracy ?? null,
       distanceM: near?.distance ?? null,
-      credentialId: cred.id,
+      credentialId: null,
       userAgent: req.headers.get("user-agent")?.slice(0, 300) ?? null,
       ip: req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ?? null,
-      note: inside ? null : "ลงเวลานอกสถานที่",
-    }),
-    db.update(webauthnCredentials).set({ counter: newCounter, lastUsedAt: now }).where(eq(webauthnCredentials.id, cred.id)),
+      note: inside ? null : isIn ? (offsite === "unlocked" ? "ลงเวลานอกสถานที่ (หลังรอบแรกที่สาขา)" : "ลงเวลานอกสถานที่") : hasPos ? "ออกงานนอกพื้นที่" : "ออกงาน (ไม่มีตำแหน่ง)",
+    })
+    .returning({ id: attendanceLogs.id });
+  await Promise.all([
+    db.insert(attendancePhotos).values({ logId: log.id, data: photo }),
+    // จำมือถือเครื่องนี้ไว้ → ครั้งหน้าสแกนหน้าเข้าสู่ระบบได้
+    device && device.userId === user.id ? touchDevice(device.id) : bindDevice(user.id, b.deviceName ?? null),
   ]);
 
   return NextResponse.json({
     ok: true,
     type: b.type,
     punchedAt: now.toISOString(),
-    branch: inside ? near!.branch.name : null,
+    branch: inside ? near!.branch.name : isIn ? null : hasPos ? "นอกพื้นที่" : "ไม่มีตำแหน่ง",
     distance: near ? Math.round(near.distance) : null,
     remote: !inside,
   });

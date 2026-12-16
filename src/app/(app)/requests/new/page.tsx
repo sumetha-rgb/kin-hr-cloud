@@ -115,7 +115,7 @@ export default async function NewRequest({ searchParams }: { searchParams: Promi
                 </Field>
               </div>
               <Field label="เหตุผล">
-                <Textarea name="reason" required placeholder="เช่น ลืมสแกนนิ้วตอนเข้างาน" />
+                <Textarea name="reason" required placeholder="เช่น ลืมสแกนเข้างาน" />
               </Field>
             </>
           )}

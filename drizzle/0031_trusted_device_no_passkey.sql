@@ -1,0 +1,1 @@
+ALTER TABLE "trusted_devices" ALTER COLUMN "credential_id" DROP NOT NULL;

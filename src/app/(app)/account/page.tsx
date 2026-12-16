@@ -1,7 +1,7 @@
 import { and, asc, desc, eq, isNull, ne } from "drizzle-orm";
 import Link from "next/link";
 import { db } from "@/db";
-import { branches, departments, employeeLicenses, employees, employmentContracts, positions, shifts, users, warnings, webauthnCredentials } from "@/db/schema";
+import { branches, departments, employeeLicenses, employees, employmentContracts, positions, shifts, trustedDevices, users, warnings } from "@/db/schema";
 import { DateInput } from "@/components/date-time-input";
 import { EmployeePicker } from "@/components/employee-picker";
 import { headOf, teamOf } from "@/lib/approval";
@@ -27,7 +27,7 @@ export default async function AccountPage({ searchParams }: { searchParams: Prom
   const sp = await searchParams;
   const [settings, creds, [row], myWarnings] = await Promise.all([
     getSettings(),
-    db.select().from(webauthnCredentials).where(eq(webauthnCredentials.userId, u.id)),
+    db.select().from(trustedDevices).where(and(eq(trustedDevices.userId, u.id), isNull(trustedDevices.revokedAt))),
     u.employeeId
       ? db
           .select({ e: employees, branch: branches.name, dept: departments.name, pos: positions.name, shift: shifts.name })
@@ -272,9 +272,9 @@ export default async function AccountPage({ searchParams }: { searchParams: Prom
             <Card title="มือถือที่ใช้ลงเวลา">
               {creds.length === 0 ? (
                 <div className="rounded-2xl border border-dashed border-brand-300 bg-brand-50/60 p-4 text-center text-sm text-brand-800">
-                  ยังไม่ได้ลงทะเบียนมือถือ
+                  ยังไม่เคยสแกนหน้าลงเวลาบนมือถือ
                   <MoreLink href="/checkin" className="mt-2">
-                    ลงทะเบียนบนมือถือของคุณ
+                    ไปหน้าสแกนเข้า-ออกงาน
                   </MoreLink>
                 </div>
               ) : (
@@ -290,7 +290,7 @@ export default async function AccountPage({ searchParams }: { searchParams: Prom
                   ))}
                 </ul>
               )}
-              <p className="mt-3 text-xs text-stone-500">ลงทะเบียนได้ 1 เครื่อง หากเปลี่ยนมือถือ ให้แจ้งฝ่ายบุคคลรีเซ็ตก่อน</p>
+              <p className="mt-3 text-xs text-stone-500">มือถือในรายการนี้สแกนหน้าเข้าสู่ระบบได้ ถ้ามือถือหาย ให้แจ้งฝ่ายบุคคล</p>
             </Card>
           )}
         </div>

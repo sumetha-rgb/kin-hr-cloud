@@ -14,6 +14,8 @@ export const DEFAULT_SHIFT: ShiftLike = { startTime: "08:00", endTime: "17:00", 
 
 export type Punch = { type: "in" | "out"; punchedAt: Date };
 export type LeaveSpan = { startDate: string; endDate: string; days: number; paid: boolean; name: string };
+/** ช่วงที่ HR ตั้งว่าไม่ต้องลงเวลา (เช่น ปฏิบัติงานนอกสถานที่) · endDate null = ไม่มีกำหนดสิ้นสุด */
+export type ExemptSpan = { startDate: string; endDate: string | null; reason: string };
 
 export type DayStatus = "present" | "late" | "incomplete" | "absent" | "leave" | "holiday" | "off" | "future" | "not_employed" | "untracked" | "exempt";
 
@@ -27,6 +29,8 @@ export type DayRecord = {
   scheduled: boolean;
   holiday?: string;
   leave?: { name: string; paid: boolean; portion: number };
+  /** เหตุผลที่วันนี้ไม่ต้องลงเวลา (HR ตั้งเป็นช่วงวัน เช่น ปฏิบัติงานนอกสถานที่) */
+  exemptReason?: string;
   firstIn?: Date;
   lastOut?: Date;
   lateMinutes: number;
@@ -64,6 +68,8 @@ export function summarizeDays(opts: {
   trackFrom?: string | null;
   /** shift = กะประจำ (ตารางเวรทับได้) · roster = ทำงานเฉพาะวันที่จัดเวรไว้ · exempt = ไม่ต้องลงเวลา */
   mode?: "shift" | "roster" | "exempt";
+  /** ช่วงวันที่ไม่ต้องลงเวลา (รายคน) — วันทำงานในช่วงนี้นับเป็นมาทำงาน */
+  exemptions?: ExemptSpan[];
 }): DayRecord[] {
   const baseShift = opts.shift ?? DEFAULT_SHIFT;
   const mode = opts.mode ?? "shift";
@@ -100,7 +106,8 @@ export function summarizeDays(opts: {
     const holiday = opts.holidays.get(date);
     const scheduled = base.workDay && (!holiday || rostered(date));
     const leave = leaveByDate.get(date);
-    const rec: DayRecord = { ...base, scheduled, holiday, leave, firstIn, lastOut };
+    const exemptReason = opts.exemptions?.find((x) => x.startDate <= date && (!x.endDate || date <= x.endDate))?.reason;
+    const rec: DayRecord = { ...base, scheduled, holiday, leave, firstIn, lastOut, exemptReason };
 
     if (firstIn && lastOut && lastOut > firstIn) {
       rec.workedMinutes = Math.max(0, minutesBetween(firstIn, lastOut) - shift.breakMinutes);
@@ -113,7 +120,7 @@ export function summarizeDays(opts: {
       rec.status = "leave";
       return rec;
     }
-    if (mode === "exempt") {
+    if (mode === "exempt" || exemptReason) {
       // ไม่ต้องลงเวลา: ไม่คิดสาย/ออกก่อน/ขาด (ถ้าสแกนไว้ก็ยังแสดงเวลา)
       rec.status = date > today ? "future" : "exempt";
       return rec;

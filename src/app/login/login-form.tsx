@@ -34,7 +34,7 @@ function FieldIcon({ d }: { d: string }) {
 /** สีและไอคอนของปุ่มบัญชีทดลองแต่ละแบบ */
 const DEMO_LOOK: Record<DemoAccount["key"], { bg: string; icon: string }> = {
   hr: { bg: "bg-brand-600", icon: "M16 19v-1a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v1m20 0v-1a4 4 0 0 0-3-3.9M16 3.1a4 4 0 0 1 0 7.8M9 10a4 4 0 1 0 0-8 4 4 0 0 0 0 8" },
-  emp: { bg: "bg-emerald-600", icon: "M12 11v6m-4-4c0-2.2 1.8-4 4-4s4 1.8 4 4v1m-12-1a8 8 0 0 1 16 0v2M7 19a10 10 0 0 0 1-4" },
+  emp: { bg: "bg-emerald-600", icon: "M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2M12 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8" },
   // กากบาทการแพทย์
   nurse: { bg: "bg-sky-600", icon: "M9 3h6v6h6v6h-6v6H9v-6H3V9h6z" },
   // คนยืดเหยียด (กายภาพ)

@@ -1,7 +1,7 @@
 import { and, count, countDistinct, desc, eq, gte, isNull, ne, sql } from "drizzle-orm";
 import Link from "next/link";
 import { db } from "@/db";
-import { auditLogs, branches, departments, employeePhotos, employees, holidays, users, webauthnCredentials } from "@/db/schema";
+import { auditLogs, branches, departments, employeePhotos, employees, holidays, trustedDevices, users } from "@/db/schema";
 import { headFrom } from "@/lib/approval";
 import { Icon } from "@/components/icons";
 import { Card, Stat } from "@/components/ui";
@@ -46,10 +46,10 @@ export default async function AdminOverview() {
     db.select({ n: count() }).from(users).where(and(eq(users.active, true), isNull(users.lastLoginAt))),
     db
       .select({ n: countDistinct(users.employeeId) })
-      .from(webauthnCredentials)
-      .innerJoin(users, eq(webauthnCredentials.userId, users.id))
+      .from(trustedDevices)
+      .innerJoin(users, eq(trustedDevices.userId, users.id))
       .innerJoin(employees, eq(users.employeeId, employees.id))
-      .where(active),
+      .where(and(active, isNull(trustedDevices.revokedAt))),
     db.select({ n: count() }).from(employeePhotos).innerJoin(employees, eq(employeePhotos.employeeId, employees.id)).where(active),
     db.select({ n: count() }).from(branches).where(and(eq(branches.active, true), isNull(branches.latitude))),
     db.select({ n: count() }).from(holidays).where(and(gte(holidays.date, `${year}-01-01`), sql`${holidays.date} <= ${`${year}-12-31`}`)),
@@ -97,8 +97,8 @@ export default async function AdminOverview() {
     {
       ok: noDevice === 0,
       level: "warn",
-      title: noDevice ? `พนักงาน ${noDevice} คนยังไม่ได้ลงทะเบียนมือถือสแกนนิ้ว` : "ทุกคนลงทะเบียนมือถือแล้ว",
-      detail: "ให้พนักงานเข้าสู่ระบบบนมือถือของตัวเอง → เมนู “ลงเวลาเข้า-ออก” → ลงทะเบียน",
+      title: noDevice ? `พนักงาน ${noDevice} คนยังไม่เคยสแกนหน้าลงเวลาบนมือถือ` : "ทุกคนสแกนหน้าลงเวลาบนมือถือแล้ว",
+      detail: "ให้พนักงานเข้าสู่ระบบบนมือถือของตัวเอง แล้วกด “สแกนเข้างาน” ที่แถบล่าง",
       href: "/admin/users?filter=no_device",
       cta: "ดูรายชื่อ",
     },
@@ -152,7 +152,7 @@ export default async function AdminOverview() {
     <div className="space-y-5">
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <Stat label="บัญชีที่ใช้งานได้" value={userCount} hint={`พนักงาน ${empCount} คน`} icon={<Icon name="user" className="size-4" />} />
-        <Stat label="ลงทะเบียนมือถือแล้ว" value={`${withDevice}/${empCount}`} tone={noDevice ? "warn" : "good"} icon={<Icon name="finger" className="size-4" />} />
+        <Stat label="สแกนหน้าบนมือถือแล้ว" value={`${withDevice}/${empCount}`} tone={noDevice ? "warn" : "good"} icon={<Icon name="faceScan" className="size-4" />} />
         <Stat label="เข้าใช้งานใน 7 วัน" value={`${active7} คน`} tone="good" icon={<Icon name="chart" className="size-4" />} />
         <Stat label="เข้าระบบไม่สำเร็จ 24 ชม." value={failed24} tone={failed24 > 10 ? "bad" : "default"} hint="นับทุกความพยายาม" icon={<Icon name="clock" className="size-4" />} />
       </div>

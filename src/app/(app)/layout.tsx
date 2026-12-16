@@ -7,6 +7,7 @@ import { KeepScroll } from "@/components/keep-scroll";
 import { Sidebar, type NavItem } from "@/components/sidebar";
 import { after } from "next/server";
 import { navCounts } from "@/lib/nav-badges";
+import { punchState } from "@/lib/punch";
 import { maybeRunDailyJobs } from "@/lib/daily-jobs";
 import { requireUser } from "@/lib/auth";
 import { financeScope } from "@/lib/finance";
@@ -22,9 +23,11 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   const finance = financeScope(user);
   // ดึงตัวเลขบนเมนูทั้งหมดพร้อมกันในรอบเดียว (ไม่ cache — เห็นตัวเลขล่าสุดเสมอ) · หน้าจอเช็กซ้ำเองทุก 2 นาทีผ่าน /api/badges
   // เมนู "ตารางเวร" เฉพาะคนที่ทำงานตามตารางเวร (พยาบาล ผู้ช่วย วิชาชีพ Part time) — คนทำงานตามกะประจำไม่ต้องมี
-  const [counts, [me]] = await Promise.all([
+  const [counts, [me], punch] = await Promise.all([
     navCounts(user),
     user.employeeId ? db.select({ mode: employees.attendanceMode }).from(employees).where(eq(employees.id, user.employeeId)) : Promise.resolve([]),
+    // ปุ่มกลางแถบล่าง: สแกนเข้างาน / สแกนออกงาน / ครบแล้ว
+    user.employeeId ? punchState(user.employeeId).catch(() => "in" as const) : Promise.resolve(null),
   ]);
   const rosterStaff = me?.mode === "roster";
   const { unread, myWarnings, approvals: pendingApprovals } = counts;
@@ -39,9 +42,10 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   const scan: NavItem = {
     href: "/checkin",
     label: "ลงเวลาเข้า-ออก",
-    sub: "สแกนนิ้วหรือใบหน้า",
-    short: "ลงเวลา",
-    icon: "finger",
+    sub: "สแกนหน้า",
+    short: punch === "out" ? "สแกนออกงาน" : punch === "done" ? "ครบแล้ว" : "สแกนเข้างาน",
+    icon: "faceScan",
+    punch: punch ?? undefined,
     section: ME,
   };
   const myRequests: NavItem = {
@@ -180,7 +184,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
     { href: "/go/stock", label: "จัดสต็อก", sub: "KIN Stock · เบิกของ ขอซื้อ", icon: "box", external: true, section: "ระบบอื่นของ KIN" },
   ];
 
-  // แถบล่างมือถือ: ปุ่มสแกนนิ้วอยู่กลาง (ช่องที่ 3)
+  // แถบล่างมือถือ: ปุ่มสแกนหน้าอยู่กลาง (ช่องที่ 3)
   const mobileItems: NavItem[] = user.employeeId ? (mgr ? [home, approve, scan, myRequests] : [home, myAttendance, scan, myRequests]) : [home, approve, personnel, teamAttendance];
 
   return (

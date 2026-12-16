@@ -65,7 +65,7 @@ export function DeletePunchButton({ id, back, summary, impact }: { id: number; b
                 name="reason"
                 required
                 minLength={3}
-                placeholder="เช่น สแกนทดลองตอนลงทะเบียนมือถือ"
+                placeholder="เช่น สแกนทดลองตอนสอนใช้งาน"
                 className="mt-1 block w-full rounded-2xl border border-brand-200 bg-white px-3.5 py-2.5 text-[15px] font-normal outline-none focus:border-brand-400 focus:ring-2 focus:ring-brand-200"
               />
             </label>

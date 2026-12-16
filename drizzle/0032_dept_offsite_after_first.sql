@@ -1,0 +1,1 @@
+ALTER TABLE "departments" ADD COLUMN "offsite_after_first_round" boolean DEFAULT false NOT NULL;

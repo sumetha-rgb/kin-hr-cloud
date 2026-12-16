@@ -1,8 +1,8 @@
-import { asc, desc, eq } from "drizzle-orm";
+import { and, asc, desc, eq, isNull } from "drizzle-orm";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { db } from "@/db";
-import { employeeLicenses, employeePhotos, employees, employmentContracts, users, warnings, webauthnCredentials } from "@/db/schema";
+import { employeeLicenses, employeePhotos, employees, employmentContracts, trustedDevices, users, warnings } from "@/db/schema";
 import { Icon } from "@/components/icons";
 import { PhotoUploader } from "@/components/photo-uploader";
 import { SubmitButton } from "@/components/submit-button";
@@ -14,7 +14,7 @@ import { isActiveWarning, WARNING_STATUS, WARNING_TONE, warningStatus } from "@/
 import { getWarningConfig } from "@/lib/warning-config";
 import { DateInput } from "@/components/date-time-input";
 import { isFinanceAll } from "@/lib/finance";
-import { deactivateEmployee, reactivateEmployee, removeCredential, resetPasswordToId, saveAccount } from "../actions";
+import { deactivateEmployee, reactivateEmployee, removeDevice, resetPasswordToId, saveAccount } from "../actions";
 import { EmployeeForm } from "../employee-form";
 import { LicenseForm, LicenseList } from "../licenses/license-ui";
 
@@ -36,7 +36,9 @@ export default async function EmployeePage({ params, searchParams }: { params: P
   ]);
   const activeWarns = warns.filter((w) => isActiveWarning(w));
   const wcfg = await getWarningConfig();
-  const creds = account ? await db.select().from(webauthnCredentials).where(eq(webauthnCredentials.userId, account.id)).orderBy(desc(webauthnCredentials.createdAt)) : [];
+  const creds = account
+    ? await db.select().from(trustedDevices).where(and(eq(trustedDevices.userId, account.id), isNull(trustedDevices.revokedAt))).orderBy(desc(trustedDevices.createdAt))
+    : [];
   const roleOptions = Object.entries(ROLE_LABEL)
     .filter(([r]) => r !== "admin" || me.role === "admin")
     .map(([value, label]) => ({ value, label }));
@@ -228,9 +230,9 @@ export default async function EmployeePage({ params, searchParams }: { params: P
 
           <Card title="มือถือที่ใช้ลงเวลา">
             {!account ? (
-              <p className="text-sm text-stone-500">สร้างบัญชีก่อน แล้วให้พนักงานเข้าสู่ระบบบนมือถือเพื่อลงทะเบียน</p>
+              <p className="text-sm text-stone-500">สร้างบัญชีก่อน แล้วให้พนักงานเข้าสู่ระบบบนมือถือและสแกนหน้าลงเวลา</p>
             ) : creds.length === 0 ? (
-              <p className="text-sm text-stone-500">ยังไม่ได้ลงทะเบียน — ให้พนักงานเปิดเมนู “ลงเวลาเข้า-ออก” บนมือถือของตนเอง</p>
+              <p className="text-sm text-stone-500">ยังไม่เคยสแกนหน้าลงเวลาบนมือถือ</p>
             ) : (
               <ul className="space-y-3">
                 {creds.map((c) => (
@@ -240,15 +242,15 @@ export default async function EmployeePage({ params, searchParams }: { params: P
                       <Badge tone="green">ใช้งานได้</Badge>
                     </div>
                     <div className="mt-1 text-xs text-stone-500">
-                      ลงทะเบียน {fmtDateTime(c.createdAt)}
+                      สแกนครั้งแรก {fmtDateTime(c.createdAt)}
                       <br />
                       ใช้ล่าสุด {fmtDateTime(c.lastUsedAt)}
                     </div>
-                    <form action={removeCredential} className="mt-2">
+                    <form action={removeDevice} className="mt-2">
                       <input type="hidden" name="employeeId" value={e.id} />
-                      <input type="hidden" name="credentialId" value={c.id} />
-                      <SubmitButton variant="secondary" confirm="ลบมือถือเครื่องนี้? พนักงานต้องลงทะเบียนเครื่องใหม่ก่อนจึงจะลงเวลาได้" confirmLabel="ลบมือถือเครื่องนี้">
-                        ลบมือถือเครื่องนี้ (ให้ลงทะเบียนใหม่)
+                      <input type="hidden" name="deviceId" value={c.id} />
+                      <SubmitButton variant="secondary" confirm="เลิกจำมือถือเครื่องนี้? เครื่องนี้จะสแกนหน้าเข้าสู่ระบบไม่ได้ ต้องเข้าด้วยรหัสผ่าน" confirmLabel="เลิกจำเครื่องนี้">
+                        เลิกจำมือถือเครื่องนี้
                       </SubmitButton>
                     </form>
                   </li>
@@ -256,7 +258,7 @@ export default async function EmployeePage({ params, searchParams }: { params: P
               </ul>
             )}
             <p className="mt-3 text-xs text-stone-400">
-              ข้อมูลนิ้วหรือใบหน้าไม่ออกจากมือถือ ระบบเก็บแค่รหัสยืนยันของเครื่อง · พนักงานลงทะเบียนได้ 1 เครื่อง หากเปลี่ยนมือถือ ให้ลบเครื่องเดิมที่นี่
+              มือถือที่เคยสแกนหน้าลงเวลา จะสแกนหน้าเข้าสู่ระบบได้โดยไม่ต้องใส่รหัสผ่าน · ถ้ามือถือหายหรือส่งต่อให้คนอื่น ให้กดเลิกจำที่นี่
             </p>
           </Card>
         </div>

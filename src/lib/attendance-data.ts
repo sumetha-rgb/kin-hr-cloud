@@ -1,9 +1,9 @@
 import { and, eq, gte, inArray, lte, ne, or, isNull } from "drizzle-orm";
 import { db } from "@/db";
-import { attendanceLogs, companySettings, employees, holidays, leaveTypes, positions, requests, shifts, type Employee, type Shift } from "@/db/schema";
+import { attendanceExemptions, attendanceLogs, companySettings, employees, holidays, leaveTypes, positions, requests, shifts, type Employee, type Shift } from "@/db/schema";
 import { effectiveMode, loadRoster, type AttendanceMode } from "./roster";
 import { branchVisible } from "./staff";
-import { summarizeDays, totals, type DayRecord, type LeaveSpan, type Punch } from "./attendance";
+import { summarizeDays, totals, type DayRecord, type ExemptSpan, type LeaveSpan, type Punch } from "./attendance";
 import { addDays, atBkk } from "./time";
 
 export type EmployeeAttendance = {
@@ -22,7 +22,7 @@ export async function loadAttendance(opts: { start: string; end: string; employe
   const empFilter = employeeIds ? inArray(employees.id, employeeIds) : undefined;
   const activeFilter = opts.includeResigned ? undefined : or(ne(employees.status, "resigned"), gte(employees.endDate, start));
 
-  const [emps, hol, lv, logs, roster, allShifts, [cfg]] = await Promise.all([
+  const [emps, hol, lv, logs, roster, allShifts, [cfg], exm] = await Promise.all([
     db
       .select({ e: employees, shift: shifts, noClock: positions.noClock })
       .from(employees)
@@ -67,6 +67,16 @@ export async function loadAttendance(opts: { start: string; end: string; employe
     loadRoster(start, end, employeeIds),
     db.select().from(shifts),
     db.select({ attendanceFrom: companySettings.attendanceFrom }).from(companySettings).where(eq(companySettings.id, 1)),
+    db
+      .select({ employeeId: attendanceExemptions.employeeId, startDate: attendanceExemptions.startDate, endDate: attendanceExemptions.endDate, reason: attendanceExemptions.reason })
+      .from(attendanceExemptions)
+      .where(
+        and(
+          lte(attendanceExemptions.startDate, end),
+          or(isNull(attendanceExemptions.endDate), gte(attendanceExemptions.endDate, start)),
+          employeeIds ? inArray(attendanceExemptions.employeeId, employeeIds) : undefined,
+        ),
+      ),
   ]);
   const shiftById = new Map(allShifts.map((s) => [s.id, s]));
 
@@ -78,6 +88,8 @@ export async function loadAttendance(opts: { start: string; end: string; employe
     arr.push({ startDate: l.startDate, endDate: l.endDate, days: Number(l.days ?? 1), paid: l.paid, name: l.name });
     leavesBy.set(l.employeeId, arr);
   }
+  const exemptBy = new Map<number, ExemptSpan[]>();
+  for (const x of exm) exemptBy.set(x.employeeId, [...(exemptBy.get(x.employeeId) ?? []), x]);
   const punchesBy = new Map<number, Punch[]>();
   for (const p of logs) {
     const arr = punchesBy.get(p.employeeId) ?? [];
@@ -98,6 +110,7 @@ export async function loadAttendance(opts: { start: string; end: string; employe
       employedFrom: e.startDate,
       employedTo: e.endDate,
       trackFrom: cfg?.attendanceFrom,
+      exemptions: exemptBy.get(e.id),
       // ตารางเวร (ถ้าจัดไว้) แทนกะประจำรายวัน
       roster: roster.has(e.id) ? new Map([...roster.get(e.id)!].map(([d, sid]) => [d, sid ? (shiftById.get(sid) ?? null) : null])) : undefined,
     });

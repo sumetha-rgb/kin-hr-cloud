@@ -18,7 +18,7 @@ export default async function AttendanceLayout({ children }: { children: React.R
           items={[
             { href: "/attendance/summary", label: "สรุปรายเดือน" },
             { href: "/attendance/board", label: "รายวัน" },
-            ...(hr ? [{ href: "/attendance/logs", label: "รายการลงเวลา" }] : []),
+            ...(hr ? [{ href: "/attendance/logs", label: "รายการลงเวลา" }, { href: "/attendance/exempt", label: "ไม่ต้องลงเวลา" }] : []),
             { href: "/attendance/me", label: "รายคน" },
           ]}
         />

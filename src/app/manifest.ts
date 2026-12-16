@@ -5,7 +5,7 @@ export default function manifest(): MetadataRoute.Manifest {
     id: "/",
     name: "KIN HR · KIN Rehabilitation & Homecare",
     short_name: "KIN HR",
-    description: "ระบบบริหารงานบุคคล ลงเวลาด้วยลายนิ้วมือบนมือถือ",
+    description: "ระบบบริหารงานบุคคล ลงเวลาด้วยการสแกนหน้าบนมือถือ",
     lang: "th",
     start_url: "/checkin",
     scope: "/",

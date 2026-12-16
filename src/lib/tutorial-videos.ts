@@ -3,7 +3,7 @@ export const TUTORIAL_KEYS = ["checkin", "roster-nurse", "roster-pt", "roster-he
 export type TutorialKey = (typeof TUTORIAL_KEYS)[number];
 
 export const TUTORIAL_LABEL: Record<TutorialKey, string> = {
-  checkin: "ลงเวลา (เข้าสู่ระบบ ลงทะเบียนมือถือ สแกนเข้า-ออก)",
+  checkin: "ลงเวลา (เข้าสู่ระบบ สแกนหน้าเข้า-ออก)",
   "roster-nurse": "ตารางเวร พยาบาล",
   "roster-pt": "ตารางเวร นักกายภาพ",
   "roster-head": "ตารางเวร หัวหน้า",

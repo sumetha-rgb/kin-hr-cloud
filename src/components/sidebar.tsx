@@ -25,6 +25,8 @@ export type NavItem = {
   match?: string[];
   /** เปิดระบบอื่นในแท็บใหม่ (เช่น KIN Stock) */
   external?: boolean;
+  /** ปุ่มลงเวลา: ขั้นถัดไปของวันนี้ (สีและชื่อปุ่มกลางแถบล่างเปลี่ยนตามนี้) */
+  punch?: "in" | "out" | "done";
 };
 
 /** เลือกเมนูที่ตรงกับ path มากที่สุด (กัน /attendance กับ /attendance/me ติดไฮไลต์พร้อมกัน) */
@@ -294,17 +296,36 @@ export function Sidebar({
       >
         {mobileItems.slice(0, 4).map((it) => {
           const active = it.href === currentMobile;
-          const scan = it.icon === "finger";
+          const scan = it.icon === "faceScan";
           return (
             <Link
               key={it.href}
-              href={it.href}
+              // ยังต้องสแกน → เปิดกล้องทันทีที่หน้าลงเวลา
+              href={scan && it.punch !== "done" ? `${it.href}?scan=1` : it.href}
               onClick={(e) => !(e.metaKey || e.ctrlKey || e.shiftKey) && pick(it.href)}
-              className={cn("group flex flex-col items-center gap-1 py-2.5 text-[11px] transition-colors", active ? "font-semibold text-brand-800" : "text-stone-500")}
+              className={cn(
+                "group flex flex-col items-center gap-1 py-2.5 text-[11px] whitespace-nowrap transition-colors",
+                scan ? (it.punch === "out" ? "font-semibold text-rose-700" : it.punch === "done" ? "font-medium text-stone-500" : "font-semibold text-emerald-700") : active ? "font-semibold text-brand-800" : "text-stone-500",
+              )}
             >
               {scan ? (
-                <span className="-mt-7 flex size-14 items-center justify-center rounded-full bg-gradient-to-br from-brand-400 to-brand-700 text-white shadow-lg shadow-brand-700/40 ring-4 ring-white transition-transform duration-150 group-active:scale-90">
-                  <Icon name="finger" className="size-7" />
+                <span
+                  className={cn(
+                    "relative -mt-7 flex size-14 items-center justify-center rounded-full text-white shadow-lg ring-4 ring-white transition-transform duration-150 group-active:scale-90",
+                    it.punch === "out"
+                      ? "bg-gradient-to-br from-rose-500 to-rose-700 shadow-rose-700/35"
+                      : it.punch === "done"
+                        ? "bg-gradient-to-br from-stone-400 to-stone-600 shadow-stone-600/30"
+                        : "bg-gradient-to-br from-emerald-500 to-emerald-700 shadow-emerald-700/35",
+                  )}
+                >
+                  {it.punch !== "out" && it.punch !== "done" && <span aria-hidden className="absolute inset-0 animate-ping rounded-full bg-emerald-400/30 [animation-duration:2.6s] motion-reduce:hidden" />}
+                  <Icon name="faceScan" className="relative size-7" strokeWidth={1.6} />
+                  {it.punch === "done" && (
+                    <span className="absolute -right-1 -bottom-0.5 flex size-5 items-center justify-center rounded-full bg-white text-stone-700 shadow">
+                      <Icon name="tick" className="size-3" strokeWidth={3} />
+                    </span>
+                  )}
                 </span>
               ) : (
                 /* เมนูที่เลือก: พื้นหลังยืดออกจากกลาง ไอคอนยกขึ้นนิดหนึ่ง · กดแล้วไอคอนยุบรับนิ้ว */

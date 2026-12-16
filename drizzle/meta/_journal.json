@@ -211,6 +211,34 @@
       "when": 1797302083990,
       "tag": "0029_app_installed",
       "breakpoints": true
+    },
+    {
+      "idx": 30,
+      "version": "7",
+      "when": 1797404784461,
+      "tag": "0030_face_scan",
+      "breakpoints": true
+    },
+    {
+      "idx": 31,
+      "version": "7",
+      "when": 1797406831117,
+      "tag": "0031_trusted_device_no_passkey",
+      "breakpoints": true
+    },
+    {
+      "idx": 32,
+      "version": "7",
+      "when": 1797408536565,
+      "tag": "0032_dept_offsite_after_first",
+      "breakpoints": true
+    },
+    {
+      "idx": 33,
+      "version": "7",
+      "when": 1797410565984,
+      "tag": "0033_attendance_exemptions",
+      "breakpoints": true
     }
   ]
 }

@@ -98,6 +98,8 @@ export const departments = pgTable("departments", {
   dayOffPlanning: boolean("day_off_planning").notNull().default(false),
   // ขอวันหยุดแบบธรรมดา (ไม่แบ่งดำ/เทา — เช่น ฝ่ายการพยาบาล) · ใช้คู่กับ dayOffPlanning
   dayOffSimple: boolean("day_off_simple").notNull().default(false),
+  // สแกนเข้านอกพื้นที่ได้ หลังสแกนเข้า-ออกรอบแรกของวันที่สาขาแล้ว (เช่น พยาบาลพาผู้ป่วย/ญาติไปโรงพยาบาล)
+  offsiteAfterFirstRound: boolean("offsite_after_first_round").notNull().default(false),
   createdAt: createdAt(),
 });
 
@@ -254,6 +256,28 @@ export const webauthnCredentials = pgTable(
   (t) => [index("webauthn_user_idx").on(t.userId)],
 );
 
+/**
+ * มือถือที่ผูกกับบัญชีแล้ว — ยืนยันตัวตนกับเครื่อง (passkey) ครั้งแรกครั้งเดียว ครั้งต่อไปสแกนหน้าได้เลย
+ * เก็บแค่ hash ของ token (ตัวจริงอยู่ใน cookie httpOnly บนมือถือ) · HR ลบ passkey = เลิกผูกเครื่องนั้นด้วย (cascade)
+ */
+export const trustedDevices = pgTable(
+  "trusted_devices",
+  {
+    id: serial("id").primaryKey(),
+    userId: integer("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    /** เดิมผูกหลังยืนยัน passkey · ตอนนี้ผูกอัตโนมัติตอนสแกนหน้าลงเวลาครั้งแรก (ไม่มี passkey = null) */
+    credentialId: text("credential_id").references(() => webauthnCredentials.id, { onDelete: "cascade" }),
+    tokenHash: text("token_hash").notNull().unique(),
+    deviceName: text("device_name"),
+    createdAt: createdAt(),
+    lastUsedAt: timestamp("last_used_at", { withTimezone: true }),
+    revokedAt: timestamp("revoked_at", { withTimezone: true }),
+  },
+  (t) => [index("trusted_devices_user_idx").on(t.userId)],
+);
+
 /* ----------------------------- Time Attendance ---------------------------- */
 export const attendanceLogs = pgTable(
   "attendance_logs",
@@ -282,6 +306,38 @@ export const attendanceLogs = pgTable(
     // ค้นตามช่วงเวลาทั้งสาขา (คำนวณเงินเดือน/รายงาน/บอร์ดเวลาทำงาน) — ไม่ระบุพนักงาน
     index("attendance_time_idx").on(t.punchedAt),
   ],
+);
+
+/** รูปตอนสแกนหน้าลงเวลา (JPEG ~200px, base64) แยกตารางไม่ให้ select เวลาทำงานลากรูปมาด้วย · ลบอัตโนมัติเมื่อเก่ากว่า PUNCH_PHOTO_DAYS */
+export const attendancePhotos = pgTable(
+  "attendance_photos",
+  {
+    logId: integer("log_id")
+      .primaryKey()
+      .references(() => attendanceLogs.id, { onDelete: "cascade" }),
+    mime: text("mime").notNull().default("image/jpeg"),
+    data: text("data").notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [index("attendance_photos_created_idx").on(t.createdAt)],
+);
+
+/** ช่วงวันที่พนักงานไม่ต้องลงเวลา เช่น ปฏิบัติงานนอกสถานที่ อบรม เฝ้าผู้ป่วยที่โรงพยาบาล — HR ตั้งรายคน
+ *  วันในช่วงนี้นับเป็นมาทำงาน ไม่คิดขาด/สาย · endDate ว่าง = จนกว่า HR จะยกเลิก */
+export const attendanceExemptions = pgTable(
+  "attendance_exemptions",
+  {
+    id: serial("id").primaryKey(),
+    employeeId: integer("employee_id")
+      .notNull()
+      .references(() => employees.id, { onDelete: "cascade" }),
+    startDate: date("start_date").notNull(),
+    endDate: date("end_date"),
+    reason: text("reason").notNull(),
+    createdBy: integer("created_by").references(() => users.id, { onDelete: "set null" }),
+    createdAt: createdAt(),
+  },
+  (t) => [index("attendance_exemptions_emp_idx").on(t.employeeId, t.startDate)],
 );
 
 /* ------------------------------ Approve Center ---------------------------- */

@@ -1,7 +1,7 @@
 import { and, asc, count, eq, ilike, isNotNull, isNull, ne, or, type SQL } from "drizzle-orm";
 import Link from "next/link";
 import { db } from "@/db";
-import { employeePhotos, employees, users, webauthnCredentials } from "@/db/schema";
+import { employeePhotos, employees, trustedDevices, users } from "@/db/schema";
 import { lockedUsernames } from "@/lib/lockout";
 import { Avatar } from "@/components/avatar";
 import { FilterBar, FilterSelect } from "@/components/filter-bar";
@@ -22,7 +22,7 @@ const APP_LABEL = { ios: "iPhone", android: "Android", pc: "คอม" } as cons
 
 const FILTERS = [
   { value: "locked", label: "ถูกล็อกชั่วคราว" },
-  { value: "no_device", label: "ยังไม่ลงทะเบียนมือถือ" },
+  { value: "no_device", label: "ยังไม่เคยสแกนหน้าบนมือถือ" },
   { value: "never", label: "ยังไม่เคยเข้าระบบ" },
   { value: "no_push", label: "ยังไม่เปิดแจ้งเตือน" },
   { value: "no_app", label: "ยังไม่ติดตั้งแอป" },
@@ -53,9 +53,10 @@ export default async function AdminUsers({ searchParams }: { searchParams: Promi
   if (sp.filter === "app") conds.push(isNotNull(users.appInstalledAt));
 
   const devices = db
-    .select({ userId: webauthnCredentials.userId, n: count().as("n") })
-    .from(webauthnCredentials)
-    .groupBy(webauthnCredentials.userId)
+    .select({ userId: trustedDevices.userId, n: count().as("n") })
+    .from(trustedDevices)
+    .where(isNull(trustedDevices.revokedAt))
+    .groupBy(trustedDevices.userId)
     .as("dev");
   const push = pushCountSub();
   let rows = await db
@@ -183,7 +184,7 @@ export default async function AdminUsers({ searchParams }: { searchParams: Promi
             </div>
             <div className="mt-2 flex items-center justify-between gap-2 text-xs text-stone-500">
               <span>
-                แอป{r.u.appInstalledAt ? `ติดตั้งแล้ว${r.u.appPlatform ? ` (${APP_LABEL[r.u.appPlatform]})` : ""}` : "ยังไม่ติดตั้ง"} · มือถือ {r.devices ? `${r.devices} เครื่อง` : "ยังไม่ลงทะเบียน"} · แจ้งเตือน{r.push ? "เปิดแล้ว" : "ยังไม่เปิด"} · เข้าล่าสุด {r.u.lastLoginAt ? fmtDateTime(r.u.lastLoginAt) : "ยังไม่เคย"}
+                แอป{r.u.appInstalledAt ? `ติดตั้งแล้ว${r.u.appPlatform ? ` (${APP_LABEL[r.u.appPlatform]})` : ""}` : "ยังไม่ติดตั้ง"} · มือถือ {r.devices ? `${r.devices} เครื่อง` : "ยังไม่เคยสแกน"} · แจ้งเตือน{r.push ? "เปิดแล้ว" : "ยังไม่เปิด"} · เข้าล่าสุด {r.u.lastLoginAt ? fmtDateTime(r.u.lastLoginAt) : "ยังไม่เคย"}
               </span>
             </div>
             <div className="mt-3">
@@ -222,7 +223,7 @@ export default async function AdminUsers({ searchParams }: { searchParams: Promi
                   "-"
                 )}
               </td>
-              <td>{r.devices ? <Badge tone="green">{r.devices} เครื่อง</Badge> : r.e ? <span className="text-xs text-amber-700">ยังไม่ลงทะเบียน</span> : "-"}</td>
+              <td>{r.devices ? <Badge tone="green">{r.devices} เครื่อง</Badge> : r.e ? <span className="text-xs text-amber-700">ยังไม่เคยสแกน</span> : "-"}</td>
               <td>{r.push ? <Badge tone="green">เปิดแล้ว {r.push} เครื่อง</Badge> : r.e ? <span className="text-xs text-amber-700">ยังไม่เปิด</span> : "-"}</td>
               <td className="text-sm whitespace-nowrap">{r.u.lastLoginAt ? fmtDateTime(r.u.lastLoginAt) : <span className="text-stone-400">ยังไม่เคย</span>}</td>
               <td>

@@ -1,6 +1,6 @@
 import { and, asc, desc, eq, gte, lt, ne } from "drizzle-orm";
 import { db } from "@/db";
-import { attendanceLogs, branches, employees, users } from "@/db/schema";
+import { attendanceLogs, attendancePhotos, branches, employees, users } from "@/db/schema";
 import { DateInput, TimeInput } from "@/components/date-time-input";
 import { SubmitButton } from "@/components/submit-button";
 import { EmployeePicker } from "@/components/employee-picker";
@@ -23,11 +23,12 @@ export default async function LogsPage({ searchParams }: { searchParams: Promise
   const date = r.to; // ค่าเริ่มต้นของฟอร์ม "HR บันทึกเวลาแทน"
   const [rows, emps] = await Promise.all([
     db
-      .select({ l: attendanceLogs, e: employees, branch: branches.name, by: users.username })
+      .select({ l: attendanceLogs, e: employees, branch: branches.name, by: users.username, photo: attendancePhotos.logId })
       .from(attendanceLogs)
       .innerJoin(employees, eq(attendanceLogs.employeeId, employees.id))
       .leftJoin(branches, eq(attendanceLogs.branchId, branches.id))
       .leftJoin(users, eq(attendanceLogs.createdBy, users.id))
+      .leftJoin(attendancePhotos, eq(attendancePhotos.logId, attendanceLogs.id))
       .where(
         and(
           gte(attendanceLogs.punchedAt, atBkk(r.from)),
@@ -78,21 +79,31 @@ export default async function LogsPage({ searchParams }: { searchParams: Promise
       <Card title={`รายการลงเวลา ${rows.length} รายการ`} subtitle={r.label} padded={false}>
         {/* 8 ค่าเดิม รวมเหลือ 5 คอลัมน์ให้พอดีกรอบ (ไม่ต้องเลื่อนซ้าย-ขวา) */}
         <Table flush head={["เวลา", "พนักงาน", "ประเภท", "สถานที่", ""]} empty={!rows.length}>
-          {rows.map(({ l, e, branch, by }) => (
+          {rows.map(({ l, e, branch, by, photo }) => (
             <tr key={l.id}>
               <td>
                 <span className="block text-base font-semibold text-brand-900 tabular-nums">{bkkTimeStr(l.punchedAt)}</span>
                 {!r.single && <span className="block text-xs font-normal text-stone-500">{fmtDate(l.punchedAt)}</span>}
               </td>
               <td>
+                <span className="flex items-center gap-2.5">
+                  {photo ? (
+                    <a href={`/api/attendance/photo/${l.id}`} target="_blank" title="ดูรูปตอนสแกน" className="shrink-0">
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img src={`/api/attendance/photo/${l.id}`} alt="รูปตอนสแกน" loading="lazy" className="size-10 rounded-xl object-cover ring-1 ring-brand-100" />
+                    </a>
+                  ) : null}
+                  <span className="min-w-0">
                 <span className="block">{fullName(e)}</span>
                 <span className="block text-xs text-stone-400">{e.code}</span>
+                  </span>
+                </span>
               </td>
               <td>
                 <span className="flex flex-wrap justify-end gap-1 md:justify-start">
                   <Badge tone={l.type === "in" ? "green" : "red"}>{l.type === "in" ? "เข้า" : "ออก"}</Badge>
                   {l.method === "biometric" ? (
-                    <Badge tone="blue">สแกนบนมือถือ</Badge>
+                    <Badge tone="blue">{photo ? "สแกนหน้า" : "สแกนบนมือถือ"}</Badge>
                   ) : (
                     <Badge tone="amber">
                       {l.method === "manual" ? "HR บันทึก" : "แก้ไขเวลา"}

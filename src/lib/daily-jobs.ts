@@ -11,6 +11,7 @@ import {
 } from "drizzle-orm";
 import { db } from "@/db";
 import {
+  attendancePhotos,
   companySettings,
   employeeLicenses,
   employees,
@@ -18,6 +19,7 @@ import {
   requests,
 } from "@/db/schema";
 import { pendingWithStage } from "./approval";
+import { PUNCH_PHOTO_DAYS } from "./device";
 import { loadAttendance } from "./attendance-data";
 import { LICENSE_REMIND_DAYS } from "./license";
 import { hrUserIds, notify, userIdsOfEmployees } from "./notify";
@@ -56,14 +58,15 @@ export async function runDailyJobs(opts: { force?: boolean } = {}) {
     .returning({ id: companySettings.id });
   if (!claimed.length) return { skipped: true as const };
 
-  const [approvals, licenses, scanOut, sso, cleaned] = await Promise.all([
+  const [approvals, licenses, scanOut, sso, cleaned, photos] = await Promise.all([
     remindApprovals(),
     remindLicenses(today),
     remindMissingScanOut(today),
     remindSsoFiling(today),
     cleanOldNotifications(),
+    cleanOldPunchPhotos(),
   ]);
-  return { skipped: false as const, approvals, licenses, scanOut, sso, cleaned };
+  return { skipped: false as const, approvals, licenses, scanOut, sso, cleaned, photos };
 }
 
 let checkedOn = "";
@@ -209,7 +212,7 @@ async function remindMissingScanOut(today: string) {
   const y = addDays(today, -1);
   const att = await loadAttendance({ start: y, end: y });
   const missing = att
-    .filter((a) => a.mode !== "exempt" && a.days[0]?.firstIn && !a.days[0]?.lastOut)
+    .filter((a) => a.mode !== "exempt" && !a.days[0]?.exemptReason && a.days[0]?.firstIn && !a.days[0]?.lastOut)
     .map((a) => a.employee);
   if (!missing.length) return 0;
   // ข้ามคนที่ยื่นขอแก้เวลาวันนั้นไว้แล้ว
@@ -246,6 +249,15 @@ async function remindMissingScanOut(today: string) {
 
 /* -------------------- 4) แจ้งเข้า-ออก ประกันสังคม -------------------- */
 const SSO_REMIND_DAYS = [7, 3, 0];
+/** ลบรูปสแกนหน้าที่เก่ากว่า PUNCH_PHOTO_DAYS วัน (รูปใหญ่กว่าข้อมูลอื่นมาก ไม่ให้ฐานข้อมูลโตเกิน) · เวลาลงงานยังอยู่ครบ */
+async function cleanOldPunchPhotos() {
+  const gone = await db
+    .delete(attendancePhotos)
+    .where(sql`${attendancePhotos.createdAt} < now() - make_interval(days => ${PUNCH_PHOTO_DAYS})`)
+    .returning({ id: attendancePhotos.logId });
+  return gone.length;
+}
+
 /** ล้างการแจ้งเตือนเก่า: อ่านแล้วเกิน 6 เดือน · ยังไม่อ่านแต่เก่าเกิน 1 ปี (กันตารางโตไม่หยุด) */
 async function cleanOldNotifications() {
   const gone = await db

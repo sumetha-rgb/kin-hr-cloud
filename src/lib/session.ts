@@ -2,7 +2,6 @@ import { SignJWT, jwtVerify, type JWTPayload } from "jose";
 import { cookies } from "next/headers";
 
 const SESSION_COOKIE = "hr_session";
-const CHALLENGE_COOKIE = "hr_wa";
 const isProd = process.env.NODE_ENV === "production";
 
 function key() {
@@ -50,20 +49,3 @@ export async function destroySession() {
 }
 
 export const SESSION_COOKIE_NAME = SESSION_COOKIE;
-
-/* ------------------------ WebAuthn challenge (5 นาที) ----------------------- */
-type ChallengePayload = { challenge: string; uid: number; purpose: "register" | "punch" };
-
-export async function setChallenge(p: ChallengePayload) {
-  const token = await sign(p, "5m");
-  (await cookies()).set(CHALLENGE_COOKIE, token, { httpOnly: true, secure: isProd, sameSite: "strict", path: "/", maxAge: 300 });
-}
-
-/** อ่านแล้วลบทิ้งทันที (ใช้ได้ครั้งเดียว) */
-export async function takeChallenge(purpose: ChallengePayload["purpose"], uid: number): Promise<string | null> {
-  const jar = await cookies();
-  const p = await verify<ChallengePayload>(jar.get(CHALLENGE_COOKIE)?.value);
-  jar.delete(CHALLENGE_COOKIE);
-  if (!p || p.purpose !== purpose || p.uid !== uid) return null;
-  return p.challenge;
-}

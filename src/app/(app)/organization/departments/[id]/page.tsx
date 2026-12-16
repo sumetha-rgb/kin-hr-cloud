@@ -280,6 +280,12 @@ export default async function DepartmentDetail({ params, searchParams }: { param
                 ]}
               />
             </Field>
+            <input type="hidden" name="offsiteRule" value="1" />
+            <Checkbox
+              name="offsiteAfterFirstRound"
+              defaultChecked={dept.offsiteAfterFirstRound}
+              label="สแกนเข้านอกพื้นที่ได้ หลังลงเวลารอบแรกที่สาขาแล้ว (เช่น พาผู้ป่วยหรือญาติไปโรงพยาบาล) · ต้องสแกนเข้าและออกรอบแรกในพื้นที่สาขาก่อน"
+            />
             <SubmitButton>บันทึก</SubmitButton>
           </form>
           <form action={deleteDepartment} className="mt-4 border-t border-brand-100 pt-4">

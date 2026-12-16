@@ -5,7 +5,7 @@ import { and, eq, ne } from "drizzle-orm";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import { db } from "@/db";
-import { employeeLicenses, employees, users, webauthnCredentials } from "@/db/schema";
+import { employeeLicenses, employees, trustedDevices, users } from "@/db/schema";
 import { promoteHeads } from "@/lib/approval";
 import { audit } from "@/lib/audit";
 import { requireRole } from "@/lib/auth";
@@ -158,14 +158,14 @@ export async function saveAccount(fd: FormData) {
   redirect(withMsg(P, { ok: "บันทึกบัญชีผู้ใช้แล้ว" }));
 }
 
-/** ลบอุปกรณ์สแกนนิ้ว → พนักงานลงทะเบียนเครื่องใหม่ได้ (กรณีเปลี่ยนมือถือ) */
-export async function removeCredential(fd: FormData) {
+/** เลิกจำมือถือ (หาย/ส่งต่อ) → เครื่องนั้นสแกนหน้าเข้าสู่ระบบไม่ได้อีก ต้องเข้าด้วยรหัสผ่าน */
+export async function removeDevice(fd: FormData) {
   const u = await requireRole("admin", "hr");
   const empId = Number(fd.get("employeeId"));
-  const credId = String(fd.get("credentialId"));
-  await db.delete(webauthnCredentials).where(eq(webauthnCredentials.id, credId));
-  await audit(u.id, "reset_device", "employee", empId, { credentialId: credId });
-  redirect(withMsg(`/personnel/${empId}`, { ok: "ลบอุปกรณ์แล้ว พนักงานสามารถลงทะเบียนเครื่องใหม่ได้" }));
+  const deviceId = Number(fd.get("deviceId"));
+  await db.update(trustedDevices).set({ revokedAt: new Date() }).where(eq(trustedDevices.id, deviceId));
+  await audit(u.id, "reset_device", "employee", empId, { deviceId });
+  redirect(withMsg(`/personnel/${empId}`, { ok: "เลิกจำมือถือเครื่องนั้นแล้ว" }));
 }
 
 /* ------------------------- ใบอนุญาต / ใบรับรอง ------------------------- */

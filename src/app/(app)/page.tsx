@@ -23,7 +23,7 @@ export const metadata = { title: "หน้าหลัก" };
 async function findMissedScanOut(employeeId: number, today: string): Promise<string | null> {
   const [att] = await loadAttendance({ start: addDays(today, -7), end: addDays(today, -1), employeeIds: [employeeId] });
   if (!att || att.mode === "exempt") return null; // ไม่ต้องลงเวลา = ไม่ต้องเตือน
-  const day = att.days.findLast((d) => d.firstIn && !d.lastOut);
+  const day = att.days.findLast((d) => d.firstIn && !d.lastOut && !d.exemptReason);
   if (!day) return null;
   const [req] = await db
     .select({ id: requests.id })
@@ -186,7 +186,7 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
               className="flex items-center gap-4 rounded-3xl bg-white p-4 text-brand-900 shadow-lg shadow-black/20 transition active:scale-[.99] sm:p-5"
             >
               <span className="flex size-14 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-brand-400 to-brand-700 text-white shadow">
-                <Icon name="finger" className="size-8" />
+                <Icon name="faceScan" className="size-8" />
               </span>
               <span className="min-w-0">
                 <span className="block text-lg font-semibold">{nextAction}</span>
@@ -346,7 +346,7 @@ async function HrOverview({ today, from, to }: { today: string; from: Date; to: 
     <>
       <div className="mb-5 grid grid-cols-2 gap-3 lg:grid-cols-4">
         <Stat label="พนักงานทั้งหมด" value={emp.n} icon={<Icon name="people" className="size-4" />} />
-        <Stat label="ลงเวลาเข้าวันนี้" value={present.n} tone="good" icon={<Icon name="finger" className="size-4" />} />
+        <Stat label="ลงเวลาเข้าวันนี้" value={present.n} tone="good" icon={<Icon name="faceScan" className="size-4" />} />
         <Stat label="ยังไม่ลงเวลา" value={notIn} tone="warn" hint="รวมคนที่วันนี้หยุด/ลา/กะดึก" icon={<Icon name="clock" className="size-4" />} />
         <Stat label="มาทำงานเฉลี่ย 14 วัน" value={`${avg}%`} icon={<Icon name="chart" className="size-4" />} />
       </div>

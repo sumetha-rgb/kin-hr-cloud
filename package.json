@@ -19,8 +19,7 @@
   },
   "dependencies": {
     "@neondatabase/serverless": "^1.2.1",
-    "@simplewebauthn/browser": "^14.0.0",
-    "@simplewebauthn/server": "^14.1.0",
+    "@vladmandic/face-api": "^1.7.15",
     "bcryptjs": "^3.0.3",
     "decimal.js": "^10.6.0",
     "drizzle-orm": "^0.45.4",

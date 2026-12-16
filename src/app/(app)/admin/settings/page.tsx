@@ -31,7 +31,7 @@ export default async function SystemSettings({ searchParams }: { searchParams: P
             </div>
           )}
           <form action={publishAnnouncement} className="space-y-3" key={s.updatedAt.getTime()}>
-            <Textarea name="announcement" rows={3} maxLength={500} required placeholder="เช่น วันที่ 5 ธ.ค. หยุดชดเชย · กรุณาลงทะเบียนมือถือสแกนนิ้วภายในวันศุกร์นี้" />
+            <Textarea name="announcement" rows={3} maxLength={500} required placeholder="เช่น วันที่ 5 ธ.ค. หยุดชดเชย · กรุณาสแกนหน้าลงเวลาผ่านมือถือตั้งแต่วันจันทร์นี้" />
             <SubmitButton confirm="ส่งประกาศนี้ถึงพนักงานทุกคน?">
               <Icon name="megaphone" className="size-4" />
               ประกาศ
