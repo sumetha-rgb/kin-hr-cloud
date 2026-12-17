@@ -282,6 +282,9 @@ export function StepNav({ label, prev, next }: { label: React.ReactNode; prev: s
   );
 }
 
+/** ค้นหาไทยแบบยืดหยุ่น: ไม่สนวรรณยุกต์ ช่องว่าง ตัวพิมพ์ */
+const normQ = (s: string) => s.toLowerCase().replace(/\s+/g, "").replace(/[่้๊๋์]/g, "");
+
 /**
  * ช่องเลือกที่เปลี่ยนแล้วกรองทันที (เก็บค่าใน URL)
  * label = หัวข้อสั้น ๆ ที่แสดงในแคปซูลตลอด เช่น "สาขา" → "สาขา  ทั้งหมด ▾" / "สาขา  KIN พัทยา ✕"
@@ -316,9 +319,18 @@ export function FilterSelect({
   const active = value !== "";
   const all = [{ value: "", label: placeholder }, ...options.map((o) => ({ value: String(o.value), label: o.label }))];
   const current = all.find((o) => o.value === value) ?? all[0];
+  // ตัวเลือกยาว (เกิน 12) → มีช่องพิมพ์ค้นหาในรายการ
+  const searchable = options.length > 12;
+  const [q, setQ] = useState("");
+  const searchRef = useRef<HTMLInputElement>(null);
+  const nq = normQ(q);
+  const list = nq ? all.filter((o) => o.value !== "" && normQ(o.label).includes(nq)) : all;
+  useEffect(() => setHi(0), [nq]);
 
   useEffect(() => {
     if (!open) return;
+    setQ("");
+    if (searchable) setTimeout(() => searchRef.current?.focus(), 0);
     setHi(Math.max(0, all.findIndex((o) => o.value === value)));
     const onDown = (e: MouseEvent | TouchEvent) => boxRef.current && !boxRef.current.contains(e.target as Node) && setOpen(false);
     document.addEventListener("mousedown", onDown);
@@ -335,10 +347,10 @@ export function FilterSelect({
     if (e.key === "ArrowDown" || e.key === "ArrowUp") {
       e.preventDefault();
       if (!open) return setOpen(true);
-      setHi((h) => Math.min(all.length - 1, Math.max(0, h + (e.key === "ArrowDown" ? 1 : -1))));
-    } else if ((e.key === "Enter" || e.key === " ") && open) {
+      setHi((h) => Math.min(list.length - 1, Math.max(0, h + (e.key === "ArrowDown" ? 1 : -1))));
+    } else if ((e.key === "Enter" || (e.key === " " && e.target === e.currentTarget && !searchable)) && open) {
       e.preventDefault();
-      set(all[hi].value);
+      if (list[hi]) set(list[hi].value);
     }
   }
 
@@ -374,8 +386,26 @@ export function FilterSelect({
       </svg>
 
       {open && (
-        <ul role="listbox" aria-label={label} className="animate-in absolute top-full left-0 z-30 mt-1.5 max-h-80 w-full min-w-56 overflow-y-auto rounded-2xl border border-brand-200 bg-white p-1.5 shadow-lift">
-          {all.map((o, i) => {
+        <div className="animate-in absolute top-full left-0 z-30 mt-1.5 w-full min-w-56 overflow-hidden rounded-2xl border border-brand-200 bg-white shadow-lift">
+          {searchable && (
+            <div className="relative border-b border-brand-100 p-1.5">
+              <Icon name="search" className="pointer-events-none absolute top-1/2 left-4 size-4 -translate-y-1/2 text-brand-400" />
+              <input
+                ref={searchRef}
+                type="text"
+                value={q}
+                onChange={(e) => setQ(e.target.value)}
+                onKeyDown={onKey}
+                placeholder="พิมพ์เพื่อค้นหา"
+                aria-label={`ค้นหา${label ?? ""}`}
+                autoComplete="off"
+                className="min-h-10 w-full rounded-xl bg-brand-50/60 py-2 pr-3 pl-9 text-base text-brand-900 outline-none placeholder:text-stone-400 focus:bg-brand-50 sm:text-sm"
+              />
+            </div>
+          )}
+        <ul role="listbox" aria-label={label} className="max-h-80 overflow-y-auto p-1.5">
+          {list.length === 0 && <li className="px-3 py-2.5 text-sm text-stone-500">ไม่พบ “{q}”</li>}
+          {list.map((o, i) => {
             const sel = o.value === value;
             return (
               <li key={o.value || "__all"} role="option" aria-selected={sel}>
@@ -397,6 +427,7 @@ export function FilterSelect({
             );
           })}
         </ul>
+        </div>
       )}
     </div>
   );

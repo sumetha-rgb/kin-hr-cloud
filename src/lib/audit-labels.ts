@@ -26,6 +26,13 @@ export const AUDIT_ACTION: Record<string, string> = {
   set_department_head: "ตั้งหัวหน้าแผนก",
   assign_head: "มอบหัวหน้างาน",
   rejected: "ไม่อนุมัติ",
+  submit: "ยื่นค่าลดหย่อนภาษี",
+  approve: "อนุมัติค่าลดหย่อนภาษี",
+  reject: "ไม่อนุมัติค่าลดหย่อนภาษี",
+  reset_password: "รีเซ็ตรหัสผ่าน",
+  deactivate: "พ้นสภาพพนักงาน",
+  update_warning_subject: "แก้หัวข้อใบเตือน",
+  import: "นำเข้าข้อมูล",
   cancelled: "ยกเลิกคำขอ",
   recalculate: "คำนวณเงินเดือนใหม่",
   adjust: "ปรับรายได้/รายหัก",
@@ -76,9 +83,9 @@ export const AUDIT_ENTITY: Record<string, string> = {
 
 /** โทนสีของป้าย: เรื่องความปลอดภัย/ลบ = แดง, เงิน = ทอง, เข้าระบบ = ฟ้า */
 export function auditTone(action: string): "red" | "amber" | "gold" | "blue" | "green" | "gray" {
-  if (["login_failed", "login_locked", "delete", "delete_punch", "disable_user", "reset_device", "rejected", "issue_warning"].includes(action)) return "red";
+  if (["login_failed", "login_locked", "delete", "delete_punch", "disable_user", "reset_device", "rejected", "reject", "issue_warning"].includes(action)) return "red";
   if (["salary_change", "finalize", "reopen", "adjust", "recalculate"].includes(action)) return "gold";
-  if (["login", "register_device", "enable_user", "approved", "unlock"].includes(action)) return action === "login" ? "blue" : "green";
+  if (["login", "register_device", "enable_user", "approved", "approve", "unlock"].includes(action)) return action === "login" ? "blue" : "green";
   if (["change_password", "update_with_password", "update_system"].includes(action)) return "amber";
   return "gray";
 }

@@ -3,6 +3,7 @@ import { db } from "@/db";
 import { branches, departments, employees, positions, shifts, type Employee } from "@/db/schema";
 import { DateInput } from "@/components/date-time-input";
 import { EmployeePicker } from "@/components/employee-picker";
+import { SearchSelect } from "@/components/search-select";
 import { SubmitButton } from "@/components/submit-button";
 import { Card, Checkbox, Field, Input, Select, Textarea } from "@/components/ui";
 import { bkkDateStr } from "@/lib/time";
@@ -117,7 +118,7 @@ export async function EmployeeForm({ employee: e, suggestedCode }: { employee?: 
             <Select name="departmentId" placeholder="- เลือก -" defaultValue={e?.departmentId ?? ""} options={dp.map((d) => ({ value: d.id, label: d.name }))} />
           </Field>
           <Field label="ตำแหน่ง">
-            <Select name="positionId" placeholder="- เลือก -" defaultValue={e?.positionId ?? ""} options={ps.map((p) => ({ value: p.id, label: p.name }))} />
+            <SearchSelect name="positionId" defaultValue={e?.positionId} options={ps.map((p) => ({ value: p.id, label: p.name }))} />
           </Field>
           <Field label="การลงเวลา" hint={posNoClock.size ? "ตำแหน่งที่ตั้งว่าไม่ต้องลงเวลา (เช่น ผู้จัดการ) จะไม่ต้องลงเวลาเสมอ" : undefined}>
             <Select
