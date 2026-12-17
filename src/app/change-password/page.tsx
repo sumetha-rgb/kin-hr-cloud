@@ -1,6 +1,7 @@
 /* eslint-disable @next/next/no-img-element */
 import { redirect } from "next/navigation";
 import { Icon } from "@/components/icons";
+import { PasswordInput } from "@/components/password-input";
 import { SubmitButton } from "@/components/submit-button";
 import { getCurrentUser } from "@/lib/auth";
 import { logout } from "../login/actions";
@@ -40,14 +41,14 @@ export default async function ChangePasswordPage({ searchParams }: { searchParam
           )}
           <form action={setFirstPassword} className="mt-5 space-y-4">
             <input type="text" name="username" autoComplete="username" defaultValue={u.username} hidden readOnly />
-            <label className="block">
-              <span className="mb-1.5 block text-sm font-medium text-brand-800">รหัสผ่านใหม่</span>
-              <input name="next" type="password" autoComplete="new-password" minLength={8} required autoFocus className={field} />
-            </label>
-            <label className="block">
-              <span className="mb-1.5 block text-sm font-medium text-brand-800">ยืนยันรหัสผ่านใหม่</span>
-              <input name="confirm" type="password" autoComplete="new-password" minLength={8} required className={field} />
-            </label>
+            <div>
+              <label htmlFor="pw-next" className="mb-1.5 block text-sm font-medium text-brand-800">รหัสผ่านใหม่</label>
+              <PasswordInput id="pw-next" name="next" autoComplete="new-password" minLength={8} required autoFocus className={field} />
+            </div>
+            <div>
+              <label htmlFor="pw-confirm" className="mb-1.5 block text-sm font-medium text-brand-800">ยืนยันรหัสผ่านใหม่</label>
+              <PasswordInput id="pw-confirm" name="confirm" autoComplete="new-password" minLength={8} required className={field} />
+            </div>
             <SubmitButton className="w-full min-h-13 justify-center text-base">บันทึกรหัสผ่านและเริ่มใช้งาน</SubmitButton>
           </form>
         </section>
