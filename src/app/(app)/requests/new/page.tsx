@@ -1,7 +1,7 @@
 import { asc, eq } from "drizzle-orm";
 import { db } from "@/db";
 import { employees, leaveTypes } from "@/db/schema";
-import { hourlyRate, normRate, otOptionsOf } from "@/lib/ot";
+import { normRate, otOptionsOf, otPricer } from "@/lib/ot";
 import { getSettings } from "@/lib/payroll-run";
 import { OtEstimate } from "./ot-estimate";
 import { DateInput, TimeInput } from "@/components/date-time-input";
@@ -21,12 +21,14 @@ export default async function NewRequest({ searchParams }: { searchParams: Promi
   const [lts, settings, [me]] = await Promise.all([
     db.select().from(leaveTypes).orderBy(asc(leaveTypes.id)),
     getSettings(),
-    db.select({ payType: employees.payType, baseSalary: employees.baseSalary }).from(employees).where(eq(employees.id, u.employeeId)),
+    db.select({ payType: employees.payType, baseSalary: employees.baseSalary, otPrices: employees.otPrices }).from(employees).where(eq(employees.id, u.employeeId)),
   ]);
   const otOpts = otOptionsOf(settings)
     .filter((o) => o.enabled)
     .map((o) => ({ ...o, rate: normRate(o.rate) }));
-  const hourly = me ? hourlyRate(me.payType, me.baseSalary, settings).toNumber() : 0;
+  // ราคา OT ต่อชั่วโมงของคนนี้ แยกตามอัตรา (ราคาที่ HR ตั้งเฉพาะคน หรือ ค่าจ้าง/ชม. × อัตรา)
+  const pricer = me ? otPricer(me, settings) : null;
+  const prices = Object.fromEntries(otOpts.map((o) => [o.rate, pricer ? pricer.price(o.rate).toDecimalPlaces(2).toNumber() : 0]));
   const today = bkkDateStr();
 
   return (
@@ -88,7 +90,7 @@ export default async function NewRequest({ searchParams }: { searchParams: Promi
                   options={otOpts.map((o) => ({ value: o.rate, label: `${o.label} (${Number(o.rate)} เท่า)` }))}
                 />
               </Field>
-              {hourly > 0 && <OtEstimate hourly={hourly} />}
+              {Object.values(prices).some((p) => p > 0) && <OtEstimate prices={prices} />}
               <Field label="งานที่ทำ">
                 <Textarea name="reason" required />
               </Field>

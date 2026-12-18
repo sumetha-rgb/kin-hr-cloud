@@ -201,6 +201,7 @@ export function CheckinClient({
               ? { tone: "ok", text: offsite === "unlocked" ? "นอกพื้นที่ · ลงรอบแรกที่สาขาแล้ว" : "นอกพื้นที่ · ได้รับสิทธิ์ลงเวลานอกสถานที่" }
               : scanLocation
         }
+        confirmLabel={scanFor === "out" ? "ยืนยันออกงาน" : "ยืนยันเข้างาน"}
         onClose={() => setScanFor(null)}
         onCapture={(photo) => {
           const type = scanFor ?? next;

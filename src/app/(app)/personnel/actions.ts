@@ -10,6 +10,7 @@ import { promoteHeads } from "@/lib/approval";
 import { audit } from "@/lib/audit";
 import { requireRole } from "@/lib/auth";
 import { isFinanceAll } from "@/lib/finance";
+import { normRate } from "@/lib/ot";
 import { parseForm, zBool, zDate, zMoney, zOptInt } from "@/lib/form";
 import { withMsg } from "@/lib/util";
 
@@ -79,7 +80,24 @@ export async function saveEmployee(fd: FormData) {
   if (v.noHead) v.managerId = undefined; // ไม่มีหัวหน้า → ไม่ใช้หัวหน้ารายคนด้วย
   if (v.status === "resigned" && !v.endDate) return fail(P, "กรุณาระบุวันที่พ้นสภาพ");
 
-  const values = Object.fromEntries(Object.entries(v).map(([k, val]) => [k, val === undefined ? null : val])) as typeof v;
+  // ราคา OT เฉพาะคน (ช่อง otPrice_<อัตรา>) · ว่าง = คิดจากเงินเดือน
+  const ot: { otPrices?: Record<string, string> | null; otDayHours?: string | null } = {};
+  if (fd.get("otPriceForm") === "1") {
+    const prices: Record<string, string> = {};
+    for (const [k, raw] of fd.entries()) {
+      if (!k.startsWith("otPrice_")) continue;
+      const t = String(raw).replace(/,/g, "").trim();
+      if (!t) continue;
+      const n = Number(t);
+      if (!(n > 0 && n <= 100_000)) return fail(P, `ราคา OT ${k.slice(8)} เท่า ไม่ถูกต้อง`);
+      prices[normRate(k.slice(8))] = n.toFixed(2);
+    }
+    const dh = String(fd.get("otDayHours") ?? "").trim();
+    if (dh && !(Number(dh) >= 1 && Number(dh) <= 24)) return fail(P, "ชั่วโมงต่อ 1 วัน (OT) ต้องอยู่ระหว่าง 1–24");
+    ot.otPrices = Object.keys(prices).length ? prices : null;
+    ot.otDayHours = dh ? Number(dh).toFixed(2) : null;
+  }
+  const values = { ...(Object.fromEntries(Object.entries(v).map(([k, val]) => [k, val === undefined ? null : val])) as typeof v), ...ot };
   let savedId = id;
   try {
     if (id) {
@@ -87,6 +105,9 @@ export async function saveEmployee(fd: FormData) {
       await db.update(employees).set(values).where(eq(employees.id, id));
       if (before && (before.baseSalary !== values.baseSalary || before.payType !== values.payType)) {
         await audit(u.id, "salary_change", "employee", id, { from: before.baseSalary, to: values.baseSalary, payType: values.payType });
+      }
+      if (before && "otPrices" in ot && (JSON.stringify(before.otPrices ?? null) !== JSON.stringify(ot.otPrices) || (before.otDayHours ?? null) !== ot.otDayHours)) {
+        await audit(u.id, "ot_price_change", "employee", id, { from: before.otPrices, to: ot.otPrices, dayHours: ot.otDayHours });
       }
     } else {
       const [row] = await db.insert(employees).values(values).returning({ id: employees.id });

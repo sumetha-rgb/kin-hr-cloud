@@ -24,14 +24,62 @@ export function hourlyRate(payType: "monthly" | "daily", baseSalary: Decimal.Val
   return payType === "monthly" ? base.div(s.otDivisorDays || 30).div(hours) : base.div(hours);
 }
 
-/** ค่า OT ของแต่ละอัตรา (ปัดทีละบรรทัด ยอดรวม = ผลรวมบรรทัด) */
-export function otLinesAmount(hourly: Decimal, lines: Array<{ rate: Decimal.Value; hours: Decimal.Value }>) {
+/** ราคา OT ของคนหนึ่งคน: ราคาเฉพาะคน (ถ้าตั้งไว้) หรือ ค่าจ้างต่อชม. × อัตรา */
+export type OtPricer = { hourly: Decimal; dayHours: Decimal; custom: Record<string, string>; price: (rate: Decimal.Value) => Decimal; isCustom: (rate: Decimal.Value) => boolean };
+
+export function otPricer(
+  e: { payType: "monthly" | "daily"; baseSalary: Decimal.Value; otPrices?: Record<string, string> | null; otDayHours?: Decimal.Value | null },
+  s: Pick<OtSettings, "otDivisorDays" | "otHoursPerDay">,
+): OtPricer {
+  const hourly = hourlyRate(e.payType, e.baseSalary, s);
+  const custom: Record<string, string> = {};
+  for (const [k, v] of Object.entries(e.otPrices ?? {})) if (v !== "" && Number(v) > 0) custom[normRate(k)] = v;
+  const isCustom = (rate: Decimal.Value) => normRate(rate as string) in custom;
+  return {
+    hourly,
+    dayHours: new Decimal(e.otDayHours && Number(e.otDayHours) > 0 ? e.otDayHours : s.otHoursPerDay || 8),
+    custom,
+    isCustom,
+    // ราคาตั้งเอง = ตามที่ตั้ง · ไม่ได้ตั้ง = ค่าจ้าง/ชม. × อัตรา (ไม่ปัด ให้ยอดเท่าเดิมกับวิธีคิดเดิม)
+    price: (rate) => (isCustom(rate) ? new Decimal(custom[normRate(rate as string)]) : hourly.mul(rate)),
+  };
+}
+
+/**
+ * ค่า OT แยกตามอัตรา (ปัดทีละอัตรา ยอดรวม = ผลรวมบรรทัด)
+ * pricing = ค่าจ้างต่อชั่วโมง (คิดแบบเดิม) หรือ OtPricer (ใช้ราคาเฉพาะคน)
+ * extra = OT ที่ HR ใส่เองในงวด (คิดเงินไว้แล้ว) — รวมเข้าอัตราเดียวกัน
+ */
+export function otLinesAmount(
+  pricing: Decimal | OtPricer,
+  lines: Array<{ rate: Decimal.Value; hours: Decimal.Value }>,
+  extra: Array<{ rate: Decimal.Value; hours: Decimal.Value; amount: Decimal.Value }> = [],
+) {
+  const price = (r: string) => (pricing instanceof Decimal ? pricing.mul(r) : pricing.price(r));
   const byRate = new Map<string, Decimal>();
   for (const l of lines) byRate.set(normRate(l.rate as string), (byRate.get(normRate(l.rate as string)) ?? new Decimal(0)).plus(l.hours));
-  const detail = [...byRate]
-    .filter(([, h]) => h.gt(0))
+  const rows = new Map<string, { hours: Decimal; amount: Decimal }>();
+  for (const [rate, hours] of byRate) if (hours.gt(0)) rows.set(rate, { hours, amount: price(rate).mul(hours).toDecimalPlaces(2, Decimal.ROUND_HALF_UP) });
+  for (const x of extra) {
+    const rate = normRate(x.rate as string);
+    const cur = rows.get(rate) ?? { hours: new Decimal(0), amount: new Decimal(0) };
+    rows.set(rate, { hours: cur.hours.plus(x.hours), amount: cur.amount.plus(x.amount) });
+  }
+  const detail = [...rows]
     .sort(([a], [b]) => Number(a) - Number(b))
-    .map(([rate, hours]) => ({ rate, hours: hours.toFixed(2), amount: hourly.mul(hours).mul(rate).toDecimalPlaces(2, Decimal.ROUND_HALF_UP).toFixed(2) }));
+    .map(([rate, v]) => ({ rate, hours: v.hours.toFixed(2), amount: v.amount.toFixed(2) }));
   const total = detail.reduce((a, d) => a.plus(d.amount), new Decimal(0));
   return { detail, total };
 }
+
+/** เงินของ 1 บรรทัดในงวด: ราคา × จำนวน (× ชม./วัน ถ้าใส่เป็นวัน) · ยอดเงิน = ราคา */
+export function lineAmount(l: { unitPrice: Decimal.Value; qty: Decimal.Value; unit: string; hoursPerDay?: Decimal.Value | null }) {
+  const p = new Decimal(l.unitPrice || 0);
+  if (l.unit === "amount") return p.toDecimalPlaces(2, Decimal.ROUND_HALF_UP);
+  const q = new Decimal(l.qty || 0).mul(l.unit === "d" ? new Decimal(l.hoursPerDay || 8) : 1);
+  return p.mul(q).toDecimalPlaces(2, Decimal.ROUND_HALF_UP);
+}
+
+/** ชั่วโมง OT ของบรรทัด (ใส่เป็นวัน → แปลงเป็นชั่วโมง) */
+export const lineHours = (l: { qty: Decimal.Value; unit: string; hoursPerDay?: Decimal.Value | null }) =>
+  new Decimal(l.qty || 0).mul(l.unit === "d" ? new Decimal(l.hoursPerDay || 8) : 1);

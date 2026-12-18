@@ -7,12 +7,14 @@ import { SearchSelect } from "@/components/search-select";
 import { SubmitButton } from "@/components/submit-button";
 import { Card, Checkbox, Field, Input, Select, Textarea } from "@/components/ui";
 import { bkkDateStr } from "@/lib/time";
-import { fullName, STATUS_LABEL } from "@/lib/util";
+import { fmtMoney, fullName, STATUS_LABEL } from "@/lib/util";
 import { saveEmployee } from "./actions";
 import { activeStaff } from "@/lib/scope";
+import { getSettings } from "@/lib/payroll-run";
+import { normRate, otOptionsOf, otPricer } from "@/lib/ot";
 
 export async function EmployeeForm({ employee: e, suggestedCode }: { employee?: Employee; suggestedCode?: string }) {
-  const [br, dp, ps, sh, mgr] = await Promise.all([
+  const [br, dp, ps, sh, mgr, st] = await Promise.all([
     // เฉพาะสาขาที่เปิดใช้งาน + สาขาเดิมของพนักงานคนนี้ (ถ้าปิดไปแล้ว ไม่ให้ค่าหายจากฟอร์ม)
     db
       .select()
@@ -23,7 +25,12 @@ export async function EmployeeForm({ employee: e, suggestedCode }: { employee?: 
     db.select().from(positions).orderBy(asc(positions.name)),
     db.select().from(shifts).orderBy(asc(shifts.startTime)),
     db.select().from(employees).where(activeStaff).orderBy(asc(employees.firstName)),
+    getSettings(),
   ]);
+  // ราคา OT: ราคาอัตโนมัติคิดจากเงินเดือนที่บันทึกไว้ · ช่องว่าง = ใช้ราคาอัตโนมัติ
+  const otOpts = otOptionsOf(st).map((o) => ({ ...o, rate: normRate(o.rate) }));
+  const pricer = otPricer({ payType: e?.payType ?? "monthly", baseSalary: e?.baseSalary ?? "0", otPrices: e?.otPrices, otDayHours: e?.otDayHours }, st);
+  const shownRates = otOpts.filter((o) => o.enabled || pricer.isCustom(o.rate));
 
   const posNoClock = new Set(ps.filter((p) => p.noClock).map((p) => p.id));
 
@@ -31,7 +38,7 @@ export async function EmployeeForm({ employee: e, suggestedCode }: { employee?: 
     <form action={saveEmployee} className="space-y-5">
       {e && <input type="hidden" name="id" value={e.id} />}
       <Card title="ข้อมูลส่วนตัว">
-        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        <div className="fields grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
           <Field label="รหัสพนักงาน">
             <Input name="code" required defaultValue={e?.code ?? suggestedCode} />
           </Field>
@@ -71,7 +78,7 @@ export async function EmployeeForm({ employee: e, suggestedCode }: { employee?: 
           <Field label="ที่อยู่ปัจจุบัน (บรรทัดเดียว)" hint="ใช้แสดงในโปรไฟล์ — ช่องแยกด้านล่างใช้ในสัญญาจ้าง" className="sm:col-span-2 lg:col-span-4">
             <Textarea name="address" rows={2} defaultValue={e?.address ?? ""} />
           </Field>
-          <div className="grid gap-3 rounded-2xl bg-brand-50/50 p-3 sm:col-span-2 sm:grid-cols-3 lg:col-span-4 lg:grid-cols-5">
+          <div className="fields grid gap-3 rounded-2xl bg-brand-50/50 p-3 sm:col-span-2 sm:grid-cols-3 lg:col-span-4 lg:grid-cols-5">
             <p className="text-sm font-medium text-brand-800 sm:col-span-3 lg:col-span-5">ที่อยู่ตามบัตรประชาชน (แยกช่อง สำหรับสัญญาจ้าง)</p>
             {(
               [
@@ -98,7 +105,7 @@ export async function EmployeeForm({ employee: e, suggestedCode }: { employee?: 
       </Card>
 
       <Card title="การจ้างงาน">
-        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        <div className="fields grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
           <Field label="วันเริ่มงาน">
             <DateInput name="startDate" required defaultValue={e?.startDate ?? bkkDateStr()} />
           </Field>
@@ -134,7 +141,7 @@ export async function EmployeeForm({ employee: e, suggestedCode }: { employee?: 
           <Field label="กะการทำงาน" hint="ใช้เมื่อลงเวลาตามกะประจำ">
             <Select name="shiftId" placeholder="- ค่าเริ่มต้น 08:00-17:00 -" defaultValue={e?.shiftId ?? ""} options={sh.map((s) => ({ value: s.id, label: s.name }))} />
           </Field>
-          <div>
+          <div className="field">
             <span className="mb-1 block text-sm font-medium text-brand-800">หัวหน้างานเฉพาะคน</span>
             <EmployeePicker
               name="managerId"
@@ -142,8 +149,10 @@ export async function EmployeeForm({ employee: e, suggestedCode }: { employee?: 
               defaultValue={e?.managerId ?? undefined}
               options={mgr.filter((m) => m.id !== e?.id).map((m) => ({ id: m.id, code: m.code, name: fullName(m), nickname: m.nickname }))}
             />
-            <span className="mt-1 block text-xs text-stone-500">เว้นว่างไว้ = ให้หัวหน้าแผนกอนุมัติ · ตั้งไว้เมื่อคนนี้ต้องให้คนอื่นอนุมัติแทน</span>
-            <Checkbox name="noHead" label="ไม่มีหัวหน้า — คำขอส่งตรงถึง HR" defaultChecked={e?.noHead ?? false} />
+            <div>
+              <span className="mt-1 block text-xs text-stone-500">เว้นว่างไว้ = ให้หัวหน้าแผนกอนุมัติ · ตั้งไว้เมื่อคนนี้ต้องให้คนอื่นอนุมัติแทน</span>
+              <Checkbox name="noHead" label="ไม่มีหัวหน้า — คำขอส่งตรงถึง HR" defaultChecked={e?.noHead ?? false} />
+            </div>
           </div>
         </div>
         <div className="mt-3">
@@ -152,7 +161,7 @@ export async function EmployeeForm({ employee: e, suggestedCode }: { employee?: 
       </Card>
 
       <Card title="เงินเดือนและภาษี">
-        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        <div className="fields grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
           <Field label="ประเภทการจ่าย">
             <Select
               name="payType"
@@ -196,6 +205,27 @@ export async function EmployeeForm({ employee: e, suggestedCode }: { employee?: 
         </div>
         <div className="mt-2">
           <Checkbox name="isTest" label="บัญชีทดสอบ (คำนวณเงินเดือนได้ แต่ไม่ออกในไฟล์โอนธนาคาร / ภ.ง.ด. / ประกันสังคม)" defaultChecked={e?.isTest ?? false} />
+        </div>
+      </Card>
+
+      <Card title="ราคา OT ของคนนี้ (บาท/ชม.)">
+        <input type="hidden" name="otPriceForm" value="1" />
+        <p className="mb-3 text-sm text-slate-500">
+          เว้นว่าง = คิดจากเงินเดือนอัตโนมัติ (ค่าจ้างต่อชั่วโมง × อัตรา) · ใส่ตัวเลข = ใช้ราคานี้กับคนนี้คนเดียว ทั้ง OT ที่ขอผ่านแอปและที่ HR ใส่ในงวดเงินเดือน
+        </p>
+        <div className="fields grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          {shownRates.map((o) => (
+            <Field
+              key={o.rate}
+              label={`OT ${Number(o.rate)} เท่า`}
+              hint={`${o.label} · ${e ? `อัตโนมัติ ${fmtMoney(pricer.hourly.mul(o.rate))} บาท/ชม.` : "อัตโนมัติคิดจากเงินเดือนหลังบันทึก"}`}
+            >
+              <Input name={`otPrice_${o.rate}`} type="number" step="0.01" min={0} placeholder="อัตโนมัติ" defaultValue={pricer.custom[o.rate] ? String(Number(pricer.custom[o.rate])) : ""} />
+            </Field>
+          ))}
+          <Field label="ชั่วโมงต่อ 1 วัน" hint={`ใช้ตอนใส่ OT เป็นวัน · เว้นว่าง = ตามบริษัท ${Number(st.otHoursPerDay)} ชม.`}>
+            <Input name="otDayHours" type="number" step="0.5" min={1} max={24} placeholder={String(Number(st.otHoursPerDay))} defaultValue={e?.otDayHours ? String(Number(e.otDayHours)) : ""} />
+          </Field>
         </div>
       </Card>
       <SubmitButton>บันทึกข้อมูลพนักงาน</SubmitButton>

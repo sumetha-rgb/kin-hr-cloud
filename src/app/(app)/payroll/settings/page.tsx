@@ -1,19 +1,20 @@
 import { and, asc, eq, gte, inArray, lte } from "drizzle-orm";
 import Decimal from "decimal.js";
 import { db } from "@/db";
-import { departments, employees, requests } from "@/db/schema";
+import { departments, employees, incomeCategories, incomeItems, requests } from "@/db/schema";
 import { StepNav } from "@/components/filter-bar";
 import { SubmitButton } from "@/components/submit-button";
 import { Badge, Card, Field, Flash, Input, PageHeader, SectionHeader, Stat, Table } from "@/components/ui";
 import { Icon } from "@/components/icons";
 import { requireFinanceAll } from "@/lib/finance";
-import { hourlyRate, normRate, otLinesAmount, otOptionsOf } from "@/lib/ot";
+import { hourlyRate, normRate, otLinesAmount, otOptionsOf, otPricer } from "@/lib/ot";
 import { getSettings } from "@/lib/payroll-run";
 import { activeStaff } from "@/lib/staff";
 import { bkkDateStr, fmtMonth, monthRange } from "@/lib/time";
 import { fmtMoney, fullName } from "@/lib/util";
 import { saveOtSettings, savePaySettings } from "../actions";
 import { PayrollTabs } from "../payroll-tabs";
+import { IncomeCatalog } from "./income-catalog";
 
 export const metadata = { title: "ตั้งค่าเงินเดือน" };
 
@@ -25,7 +26,7 @@ export default async function PayrollSettingsPage({ searchParams }: { searchPara
   const { start, end } = monthRange(y, m);
   const ym = (yy: number, mm: number) => `${mm === 0 ? yy - 1 : mm === 13 ? yy + 1 : yy}-${String(mm === 0 ? 12 : mm === 13 ? 1 : mm).padStart(2, "0")}`;
 
-  const [s, emps, ots] = await Promise.all([
+  const [s, emps, ots, incomeCats, incomeList] = await Promise.all([
     getSettings(),
     db
       .select({ e: employees, dept: departments.name })
@@ -37,6 +38,8 @@ export default async function PayrollSettingsPage({ searchParams }: { searchPara
       .select({ employeeId: requests.employeeId, hours: requests.otHours, rate: requests.otRate, status: requests.status })
       .from(requests)
       .where(and(eq(requests.type, "ot"), inArray(requests.status, ["approved", "pending"]), gte(requests.otDate, start), lte(requests.otDate, end))),
+    db.select().from(incomeCategories).orderBy(asc(incomeCategories.sort), asc(incomeCategories.name)),
+    db.select().from(incomeItems).orderBy(asc(incomeItems.sort), asc(incomeItems.name)),
   ]);
   const opts = otOptionsOf(s).map((o) => ({ ...o, rate: normRate(o.rate) }));
   const enabled = opts.filter((o) => o.enabled);
@@ -56,7 +59,7 @@ export default async function PayrollSettingsPage({ searchParams }: { searchPara
     .filter(({ e }) => byEmp.has(e.id))
     .map(({ e, dept }) => {
       const x = byEmp.get(e.id)!;
-      const { detail, total } = otLinesAmount(hourlyRate(e.payType, e.baseSalary, s), x.approved);
+      const { detail, total } = otLinesAmount(otPricer(e, s), x.approved);
       return { e, dept, detail, total, pending: x.pending };
     });
   const monthTotal = monthRows.reduce((a, r) => a.plus(r.total), new Decimal(0));
@@ -71,7 +74,7 @@ export default async function PayrollSettingsPage({ searchParams }: { searchPara
 
       <form action={savePaySettings} className="mb-8">
         <Card title="ประกันสังคมและการจ่ายเงินเดือน" subtitle="ใช้คำนวณเงินสมทบทุกงวด และใส่ในไฟล์ประกันสังคม / ภ.ง.ด.1 / ไฟล์โอนเงิน">
-          <div className="grid gap-3 sm:grid-cols-3">
+          <div className="fields grid gap-3 sm:grid-cols-3">
             <Field label="อัตราเงินสมทบ (%)" hint="ลูกจ้างและนายจ้างจ่ายเท่ากัน">
               <Input name="ssoRate" type="number" step="0.01" min={0} max={20} required defaultValue={Number(s.ssoRate)} />
             </Field>
@@ -105,7 +108,7 @@ export default async function PayrollSettingsPage({ searchParams }: { searchPara
       <div className="mb-5 grid gap-5 lg:grid-cols-[1fr_1.3fr]">
         <form action={saveOtSettings} className="contents">
           <Card title="วิธีคิดค่าจ้างต่อชั่วโมง" subtitle="ใช้คิดค่า OT ทุกอัตรา">
-            <div className="grid grid-cols-2 gap-3">
+            <div className="fields grid grid-cols-2 gap-3">
               <Field label="หารด้วยจำนวนวัน (รายเดือน)" hint="กฎหมายใช้ 30 วัน">
                 <Input name="otDivisorDays" type="number" min={20} max={31} step={1} required defaultValue={s.otDivisorDays} />
               </Field>
@@ -183,7 +186,7 @@ export default async function PayrollSettingsPage({ searchParams }: { searchPara
                   {dept ? ` · ${dept}` : ""}
                 </span>
               </td>
-              <td className="tabular-nums">{fmtMoney(hourlyRate(e.payType, e.baseSalary, s).toDecimalPlaces(2))}</td>
+              <td className="tabular-nums">{fmtMoney(otPricer(e, s).hourly.toDecimalPlaces(2))}</td>
               <td className="tabular-nums">
                 {detail.length ? detail.map((d) => <span key={d.rate} className="block">{`${Number(d.hours)} ชม. × ${Number(d.rate)} เท่า = ${fmtMoney(d.amount)}`}</span>) : "-"}
               </td>
@@ -194,12 +197,17 @@ export default async function PayrollSettingsPage({ searchParams }: { searchPara
         </Table>
       </Card>
 
-      <Card title="ค่า OT ต่อชั่วโมงของแต่ละคน" subtitle="ทำ OT 1 ชั่วโมงในแต่ละช่วงเวลา จะได้เท่าไร (ตามเงินเดือนปัจจุบัน)" padded={false}>
+      <Card
+        title="ค่า OT ต่อชั่วโมงของแต่ละคน"
+        subtitle="ทำ OT 1 ชั่วโมงในแต่ละช่วงเวลา จะได้เท่าไร · “ตั้งเอง” = ราคาเฉพาะคน (กดชื่อเพื่อแก้ที่หน้าข้อมูลพนักงาน หัวข้อ ราคา OT ของคนนี้)"
+        padded={false}
+      >
         <Table flush head={["พนักงาน", "เงินเดือน / ค่าแรง", "ค่าจ้าง/ชม.", ...enabled.map((o) => `${Number(o.rate)} เท่า`)]} empty={!emps.length}>
           {emps.map(({ e, dept }) => {
-            const h = hourlyRate(e.payType, e.baseSalary, s);
+            const pr = otPricer(e, s);
+            const h = pr.hourly;
             return (
-              <tr key={e.id}>
+              <tr key={e.id} data-href={`/personnel/${e.id}`}>
                 <td>
                   <span className="block font-medium text-brand-900">{fullName(e)}</span>
                   <span className="block text-xs text-stone-500">
@@ -213,7 +221,8 @@ export default async function PayrollSettingsPage({ searchParams }: { searchPara
                 <td className="tabular-nums">{fmtMoney(h.toDecimalPlaces(2))}</td>
                 {enabled.map((o) => (
                   <td key={o.rate} className="font-medium text-brand-900 tabular-nums">
-                    {fmtMoney(h.mul(o.rate).toDecimalPlaces(2))}
+                    {fmtMoney(pr.price(o.rate).toDecimalPlaces(2))}
+                    {pr.isCustom(o.rate) && <span className="ml-1.5 rounded-full bg-brand-100 px-2 py-0.5 align-middle text-[11px] font-medium text-brand-800">ตั้งเอง</span>}
                   </td>
                 ))}
               </tr>
@@ -221,6 +230,8 @@ export default async function PayrollSettingsPage({ searchParams }: { searchPara
           })}
         </Table>
       </Card>
+
+      <IncomeCatalog cats={incomeCats} items={incomeList} />
     </>
   );
 }

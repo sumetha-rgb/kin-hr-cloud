@@ -3,13 +3,13 @@
 import { and, eq } from "drizzle-orm";
 import { redirect } from "next/navigation";
 import { db } from "@/db";
-import { companySettings, employees, payrollItems, payrollRuns, taxAllowanceClaims, taxOpeningBalances } from "@/db/schema";
+import { companySettings, employees, incomeCategories, incomeItems, payrollItems, payrollLines, payrollRuns, taxAllowanceClaims, taxOpeningBalances } from "@/db/schema";
 import { audit } from "@/lib/audit";
 import { requireRole } from "@/lib/auth";
 import { filterFinanceScope, inFinanceScope, requireFinanceAll, requireFinanceEdit } from "@/lib/finance";
 import { notify, userIdsOfEmployees } from "@/lib/notify";
-import { calculateRun, recalcItemTotals, setBonuses } from "@/lib/payroll-run";
-import { DEFAULT_OT_OPTIONS, normRate, type OtOption } from "@/lib/ot";
+import { calculateRun, getSettings, setBonuses } from "@/lib/payroll-run";
+import { DEFAULT_OT_OPTIONS, lineAmount, normRate, type OtOption } from "@/lib/ot";
 import { bkkDateStr, fmtMonth } from "@/lib/time";
 import { withMsg } from "@/lib/util";
 
@@ -47,31 +47,6 @@ export async function recalcRun(fd: FormData) {
   }
   await audit(u.id, "recalculate", "payroll_run", id);
   redirect(withMsg(`/payroll/${id}`, { ok: `คำนวณใหม่ ${n} คนแล้ว` }));
-}
-
-export async function adjustItem(fd: FormData) {
-  const { u, scope } = await requireFinanceEdit();
-  const runId = Number(fd.get("runId"));
-  const itemId = Number(fd.get("itemId"));
-  const otherIncome = Number(String(fd.get("otherIncome") || 0).replace(/,/g, ""));
-  const otherDeduction = Number(String(fd.get("otherDeduction") || 0).replace(/,/g, ""));
-  if (!(otherIncome >= 0 && otherDeduction >= 0)) return fail(`/payroll/${runId}`, "จำนวนเงินไม่ถูกต้อง");
-  const note = (k: string, amount: number) => (amount > 0 ? String(fd.get(k) ?? "").trim().slice(0, 100) || null : null);
-  const [item] = await db.select({ runId: payrollItems.runId, employeeId: payrollItems.employeeId }).from(payrollItems).where(eq(payrollItems.id, itemId));
-  if (item?.runId !== runId) return fail(`/payroll/${runId}`, "ไม่พบรายการ");
-  if (!(await inFinanceScope(scope, item.employeeId))) return fail(`/payroll/${runId}`, "แก้ได้เฉพาะพนักงานในสาขาของคุณ");
-  try {
-    await recalcItemTotals(itemId, {
-      otherIncome: otherIncome.toFixed(2),
-      otherDeduction: otherDeduction.toFixed(2),
-      otherIncomeNote: note("otherIncomeNote", otherIncome),
-      otherDeductionNote: note("otherDeductionNote", otherDeduction),
-    });
-  } catch (e) {
-    return fail(`/payroll/${runId}`, (e as Error).message);
-  }
-  await audit(u.id, "adjust", "payroll_item", itemId, { otherIncome, otherDeduction });
-  redirect(withMsg(`/payroll/${runId}`, { ok: "ปรับปรุงรายการแล้ว" }));
 }
 
 export async function finalizeRun(fd: FormData) {
@@ -287,4 +262,136 @@ export async function decideAllowance(fd: FormData) {
       href: `/payroll/allowance?year=${year}`,
     });
   redirect(withMsg(P, { ok: decision === "approved" ? "อนุมัติแล้ว — กด คำนวณใหม่ ในงวดที่ยังไม่ปิด ให้ภาษีใช้ยอดใหม่" : "บันทึกว่าไม่อนุมัติ และแจ้งพนักงานแล้ว" }));
+}
+
+/* ---------------------- OT / รายได้เพิ่ม รายบรรทัดในงวด ---------------------- */
+
+type LineIn = { kind?: string; label?: string; otRate?: string | number | null; itemId?: number | null; unitPrice?: string | number; qty?: string | number; unit?: string };
+const num = (v: unknown) => Number(String(v ?? "").replace(/,/g, "").trim() || 0);
+
+/** บันทึกรายการ OT / รายได้เพิ่ม / รายหัก ของพนักงาน 1 คนในงวด แล้วคำนวณงวดใหม่ */
+export async function savePayLines(fd: FormData) {
+  const { u, scope } = await requireFinanceEdit();
+  const runId = Number(fd.get("runId"));
+  const employeeId = Number(fd.get("employeeId"));
+  const P = `/payroll/${runId}`;
+  const [run] = await db.select().from(payrollRuns).where(eq(payrollRuns.id, runId));
+  if (!run) return fail("/payroll", "ไม่พบงวดเงินเดือน");
+  if (run.status === "finalized") return fail(P, "งวดนี้ปิดแล้ว แก้ไขไม่ได้");
+  if (!(await inFinanceScope(scope, employeeId))) return fail(P, "แก้ได้เฉพาะพนักงานในสาขาของคุณ");
+  const [item] = await db.select({ id: payrollItems.id }).from(payrollItems).where(and(eq(payrollItems.runId, runId), eq(payrollItems.employeeId, employeeId)));
+  if (!item) return fail(P, "ไม่พบพนักงานในงวดนี้");
+  const [[emp], settings] = await Promise.all([db.select({ otDayHours: employees.otDayHours }).from(employees).where(eq(employees.id, employeeId)), getSettings()]);
+  const dayHours = emp?.otDayHours && Number(emp.otDayHours) > 0 ? emp.otDayHours : settings.otHoursPerDay;
+
+  let raw: LineIn[];
+  try {
+    raw = JSON.parse(String(fd.get("lines") || "[]"));
+    if (!Array.isArray(raw) || raw.length > 40) throw new Error();
+  } catch {
+    return fail(P, "ข้อมูลรายการไม่ถูกต้อง");
+  }
+  const rows: Array<typeof payrollLines.$inferInsert> = [];
+  for (const [i, l] of raw.entries()) {
+    const kind = l.kind === "ot" ? "ot" : "income";
+    const label = String(l.label ?? "").trim().slice(0, 100);
+    const unit = (["h", "d", "time", "amount"] as const).find((x) => x === l.unit) ?? "h";
+    const unitPrice = num(l.unitPrice);
+    const qty = unit === "amount" ? 1 : num(l.qty);
+    if (!label) return fail(P, `บรรทัดที่ ${i + 1}: ใส่ชื่อรายการ`);
+    if (!(unitPrice >= 0 && unitPrice <= 1_000_000)) return fail(P, `"${label}": ราคาไม่ถูกต้อง`);
+    if (!(qty >= 0 && qty <= 1000)) return fail(P, `"${label}": จำนวนไม่ถูกต้อง`);
+    let otRate: string | null = null;
+    if (kind === "ot") {
+      const r = num(l.otRate);
+      if (!(r > 0 && r <= 10)) return fail(P, `"${label}": อัตรา OT ไม่ถูกต้อง`);
+      if (unit !== "h" && unit !== "d") return fail(P, `"${label}": OT ใส่เป็นชั่วโมงหรือวันเท่านั้น`);
+      otRate = normRate(r);
+    }
+    const hoursPerDay = unit === "d" ? String(dayHours) : null;
+    const amount = lineAmount({ unitPrice, qty, unit, hoursPerDay });
+    if (amount.lte(0)) continue; // บรรทัดที่ยังไม่ใส่จำนวน ไม่บันทึก
+    rows.push({
+      runId,
+      employeeId,
+      kind,
+      label,
+      otRate,
+      itemId: Number(l.itemId) || null,
+      unitPrice: unitPrice.toFixed(2),
+      qty: qty.toFixed(2),
+      unit,
+      hoursPerDay,
+      amount: amount.toFixed(2),
+      sort: i,
+    });
+  }
+  const otherDeduction = num(fd.get("otherDeduction"));
+  if (!(otherDeduction >= 0)) return fail(P, "รายหักไม่ถูกต้อง");
+  const deductionNote = otherDeduction > 0 ? String(fd.get("otherDeductionNote") ?? "").trim().slice(0, 100) || null : null;
+  const income = rows.filter((r) => r.kind === "income").reduce((a, r) => a + Number(r.amount), 0);
+
+  await db.delete(payrollLines).where(and(eq(payrollLines.runId, runId), eq(payrollLines.employeeId, employeeId)));
+  if (rows.length) await db.insert(payrollLines).values(rows);
+  // รายได้อื่นเดิม (ช่องพิมพ์ยอด) ถูกแทนด้วยบรรทัด — ไม่มีบรรทัดรายได้ = 0
+  await db
+    .update(payrollItems)
+    .set({ otherIncome: income.toFixed(2), otherIncomeNote: null, otherDeduction: otherDeduction.toFixed(2), otherDeductionNote: deductionNote })
+    .where(eq(payrollItems.id, item.id));
+  try {
+    await calculateRun(runId);
+  } catch (e) {
+    return fail(P, (e as Error).message);
+  }
+  await audit(u.id, "adjust", "payroll_item", item.id, { lines: rows.map((r) => ({ label: r.label, qty: r.qty, unit: r.unit, price: r.unitPrice, amount: r.amount })), otherDeduction });
+  redirect(withMsg(P, { ok: "บันทึกรายการแล้ว คำนวณภาษีและยอดสุทธิใหม่แล้ว" }));
+}
+
+/* ------------------------- รายการรายได้เพิ่ม (ตั้งค่า) ------------------------- */
+const INCOME_P = "/payroll/settings#income";
+
+export async function saveIncomeCategory(fd: FormData) {
+  const u = await requireFinanceAll();
+  const id = Number(fd.get("id")) || null;
+  const name = String(fd.get("name") ?? "").trim().slice(0, 80);
+  if (!name) return fail(INCOME_P, "ใส่ชื่อหมวดหมู่");
+  if (id) await db.update(incomeCategories).set({ name }).where(eq(incomeCategories.id, id));
+  else await db.insert(incomeCategories).values({ name });
+  await audit(u.id, id ? "update" : "create", "income_category", id ?? undefined, { name });
+  redirect(withMsg(INCOME_P, { ok: `บันทึกหมวด "${name}" แล้ว` }));
+}
+
+export async function deleteIncomeCategory(fd: FormData) {
+  const u = await requireFinanceAll();
+  const id = Number(fd.get("id"));
+  await db.delete(incomeCategories).where(eq(incomeCategories.id, id));
+  await audit(u.id, "delete", "income_category", id);
+  redirect(withMsg(INCOME_P, { ok: "ลบหมวดหมู่แล้ว (รายการที่ใส่ในงวดก่อนหน้ายังอยู่ครบ)" }));
+}
+
+export async function saveIncomeItem(fd: FormData) {
+  const u = await requireFinanceAll();
+  const id = Number(fd.get("id")) || null;
+  const categoryId = Number(fd.get("categoryId"));
+  const name = String(fd.get("name") ?? "").trim().slice(0, 80);
+  const unit = (["hour", "time", "day", "amount"] as const).find((x) => x === fd.get("unit")) ?? "hour";
+  const price = num(fd.get("price"));
+  if (!name) return fail(INCOME_P, "ใส่ชื่อรายการ");
+  if (!(price >= 0 && price <= 1_000_000)) return fail(INCOME_P, "ราคาไม่ถูกต้อง");
+  const v = { name, unit, price: price.toFixed(2), active: id ? fd.get("active") === "on" : true };
+  if (id) await db.update(incomeItems).set(v).where(eq(incomeItems.id, id));
+  else {
+    if (!categoryId) return fail(INCOME_P, "เลือกหมวดหมู่");
+    await db.insert(incomeItems).values({ ...v, categoryId });
+  }
+  await audit(u.id, id ? "update" : "create", "income_item", id ?? undefined, v);
+  redirect(withMsg(INCOME_P, { ok: `บันทึก "${name}" แล้ว` }));
+}
+
+export async function deleteIncomeItem(fd: FormData) {
+  const u = await requireFinanceAll();
+  const id = Number(fd.get("id"));
+  await db.delete(incomeItems).where(eq(incomeItems.id, id));
+  await audit(u.id, "delete", "income_item", id);
+  redirect(withMsg(INCOME_P, { ok: "ลบรายการแล้ว (รายการที่ใส่ในงวดก่อนหน้ายังอยู่ครบ)" }));
 }

@@ -1,8 +1,9 @@
 import Decimal from "decimal.js";
 import { and, eq, getTableColumns, gte, lt, lte, notInArray, sql } from "drizzle-orm";
 import { db } from "@/db";
-import { companySettings, payrollItems, payrollRuns, requests, taxOpeningBalances } from "@/db/schema";
+import { companySettings, payrollItems, payrollLines, payrollRuns, requests, taxOpeningBalances } from "@/db/schema";
 import { loadAttendance } from "./attendance-data";
+import { lineHours } from "./ot";
 import { calcPay, type Ytd } from "./payroll";
 import { eachDate, monthRange } from "./time";
 
@@ -20,7 +21,7 @@ export async function calculateRun(runId: number) {
   if (run.status === "finalized") throw new Error("งวดนี้ปิดแล้ว แก้ไขไม่ได้");
 
   const { start, end, days: daysInMonth } = monthRange(run.year, run.month);
-  const [settings, att, ots, existing, ytdRows, openings] = await Promise.all([
+  const [settings, att, ots, existing, ytdRows, openings, lines] = await Promise.all([
     getSettings(),
     loadAttendance({ start, end }),
     db
@@ -42,7 +43,11 @@ export async function calculateRun(runId: number) {
       .where(and(eq(payrollRuns.year, run.year), lt(payrollRuns.month, run.month), eq(payrollRuns.status, "finalized")))
       .groupBy(payrollItems.employeeId),
     db.select().from(taxOpeningBalances).where(eq(taxOpeningBalances.year, run.year)),
+    db.select().from(payrollLines).where(eq(payrollLines.runId, runId)),
   ]);
+  // OT / รายได้เพิ่ม ที่ HR ใส่เองในงวด (ทีละบรรทัด)
+  const linesBy = new Map<number, typeof lines>();
+  for (const l of lines) linesBy.set(l.employeeId, [...(linesBy.get(l.employeeId) ?? []), l]);
   const ytdBy = new Map(ytdRows.map((y) => [y.employeeId, y]));
   const openingBy = new Map(openings.map((o) => [o.employeeId, o]));
 
@@ -78,6 +83,12 @@ export async function calculateRun(runId: number) {
     const employedCalendarDays = from <= to ? eachDate(from, to).length : 0;
     const ot = otBy.get(e.id);
     const prev = prevBy.get(e.id);
+    const my = linesBy.get(e.id) ?? [];
+    const otExtra = my.filter((l) => l.kind === "ot").map((l) => ({ rate: l.otRate ?? "1.5", hours: lineHours(l), amount: l.amount }));
+    const incomeLines = my.filter((l) => l.kind === "income");
+    // มีบรรทัดรายได้เพิ่ม → รายได้อื่น = ผลรวมบรรทัด · ไม่มี → ใช้ยอดเดิมที่ HR พิมพ์ไว้
+    const otherIncome = incomeLines.length ? incomeLines.reduce((a, l) => a.plus(l.amount), new Decimal(0)).toFixed(2) : (prev?.otherIncome ?? 0);
+    const otHours = (ot?.hours ?? new Decimal(0)).plus(otExtra.reduce((a, x) => a.plus(x.hours), new Decimal(0)));
     const pay = calcPay({
       payType: e.payType,
       baseSalary: e.baseSalary,
@@ -90,10 +101,12 @@ export async function calculateRun(runId: number) {
       paidHolidays: t.paidHolidays,
       lateMinutes: t.lateMinutes,
       otLines: ot?.lines ?? [],
+      otPrices: e.otPrices,
+      otExtra,
       otDivisorDays: settings.otDivisorDays,
       otHoursPerDay: settings.otHoursPerDay,
       allowance: e.monthlyAllowance,
-      otherIncome: prev?.otherIncome ?? 0,
+      otherIncome,
       bonus: prev?.bonus ?? 0,
       otherDeduction: prev?.otherDeduction ?? 0,
       ssoEnabled: e.ssoEnabled,
@@ -115,9 +128,9 @@ export async function calculateRun(runId: number) {
       unpaidLeaveDays: t.unpaidLeave.toFixed(1),
       absentDays: t.absent,
       lateMinutes: t.lateMinutes,
-      otHours: (ot?.hours ?? new Decimal(0)).toFixed(2),
+      otHours: otHours.toFixed(2),
       // หมายเหตุที่ HR กรอกไว้ เก็บไว้ตามเดิม
-      otherIncomeNote: prev?.otherIncomeNote ?? null,
+      otherIncomeNote: incomeLines.length ? incomeLines.map((l) => l.label).join(", ") : (prev?.otherIncomeNote ?? null),
       otherDeductionNote: prev?.otherDeductionNote ?? null,
       bonusNote: prev?.bonusNote ?? null,
       ...pay,

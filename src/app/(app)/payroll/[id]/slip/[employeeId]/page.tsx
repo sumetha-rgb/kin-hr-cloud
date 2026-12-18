@@ -1,10 +1,10 @@
 /* eslint-disable @next/next/no-img-element */
-import { and, eq, lt, sql } from "drizzle-orm";
+import { and, asc, eq, lt, sql } from "drizzle-orm";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import Decimal from "decimal.js";
 import { db } from "@/db";
-import { branches, departments, employees, payrollItems, payrollRuns, positions, taxOpeningBalances } from "@/db/schema";
+import { branches, departments, employees, payrollItems, payrollLines, payrollRuns, positions, taxOpeningBalances } from "@/db/schema";
 import { Icon, type IconName } from "@/components/icons";
 import { PrintButton } from "@/components/print-button";
 import { requireUser } from "@/lib/auth";
@@ -49,8 +49,8 @@ function Lines({
         {title}
       </h3>
       <dl className="space-y-2 text-[15px] sm:text-sm">
-        {shown.map(([k, v, sub]) => (
-          <div key={k} className="flex items-baseline justify-between gap-3">
+        {shown.map(([k, v, sub], n) => (
+          <div key={`${k}-${n}`} className="flex items-baseline justify-between gap-3">
             <dt className="text-stone-600">
               {k}
               {sub && <span className="block text-xs whitespace-pre-line text-stone-400">{sub}</span>}
@@ -92,7 +92,7 @@ export default async function SlipPage({ params }: { params: Promise<{ id: strin
   if (!self && scope && !scope.all && row.e.branchId !== scope.branchId) notFound();
   const { i, run, e } = row;
   // ยอดสะสมตั้งแต่ต้นปีถึงงวดนี้ = งวดก่อนหน้าที่ปิดแล้ว + ยอดยกมา + งวดนี้
-  const [company, [prev], [opening]] = await Promise.all([
+  const [company, [prev], [opening], lines] = await Promise.all([
     getSettings(),
     db
       .select({
@@ -107,6 +107,11 @@ export default async function SlipPage({ params }: { params: Promise<{ id: strin
       .select()
       .from(taxOpeningBalances)
       .where(and(eq(taxOpeningBalances.employeeId, i.employeeId), eq(taxOpeningBalances.year, run.year))),
+    db
+      .select()
+      .from(payrollLines)
+      .where(and(eq(payrollLines.runId, i.runId), eq(payrollLines.employeeId, i.employeeId)))
+      .orderBy(asc(payrollLines.sort), asc(payrollLines.id)),
   ]);
   const ytd = {
     income: Number(prev?.income ?? 0) + Number(opening?.income ?? 0) + Math.max(Number(i.gross) - Number(i.lateDeduction), 0),
@@ -117,12 +122,23 @@ export default async function SlipPage({ params }: { params: Promise<{ id: strin
 
   // OT แยกตามอัตรา เช่น "2 ชม. × 1.5 เท่า = 437.50"
   const otSub = (i.otDetail ?? []).map((d) => `${Number(d.hours)} ชม. × ${Number(d.rate)} เท่า = ${fmtMoney(d.amount)}`).join("\n");
+  // รายได้เพิ่มที่ HR ใส่ในงวด แสดงทีละบรรทัด เช่น "เวรดึก" 2 วัน × 8 ชม. × 60.00
+  const UNIT = { h: "ชม.", d: "วัน", time: "ครั้ง" } as Record<string, string>;
+  const lineSub = (l: (typeof lines)[number]) =>
+    l.unit === "amount"
+      ? undefined
+      : l.unit === "d"
+        ? `${Number(l.qty)} วัน × ${Number(l.hoursPerDay ?? 8)} ชม. × ${fmtMoney(l.unitPrice)}`
+        : `${Number(l.qty)} ${UNIT[l.unit] ?? ""} × ${fmtMoney(l.unitPrice)}`;
+  const incomeLines = lines.filter((l) => l.kind === "income");
   const incomes: Array<[string, string, string?]> = [
     [i.payType === "monthly" ? "เงินเดือน" : `ค่าจ้างรายวัน (${i.workedDays} วัน)`, i.earnedSalary],
     [`ค่าล่วงเวลา (OT ${Number(i.otHours)} ชม.)`, i.otAmount, otSub || undefined],
     ["เงินเพิ่มประจำ", i.allowance],
     ["โบนัส", i.bonus, i.bonusNote ?? undefined],
-    ["รายได้อื่น", i.otherIncome, i.otherIncomeNote ?? undefined],
+    ...(incomeLines.length
+      ? incomeLines.map((l): [string, string, string?] => [l.label, l.amount, lineSub(l)])
+      : [["รายได้อื่น", i.otherIncome, i.otherIncomeNote ?? undefined] as [string, string, string?]]),
   ];
   const deductions: Array<[string, string, string?]> = [
     ["ประกันสังคม", i.sso],

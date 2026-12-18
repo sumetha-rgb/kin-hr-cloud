@@ -3,14 +3,17 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import Decimal from "decimal.js";
 import { db } from "@/db";
-import { employees, payrollItems, payrollRuns } from "@/db/schema";
+import { employees, incomeCategories, incomeItems, payrollItems, payrollLines, payrollRuns } from "@/db/schema";
 import { Icon } from "@/components/icons";
 import { SubmitButton } from "@/components/submit-button";
 import { Badge, Flash, PageHeader, Stat, Table, btn } from "@/components/ui";
 import { financeWhere, requireFinance } from "@/lib/finance";
 import { fmtDateTime, fmtMonth } from "@/lib/time";
 import { fmtMoney, fullName } from "@/lib/util";
-import { adjustItem, deleteRun, finalizeRun, recalcRun, reopenRun } from "../actions";
+import { getSettings } from "@/lib/payroll-run";
+import { normRate, otOptionsOf, otPricer } from "@/lib/ot";
+import { deleteRun, finalizeRun, recalcRun, reopenRun } from "../actions";
+import { PayLinesEditor, type EditorCat, type EditorLine, type LockedLine } from "./pay-lines-editor";
 
 export default async function RunPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ ok?: string; error?: string }> }) {
   const { u, scope } = await requireFinance();
@@ -31,6 +34,24 @@ export default async function RunPage({ params, searchParams }: { params: Promis
     .orderBy(asc(employees.code));
   const total = (k: keyof typeof payrollItems.$inferSelect) => items.reduce((a, { i }) => a.plus(String(i[k] ?? 0)), new Decimal(0));
   const draft = run.status === "draft" && edit;
+
+  // บรรทัด OT / รายได้เพิ่ม ที่ HR ใส่ในงวด + รายการรายได้ (หมวด > รายการย่อย) + ราคา OT ของแต่ละคน
+  const [lineRows, st, cats, catItems] = await Promise.all([
+    db.select().from(payrollLines).where(eq(payrollLines.runId, run.id)).orderBy(asc(payrollLines.sort), asc(payrollLines.id)),
+    getSettings(),
+    draft ? db.select().from(incomeCategories).where(eq(incomeCategories.active, true)).orderBy(asc(incomeCategories.sort), asc(incomeCategories.name)) : [],
+    draft ? db.select().from(incomeItems).where(eq(incomeItems.active, true)).orderBy(asc(incomeItems.sort), asc(incomeItems.name)) : [],
+  ]);
+  const linesBy = new Map<number, typeof lineRows>();
+  for (const l of lineRows) linesBy.set(l.employeeId, [...(linesBy.get(l.employeeId) ?? []), l]);
+  const otOpts = otOptionsOf(st)
+    .filter((o) => o.enabled)
+    .map((o) => ({ ...o, rate: normRate(o.rate) }));
+  const otLabel = (rate: string) => otOptionsOf(st).find((o) => normRate(o.rate) === rate)?.label ?? `OT ${Number(rate)} เท่า`;
+  const UNIT_OF = { hour: "h", day: "d", time: "time", amount: "amount" } as const;
+  const editorCats: EditorCat[] = cats
+    .map((c) => ({ id: c.id, name: c.name, items: catItems.filter((x) => x.categoryId === c.id).map((x) => ({ id: x.id, name: x.name, unit: UNIT_OF[x.unit], price: x.price })) }))
+    .filter((c) => c.items.length);
 
   return (
     <>
@@ -102,14 +123,14 @@ export default async function RunPage({ params, searchParams }: { params: Promis
       </div>
       {draft && (
         <p className="mb-2 text-xs text-stone-500">
-          กรอก “รายได้อื่น / รายหักอื่น” พร้อมหมายเหตุ (แสดงในสลิป) แล้วกดบันทึกในแถว ระบบจะคำนวณภาษีและยอดสุทธิใหม่ · โบนัสหลายคนพร้อมกัน ใช้ปุ่ม{" "}
+          กด “+ เพิ่มรายได้ / OT” ในแถว เลือก OT (ราคาของคนนั้น) หรือรายการรายได้ ใส่จำนวนเป็น ชม. / วัน ระบบคูณเงินให้ แล้วกดบันทึก ระบบจะคำนวณภาษีและยอดสุทธิใหม่ (แสดงทีละบรรทัดในสลิป) · โบนัสหลายคนพร้อมกัน ใช้ปุ่ม{" "}
           <Link href={`/payroll/bonus?run=${run.id}`} className="font-medium text-brand-700 underline">
             จ่ายโบนัส
           </Link>
         </p>
       )}
       {/* 14 ค่าเดิม จัดกลุ่มเหลือ 7 คอลัมน์ให้พอดีจอ (ไม่ต้องเลื่อนซ้าย-ขวา) */}
-      <Table head={["พนักงาน", "การทำงาน", "เงินได้", "รายได้อื่น / รายหักอื่น", "รายการหัก", "สุทธิ", ""]} empty={!items.length}>
+      <Table head={["พนักงาน", "การทำงาน", "เงินได้", "OT / รายได้เพิ่ม / รายหัก", "รายการหัก", "สุทธิ", ""]} empty={!items.length}>
         {items.map(({ i, e }) => {
           const unpaid = i.absentDays + Number(i.unpaidLeaveDays);
           const work = [
@@ -143,57 +164,63 @@ export default async function RunPage({ params, searchParams }: { params: Promis
               </td>
               <td>
                 {draft ? (
-                  <form action={adjustItem} className="ml-auto grid max-w-80 grid-cols-[88px_1fr_auto] items-center gap-1.5 md:ml-0">
-                    <input type="hidden" name="runId" value={run.id} />
-                    <input type="hidden" name="itemId" value={i.id} />
-                    <label className="contents">
-                      <span className="sr-only">รายได้อื่น</span>
-                      <input
-                        name="otherIncome"
-                        type="number"
-                        step="0.01"
-                        min={0}
-                        defaultValue={i.otherIncome}
-                        placeholder="+ รายได้"
-                        className="w-full rounded-lg border border-brand-200 bg-white px-2 py-1 text-right text-xs text-emerald-700 tabular-nums focus:border-brand-400 focus:outline-none"
+                  (() => {
+                    const pr = otPricer(e, st);
+                    const mine = linesBy.get(e.id) ?? [];
+                    // OT จากคำขอในแอป = OT รวมของอัตรานั้น − OT ที่ HR ใส่เอง
+                    const extra = new Map<string, { h: Decimal; a: Decimal }>();
+                    for (const l of mine.filter((x) => x.kind === "ot")) {
+                      const k = normRate(l.otRate ?? "1.5");
+                      const cur = extra.get(k) ?? { h: new Decimal(0), a: new Decimal(0) };
+                      extra.set(k, { h: cur.h.plus(new Decimal(l.qty).mul(l.unit === "d" ? (l.hoursPerDay ?? 8) : 1)), a: cur.a.plus(l.amount) });
+                    }
+                    const locked: LockedLine[] = (i.otDetail ?? [])
+                      .map((d) => {
+                        const x = extra.get(normRate(d.rate));
+                        return { label: otLabel(normRate(d.rate)), hours: new Decimal(d.hours).minus(x?.h ?? 0).toFixed(2), amount: new Decimal(d.amount).minus(x?.a ?? 0).toFixed(2) };
+                      })
+                      .filter((l) => Number(l.hours) > 0 && Number(l.amount) > 0);
+                    const initial: EditorLine[] = mine.map((l) => ({
+                      kind: l.kind === "ot" ? "ot" : "income",
+                      label: l.label,
+                      otRate: l.otRate ? normRate(l.otRate) : null,
+                      itemId: l.itemId,
+                      unitPrice: String(Number(l.unitPrice)),
+                      qty: String(Number(l.qty)),
+                      unit: (["h", "d", "time", "amount"] as const).find((u) => u === l.unit) ?? "h",
+                    }));
+                    // ยอดรายได้อื่นแบบเดิม (ก่อนมีบรรทัด) → แสดงเป็นบรรทัด "ยอดเงิน" ไม่ให้หาย
+                    if (!mine.length && Number(i.otherIncome) > 0)
+                      initial.push({ kind: "income", label: i.otherIncomeNote || "รายได้อื่น", otRate: null, itemId: null, unitPrice: String(Number(i.otherIncome)), qty: "1", unit: "amount" });
+                    return (
+                      <PayLinesEditor
+                        runId={run.id}
+                        employeeId={e.id}
+                        name={fullName(e)}
+                        ot={otOpts.map((o) => ({ rate: o.rate, label: o.label, price: pr.price(o.rate).toFixed(2), custom: pr.isCustom(o.rate) }))}
+                        cats={editorCats}
+                        dayHours={Number(pr.dayHours)}
+                        locked={locked}
+                        initial={initial}
+                        otherDeduction={i.otherDeduction}
+                        otherDeductionNote={i.otherDeductionNote ?? ""}
                       />
-                    </label>
-                    <input
-                      name="otherIncomeNote"
-                      defaultValue={i.otherIncomeNote ?? ""}
-                      maxLength={100}
-                      placeholder="หมายเหตุ"
-                      aria-label="หมายเหตุรายได้อื่น"
-                      className="w-full min-w-0 rounded-lg border border-brand-200 bg-white px-2 py-1 text-xs focus:border-brand-400 focus:outline-none"
-                    />
-                    <button className="row-span-2 h-full rounded-lg bg-brand-100 px-2.5 text-xs font-medium text-brand-800 hover:bg-brand-200">บันทึก</button>
-                    <label className="contents">
-                      <span className="sr-only">รายหักอื่น</span>
-                      <input
-                        name="otherDeduction"
-                        type="number"
-                        step="0.01"
-                        min={0}
-                        defaultValue={i.otherDeduction}
-                        placeholder="− รายหัก"
-                        className="w-full rounded-lg border border-brand-200 bg-white px-2 py-1 text-right text-xs text-rose-700 tabular-nums focus:border-brand-400 focus:outline-none"
-                      />
-                    </label>
-                    <input
-                      name="otherDeductionNote"
-                      defaultValue={i.otherDeductionNote ?? ""}
-                      maxLength={100}
-                      placeholder="หมายเหตุ"
-                      aria-label="หมายเหตุรายหักอื่น"
-                      className="w-full min-w-0 rounded-lg border border-brand-200 bg-white px-2 py-1 text-xs focus:border-brand-400 focus:outline-none"
-                    />
-                  </form>
+                    );
+                  })()
                 ) : (
                   <span className="tabular-nums">
-                    <span className="block text-emerald-700">
-                      +{fmtMoney(i.otherIncome)}
-                      {i.otherIncomeNote && <span className="text-xs text-stone-500"> {i.otherIncomeNote}</span>}
-                    </span>
+                    {(linesBy.get(e.id) ?? []).map((l) => (
+                      <span key={l.id} className={`block text-xs ${l.kind === "ot" ? "text-stone-600" : "text-emerald-700"}`}>
+                        {l.label}
+                        {l.unit !== "amount" && ` ${Number(l.qty)} ${l.unit === "d" ? "วัน" : l.unit === "time" ? "ครั้ง" : "ชม."}`} +{fmtMoney(l.amount)}
+                      </span>
+                    ))}
+                    {!linesBy.get(e.id)?.length && (
+                      <span className="block text-emerald-700">
+                        +{fmtMoney(i.otherIncome)}
+                        {i.otherIncomeNote && <span className="text-xs text-stone-500"> {i.otherIncomeNote}</span>}
+                      </span>
+                    )}
                     <span className="block text-rose-700">
                       −{fmtMoney(i.otherDeduction)}
                       {i.otherDeductionNote && <span className="text-xs text-stone-500"> {i.otherDeductionNote}</span>}

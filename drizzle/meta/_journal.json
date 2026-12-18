@@ -239,6 +239,13 @@
       "when": 1797410565984,
       "tag": "0033_attendance_exemptions",
       "breakpoints": true
+    },
+    {
+      "idx": 34,
+      "version": "7",
+      "when": 1797569224915,
+      "tag": "0034_broad_micromacro",
+      "breakpoints": true
     }
   ]
 }

@@ -175,6 +175,10 @@ export const employees = pgTable(
     ssoEnabled: boolean("sso_enabled").notNull().default(true),
     // ภาษีหัก ณ ที่จ่ายแบบอัตราคงที่ (%) เช่น 3 = หัก 3% ของเงินได้ทุกงวด · null = คำนวณแบบขั้นบันได 40(1)
     whtRate: numeric("wht_rate", { precision: 5, scale: 2 }),
+    // ราคา OT เฉพาะคน (บาท/ชม.) แยกตามอัตรา เช่น { "1.5": "150.00" } · ไม่มี key = ใช้ค่าจ้างต่อชม. × อัตรา (คิดจากเงินเดือน)
+    otPrices: jsonb("ot_prices").$type<Record<string, string>>(),
+    // ชั่วโมงต่อ 1 วัน ตอนใส่ OT เป็นวัน · null = ใช้ "ชั่วโมงทำงานต่อวัน" ในตั้งค่า OT
+    otDayHours: numeric("ot_day_hours", { precision: 4, scale: 2 }),
     // บัญชีทดสอบ — คำนวณเงินเดือนได้ตามปกติ แต่ไม่ออกในไฟล์โอนธนาคาร/ภ.ง.ด./ประกันสังคม
     isTest: boolean("is_test").notNull().default(false),
     bankName: text("bank_name"),
@@ -437,6 +441,61 @@ export const payrollItems = pgTable(
     net: money("net"),
   },
   (t) => [uniqueIndex("payroll_item_uq").on(t.runId, t.employeeId)],
+);
+
+/* ------------------------- รายได้เพิ่ม (หมวดหมู่/รายการย่อย) ------------------------- */
+/** หน่วยของรายการรายได้เพิ่ม: hour = ต่อชั่วโมง (ใส่เป็นวันได้) · time = ต่อครั้ง · day = ต่อวัน · amount = พิมพ์ยอดเงินเอง */
+export const incomeUnitEnum = pgEnum("income_unit", ["hour", "time", "day", "amount"]);
+
+export const incomeCategories = pgTable("income_categories", {
+  id: serial("id").primaryKey(),
+  name: text("name").notNull(),
+  sort: integer("sort").notNull().default(0),
+  active: boolean("active").notNull().default(true),
+  createdAt: createdAt(),
+});
+
+export const incomeItems = pgTable("income_items", {
+  id: serial("id").primaryKey(),
+  categoryId: integer("category_id")
+    .notNull()
+    .references(() => incomeCategories.id, { onDelete: "cascade" }),
+  name: text("name").notNull(),
+  unit: incomeUnitEnum("unit").notNull().default("hour"),
+  price: money("price"), // ราคาเริ่มต้นต่อหน่วย (แก้ได้ตอนใส่ในงวด)
+  sort: integer("sort").notNull().default(0),
+  active: boolean("active").notNull().default(true),
+  createdAt: createdAt(),
+});
+
+/**
+ * รายการ OT / รายได้เพิ่ม ที่ HR ใส่ในงวดเงินเดือน (ทีละบรรทัด แสดงในสลิป)
+ *  kind = ot → รวมเป็นค่า OT (คิดภาษี ไม่คิดประกันสังคม) · income → รวมเป็นรายได้อื่น
+ *  amount = unitPrice × qty (× hoursPerDay ถ้า unit = d) · unit = amount → amount = unitPrice
+ */
+export const payrollLines = pgTable(
+  "payroll_lines",
+  {
+    id: serial("id").primaryKey(),
+    runId: integer("run_id")
+      .notNull()
+      .references(() => payrollRuns.id, { onDelete: "cascade" }),
+    employeeId: integer("employee_id")
+      .notNull()
+      .references(() => employees.id, { onDelete: "cascade" }),
+    kind: text("kind").$type<"ot" | "income">().notNull(),
+    label: text("label").notNull(),
+    otRate: numeric("ot_rate", { precision: 4, scale: 1 }), // เฉพาะ OT เช่น 1.5
+    itemId: integer("item_id").references(() => incomeItems.id, { onDelete: "set null" }),
+    unitPrice: money("unit_price"),
+    qty: numeric("qty", { precision: 8, scale: 2 }).notNull().default("0"),
+    unit: text("unit").$type<"h" | "d" | "time" | "amount">().notNull().default("h"),
+    hoursPerDay: numeric("hours_per_day", { precision: 4, scale: 2 }),
+    amount: money("amount"),
+    sort: integer("sort").notNull().default(0),
+    createdAt: createdAt(),
+  },
+  (t) => [index("payroll_lines_run_emp_idx").on(t.runId, t.employeeId)],
 );
 
 /* ---------------------------------- Audit --------------------------------- */
@@ -753,4 +812,6 @@ export const employeesRelations = relations(employees, ({ one }) => ({
 export type Employee = typeof employees.$inferSelect;
 export type Shift = typeof shifts.$inferSelect;
 export type Branch = typeof branches.$inferSelect;
+export type IncomeCategory = typeof incomeCategories.$inferSelect;
+export type IncomeItem = typeof incomeItems.$inferSelect;
 export type Role = (typeof roleEnum.enumValues)[number];

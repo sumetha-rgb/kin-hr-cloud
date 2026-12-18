@@ -335,3 +335,18 @@ select.kin-select option {
   border-radius: 9999px;
   background: #fff;
 }
+
+/* ฟอร์มหลายคอลัมน์: ช่องกรอกในแถวเดียวกันตรงกัน แม้ชื่อช่องยาวไม่เท่ากัน (ชื่อ / ช่อง / คำอธิบาย = 3 แถวร่วมกัน) */
+@supports (grid-template-rows: subgrid) {
+  .fields > label,
+  .fields > .field {
+    display: grid;
+    grid-row: span 3;
+    grid-template-rows: subgrid;
+    row-gap: 0;
+  }
+  .fields > label > :first-child,
+  .fields > .field > :first-child {
+    align-self: end;
+  }
+}

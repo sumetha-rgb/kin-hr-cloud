@@ -1,5 +1,5 @@
 import Decimal from "decimal.js";
-import { hourlyRate, otLinesAmount } from "./ot";
+import { otLinesAmount, otPricer } from "./ot";
 
 Decimal.set({ precision: 20, rounding: Decimal.ROUND_HALF_UP });
 
@@ -133,6 +133,10 @@ export type PayInput = {
   /** ตัวหารค่าจ้างต่อชั่วโมง (ตั้งค่า OT) — ค่าเริ่มต้น 30 วัน × 8 ชม. */
   otDivisorDays?: number;
   otHoursPerDay?: Decimal.Value;
+  /** ราคา OT เฉพาะคน (บาท/ชม.) แยกตามอัตรา — ไม่ส่ง = คิดจากเงินเดือน */
+  otPrices?: Record<string, string> | null;
+  /** OT ที่ HR ใส่เองในงวด (คิดเงินไว้แล้วตามราคาในบรรทัด) */
+  otExtra?: Array<{ rate: Decimal.Value; hours: Decimal.Value; amount: Decimal.Value }>;
   allowance: Decimal.Value;
   otherIncome: Decimal.Value;
   bonus?: Decimal.Value;
@@ -163,8 +167,8 @@ export function calcPay(i: PayInput) {
     earned = base.mul(i.workedDays + i.paidLeaveDays + i.paidHolidays);
   }
   earned = r2(Decimal.max(earned, 0));
-  const hourly = hourlyRate(i.payType, base, { otDivisorDays: i.otDivisorDays ?? 30, otHoursPerDay: String(i.otHoursPerDay ?? 8) });
-  const ot = otLinesAmount(hourly, i.otLines);
+  const pricer = otPricer({ payType: i.payType, baseSalary: base, otPrices: i.otPrices }, { otDivisorDays: i.otDivisorDays ?? 30, otHoursPerDay: String(i.otHoursPerDay ?? 8) });
+  const ot = otLinesAmount(pricer, i.otLines, i.otExtra ?? []);
   const otAmount = ot.total;
   // นโยบายบริษัท: มาสาย "ไม่หักเงิน" เด็ดขาด (บันทึกนาทีที่สายไว้ดูวินัยเท่านั้น)
   const lateDeduction = D(0);
