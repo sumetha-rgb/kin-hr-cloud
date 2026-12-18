@@ -25,6 +25,8 @@ export function PayLinesEditor(p: {
   runId: number;
   employeeId: number;
   name: string;
+  /** ตัวกรองของหน้า (q, dept) — บันทึกแล้วกลับมาหน้าเดิมที่กรองไว้ */
+  back?: string;
   ot: EditorOt[];
   cats: EditorCat[];
   dayHours: number;
@@ -164,6 +166,7 @@ export function PayLinesEditor(p: {
               <form action={savePayLines}>
                 <input type="hidden" name="runId" value={p.runId} />
                 <input type="hidden" name="employeeId" value={p.employeeId} />
+                <input type="hidden" name="back" value={p.back ?? ""} />
                 <input type="hidden" name="lines" value={JSON.stringify(lines)} />
                 <div className="sticky top-0 z-10 flex items-center justify-between bg-white/95 px-5 pt-4 pb-3 backdrop-blur">
                   <div>

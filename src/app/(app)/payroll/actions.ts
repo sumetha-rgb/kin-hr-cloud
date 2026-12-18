@@ -274,7 +274,10 @@ export async function savePayLines(fd: FormData) {
   const { u, scope } = await requireFinanceEdit();
   const runId = Number(fd.get("runId"));
   const employeeId = Number(fd.get("employeeId"));
-  const P = `/payroll/${runId}`;
+  // กลับหน้าเดิมพร้อมตัวกรอง (ค้นหา / แผนก) ที่เปิดไว้
+  const bq = new URLSearchParams(String(fd.get("back") ?? ""));
+  const keep = new URLSearchParams(["q", "dept"].flatMap((k) => (bq.get(k) ? [[k, bq.get(k)!.slice(0, 100)]] : [])));
+  const P = `/payroll/${runId}${keep.size ? `?${keep}` : ""}`;
   const [run] = await db.select().from(payrollRuns).where(eq(payrollRuns.id, runId));
   if (!run) return fail("/payroll", "ไม่พบงวดเงินเดือน");
   if (run.status === "finalized") return fail(P, "งวดนี้ปิดแล้ว แก้ไขไม่ได้");

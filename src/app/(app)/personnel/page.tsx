@@ -13,18 +13,22 @@ import { activeStaff, branchVisible } from "@/lib/scope";
 
 export const metadata = { title: "พนักงาน" };
 
-export default async function PersonnelPage({ searchParams }: { searchParams: Promise<{ q?: string; branch?: string; status?: string; ok?: string; error?: string }> }) {
+export default async function PersonnelPage({ searchParams }: { searchParams: Promise<{ q?: string; branch?: string; dept?: string; status?: string; ok?: string; error?: string }> }) {
   await requireRole("admin", "hr");
   const sp = await searchParams;
   const conds: SQL[] = [branchVisible]; // ซ่อนพนักงานสาขาที่ปิดใช้งาน
   if (sp.q) {
-    const q = `%${sp.q}%`;
-    conds.push(or(ilike(employees.code, q), ilike(employees.firstName, q), ilike(employees.lastName, q), ilike(employees.nickname, q))!);
+    // พิมพ์หลายคำได้ เช่น "ชื่อ นามสกุล" — ทุกคำต้องเจอในรหัส ชื่อ นามสกุล หรือชื่อเล่น
+    for (const w of sp.q.trim().split(/\s+/).filter(Boolean).slice(0, 5)) {
+      const q = `%${w}%`;
+      conds.push(or(ilike(employees.code, q), ilike(employees.firstName, q), ilike(employees.lastName, q), ilike(employees.nickname, q))!);
+    }
   }
   if (sp.branch) conds.push(eq(employees.branchId, Number(sp.branch)));
+  if (sp.dept) conds.push(eq(employees.departmentId, Number(sp.dept)));
   if (sp.status) conds.push(eq(employees.status, sp.status as "active"));
 
-  const [rows, br, dueLicenses] = await Promise.all([
+  const [rows, br, dueLicenses, dp] = await Promise.all([
     db
       .select({ e: employees, branch: branches.name, dept: departments.name, pos: positions.name, role: users.role, photoAt: employeePhotos.updatedAt })
       .from(employees)
@@ -43,6 +47,7 @@ export default async function PersonnelPage({ searchParams }: { searchParams: Pr
       .from(employeeLicenses)
       .innerJoin(employees, eq(employeeLicenses.employeeId, employees.id))
       .where(and(isNotNull(employeeLicenses.expiresAt), lte(employeeLicenses.expiresAt, addDays(bkkDateStr(), 30)), activeStaff)),
+    db.select({ id: departments.id, name: departments.name }).from(departments).orderBy(asc(departments.name)),
   ]);
   // ต่อคน เก็บใบที่ใกล้หมด/หมดก่อนที่สุด
   const licenseAlert = new Map<number, { name: string; st: LicenseStatus }>();
@@ -105,9 +110,10 @@ export default async function PersonnelPage({ searchParams }: { searchParams: Pr
           </span>
         </Link>
       )}
-      <form className="mb-4 grid gap-2 sm:grid-cols-[1fr_200px_180px_auto]">
+      <form className="mb-4 grid gap-2 sm:grid-cols-2 lg:grid-cols-[1fr_190px_190px_170px_auto]">
         <Input name="q" placeholder="ค้นหารหัส ชื่อ นามสกุล ชื่อเล่น" defaultValue={sp.q} />
         <Select name="branch" placeholder="ทุกสาขา" defaultValue={sp.branch ?? ""} options={br.filter((b) => b.active || String(b.id) === sp.branch).map((b) => ({ value: b.id, label: b.name }))} />
+        <Select name="dept" placeholder="ทุกแผนก" defaultValue={sp.dept ?? ""} options={dp.map((d) => ({ value: d.id, label: d.name }))} />
         <Select name="status" placeholder="ทุกสถานะ" defaultValue={sp.status ?? ""} options={Object.entries(STATUS_LABEL).map(([value, label]) => ({ value, label }))} />
         <button className={btn.secondary}>ค้นหา</button>
       </form>

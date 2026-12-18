@@ -12,7 +12,7 @@ import { requireRole } from "@/lib/auth";
 import { fmtDateTime } from "@/lib/time";
 import { fullName, ROLE_LABEL } from "@/lib/util";
 import { setUserActive, unlockUser } from "../actions";
-import { SearchBox } from "./search-box";
+import { SearchBox } from "@/components/search-box";
 import { activeStaff } from "@/lib/scope";
 import { pushCountSub, usageSummary } from "@/lib/usage-status";
 

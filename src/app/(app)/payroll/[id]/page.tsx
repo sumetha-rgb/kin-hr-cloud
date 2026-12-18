@@ -3,8 +3,10 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import Decimal from "decimal.js";
 import { db } from "@/db";
-import { employees, incomeCategories, incomeItems, payrollItems, payrollLines, payrollRuns } from "@/db/schema";
+import { departments, employees, incomeCategories, incomeItems, payrollItems, payrollLines, payrollRuns } from "@/db/schema";
+import { FilterBar, FilterSelect } from "@/components/filter-bar";
 import { Icon } from "@/components/icons";
+import { SearchBox } from "@/components/search-box";
 import { SubmitButton } from "@/components/submit-button";
 import { Badge, Flash, PageHeader, Stat, Table, btn } from "@/components/ui";
 import { financeWhere, requireFinance } from "@/lib/finance";
@@ -15,7 +17,7 @@ import { normRate, otOptionsOf, otPricer } from "@/lib/ot";
 import { deleteRun, finalizeRun, recalcRun, reopenRun } from "../actions";
 import { PayLinesEditor, type EditorCat, type EditorLine, type LockedLine } from "./pay-lines-editor";
 
-export default async function RunPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ ok?: string; error?: string }> }) {
+export default async function RunPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ ok?: string; error?: string; q?: string; dept?: string }> }) {
   const { u, scope } = await requireFinance();
   const edit = scope.edit; // ผู้จัดการสาขา = ดูอย่างเดียว · ฝ่ายบุคคลสาขา = ใส่ข้อมูลได้เฉพาะคนในสาขา
   const all = scope.all; // ปิดงวด ลบงวด และไฟล์รวมทั้งบริษัท = เฉพาะสิทธิ์ทุกสาขา
@@ -27,13 +29,30 @@ export default async function RunPage({ params, searchParams }: { params: Promis
     .where(eq(payrollRuns.id, Number(id)));
   if (!run) notFound();
   const items = await db
-    .select({ i: payrollItems, e: employees })
+    .select({ i: payrollItems, e: employees, dept: departments.name })
     .from(payrollItems)
     .innerJoin(employees, eq(payrollItems.employeeId, employees.id))
+    .leftJoin(departments, eq(employees.departmentId, departments.id))
     .where(and(eq(payrollItems.runId, run.id), financeWhere(scope)))
     .orderBy(asc(employees.code));
   const total = (k: keyof typeof payrollItems.$inferSelect) => items.reduce((a, { i }) => a.plus(String(i[k] ?? 0)), new Decimal(0));
   const draft = run.status === "draft" && edit;
+
+  // ค้นหา (รหัส ชื่อ นามสกุล ชื่อเล่น · พิมพ์หลายคำได้ ไม่สนวรรณยุกต์/ตัวพิมพ์) + กรองแผนก — ยอดรวมด้านบนยังเป็นทั้งงวด
+  const norm = (x: string) => x.toLowerCase().replace(/[่้๊๋์]/g, "");
+  const words = norm(sp.q ?? "").split(/\s+/).filter(Boolean);
+  const deptOpts = [...new Map(items.filter((r) => r.e.departmentId).map((r) => [r.e.departmentId!, r.dept ?? ""])).entries()]
+    .sort((a, b) => a[1].localeCompare(b[1], "th"))
+    .map(([value, label]) => ({ value, label }));
+  const deptSel = sp.dept ?? "";
+  const shown = items.filter(({ e }) => {
+    if (deptSel && (deptSel === "none" ? e.departmentId !== null : String(e.departmentId) !== deptSel)) return false;
+    if (!words.length) return true;
+    const hay = norm([e.code, e.firstName, e.lastName, e.nickname ?? "", `${e.firstName}${e.lastName}`].join(" "));
+    return words.every((w) => hay.includes(w));
+  });
+  const filtering = words.length > 0 || deptSel !== "";
+  const back = new URLSearchParams(Object.entries({ q: sp.q ?? "", dept: deptSel }).filter(([, v]) => v)).toString();
 
   // บรรทัด OT / รายได้เพิ่ม ที่ HR ใส่ในงวด + รายการรายได้ (หมวด > รายการย่อย) + ราคา OT ของแต่ละคน
   const [lineRows, st, cats, catItems] = await Promise.all([
@@ -129,9 +148,20 @@ export default async function RunPage({ params, searchParams }: { params: Promis
           </Link>
         </p>
       )}
+      <FilterBar className="mb-3">
+        <SearchBox value={sp.q ?? ""} placeholder="ค้นหารหัส ชื่อ นามสกุล ชื่อเล่น" />
+        <FilterSelect
+          param="dept"
+          value={deptSel}
+          label="แผนก"
+          options={[...deptOpts, ...(items.some((r) => !r.e.departmentId) ? [{ value: "none", label: "ไม่ระบุแผนก" }] : [])]}
+          className="min-w-48 flex-1 sm:flex-none"
+        />
+        <span className="ml-auto px-3 text-sm text-stone-500">{filtering ? `แสดง ${shown.length} จาก ${items.length} คน` : `${items.length} คน`}</span>
+      </FilterBar>
       {/* 14 ค่าเดิม จัดกลุ่มเหลือ 7 คอลัมน์ให้พอดีจอ (ไม่ต้องเลื่อนซ้าย-ขวา) */}
-      <Table head={["พนักงาน", "การทำงาน", "เงินได้", "OT / รายได้เพิ่ม / รายหัก", "รายการหัก", "สุทธิ", ""]} empty={!items.length}>
-        {items.map(({ i, e }) => {
+      <Table head={["พนักงาน", "การทำงาน", "เงินได้", "OT / รายได้เพิ่ม / รายหัก", "รายการหัก", "สุทธิ", ""]} empty={shown.length ? false : filtering ? "ไม่พบพนักงานที่ค้นหา" : true}>
+        {shown.map(({ i, e, dept }) => {
           const unpaid = i.absentDays + Number(i.unpaidLeaveDays);
           const work = [
             unpaid ? `ขาด ${unpaid}` : null,
@@ -145,10 +175,12 @@ export default async function RunPage({ params, searchParams }: { params: Promis
               <td>
                 <span className="block font-medium text-brand-900">
                   {fullName(e)}
+                  {e.nickname && <span className="font-normal text-stone-500"> ({e.nickname})</span>}
                   {e.isTest && <span className="ml-1.5 rounded-full bg-amber-100 px-2 py-0.5 align-middle text-[11px] font-medium text-amber-800">ทดสอบ</span>}
                 </span>
                 <span className="block text-xs font-normal text-stone-500">
-                  {e.code} · {i.payType === "monthly" ? "รายเดือน" : "รายวัน"} {fmtMoney(i.baseSalary)}
+                  {e.code}
+                  {dept ? ` · ${dept}` : ""} · {i.payType === "monthly" ? "รายเดือน" : "รายวัน"} {fmtMoney(i.baseSalary)}
                 </span>
               </td>
               <td>
@@ -197,6 +229,7 @@ export default async function RunPage({ params, searchParams }: { params: Promis
                         runId={run.id}
                         employeeId={e.id}
                         name={fullName(e)}
+                        back={back}
                         ot={otOpts.map((o) => ({ rate: o.rate, label: o.label, price: pr.price(o.rate).toFixed(2), custom: pr.isCustom(o.rate) }))}
                         cats={editorCats}
                         dayHours={Number(pr.dayHours)}
