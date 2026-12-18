@@ -100,6 +100,10 @@ export const departments = pgTable("departments", {
   dayOffSimple: boolean("day_off_simple").notNull().default(false),
   // สแกนเข้านอกพื้นที่ได้ หลังสแกนเข้า-ออกรอบแรกของวันที่สาขาแล้ว (เช่น พยาบาลพาผู้ป่วย/ญาติไปโรงพยาบาล)
   offsiteAfterFirstRound: boolean("offsite_after_first_round").notNull().default(false),
+  // สิทธิ์วันหยุดนักขัตฤกษ์: "cal" = หยุดตามปฏิทินบริษัท (วันในรายการวันหยุดเป็นวันหยุดอัตโนมัติ)
+  // "quota" = ได้สิทธิ์ N ครั้ง/ปี เลือกวันเอง (ยื่นขอแบบการลา หัวหน้าอนุมัติ) — วันหยุดบริษัทไม่หยุดอัตโนมัติ
+  holidayMode: text("holiday_mode").notNull().default("cal"),
+  holidayQuota: integer("holiday_quota"),
   createdAt: createdAt(),
 });
 
@@ -179,6 +183,12 @@ export const employees = pgTable(
     otPrices: jsonb("ot_prices").$type<Record<string, string>>(),
     // ชั่วโมงต่อ 1 วัน ตอนใส่ OT เป็นวัน · null = ใช้ "ชั่วโมงทำงานต่อวัน" ในตั้งค่า OT
     otDayHours: numeric("ot_day_hours", { precision: 4, scale: 2 }),
+    // สิทธิ์วันหยุดนักขัตฤกษ์เฉพาะคน · null = ตามแผนก · "cal" | "quota" (holidayQuota = ครั้ง/ปี)
+    holidayMode: text("holiday_mode"),
+    holidayQuota: integer("holiday_quota"),
+    holidayNote: text("holiday_note"),
+    // วันทำงานต่อสัปดาห์เฉพาะคน "1,2,3,4,5,6" (1=จันทร์ ... 7=อาทิตย์) · null = ตามกะ
+    workDays: text("work_days"),
     // บัญชีทดสอบ — คำนวณเงินเดือนได้ตามปกติ แต่ไม่ออกในไฟล์โอนธนาคาร/ภ.ง.ด./ประกันสังคม
     isTest: boolean("is_test").notNull().default(false),
     bankName: text("bank_name"),

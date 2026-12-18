@@ -1,10 +1,11 @@
 import { and, eq, gte, inArray, lte, ne, or, isNull } from "drizzle-orm";
 import { db } from "@/db";
-import { attendanceExemptions, attendanceLogs, companySettings, employees, holidays, leaveTypes, positions, requests, shifts, type Employee, type Shift } from "@/db/schema";
+import { attendanceExemptions, attendanceLogs, companySettings, departments, employees, holidays, leaveTypes, positions, requests, shifts, type Employee, type Shift } from "@/db/schema";
 import { effectiveMode, loadRoster, type AttendanceMode } from "./roster";
 import { branchVisible } from "./staff";
 import { summarizeDays, totals, type DayRecord, type ExemptSpan, type LeaveSpan, type Punch } from "./attendance";
 import { addDays, atBkk } from "./time";
+import { holidayModeOf, withWorkDays } from "./holiday-rules";
 
 export type EmployeeAttendance = {
   employee: Employee;
@@ -24,9 +25,10 @@ export async function loadAttendance(opts: { start: string; end: string; employe
 
   const [emps, hol, lv, logs, roster, allShifts, [cfg], exm] = await Promise.all([
     db
-      .select({ e: employees, shift: shifts, noClock: positions.noClock })
+      .select({ e: employees, shift: shifts, noClock: positions.noClock, deptHolidayMode: departments.holidayMode })
       .from(employees)
       .leftJoin(shifts, eq(employees.shiftId, shifts.id))
+      .leftJoin(departments, eq(employees.departmentId, departments.id))
       .leftJoin(positions, eq(employees.positionId, positions.id))
       .where(and(empFilter, activeFilter, branchVisible, lte(employees.startDate, end), or(isNull(employees.endDate), gte(employees.endDate, start))))
       .orderBy(employees.code),
@@ -97,15 +99,18 @@ export async function loadAttendance(opts: { start: string; end: string; employe
     punchesBy.set(p.employeeId, arr);
   }
 
-  return emps.map(({ e, shift, noClock }): EmployeeAttendance => {
+  const noHolidays = new Map<string, string>();
+  return emps.map(({ e, shift, noClock, deptHolidayMode }): EmployeeAttendance => {
     const mode = effectiveMode(e, noClock);
     const days = summarizeDays({
       mode,
       start,
       end,
-      shift,
+      // วันทำงานต่อสัปดาห์เฉพาะคน (ถ้าตั้งไว้) แทนวันทำงานของกะ
+      shift: withWorkDays(shift, e.workDays),
       punches: punchesBy.get(e.id) ?? [],
-      holidays: holidayMap,
+      // ได้สิทธิ์วันหยุดตามจำนวน (เลือกวันเอง) → วันหยุดบริษัทไม่หยุดอัตโนมัติ ใช้สิทธิ์ผ่านคำขอ PH ที่อนุมัติแล้วแทน
+      holidays: holidayModeOf(e, deptHolidayMode ? { holidayMode: deptHolidayMode, holidayQuota: null } : null) === "quota" ? noHolidays : holidayMap,
       leaves: leavesBy.get(e.id) ?? [],
       employedFrom: e.startDate,
       employedTo: e.endDate,

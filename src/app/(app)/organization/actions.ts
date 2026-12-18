@@ -188,6 +188,42 @@ export async function deleteHoliday(fd: FormData) {
   done("/organization/holidays", "ลบวันหยุดแล้ว");
 }
 
+/* ------------------------- สิทธิ์วันหยุดนักขัตฤกษ์ ------------------------- */
+const HQ = (year: string) => `/organization/holidays?tab=quota${/^\d{4}$/.test(year) ? `&year=${year}` : ""}`;
+const zHolQuota = z.coerce.number().int().min(0, "จำนวนครั้งต้องไม่ติดลบ").max(60, "จำนวนครั้งมากเกินไป");
+
+/** ตั้งวิธีหยุดนักขัตฤกษ์ของแผนก: ตามปฏิทินบริษัท / ได้สิทธิ์ตามจำนวน (ครั้ง/ปี) */
+export async function saveDeptHoliday(fd: FormData) {
+  const u = await guard();
+  const P = HQ(String(fd.get("year") ?? ""));
+  const id = Number(fd.get("id"));
+  const mode = fd.get("holidayMode") === "quota" ? "quota" : "cal";
+  const q = zHolQuota.safeParse(fd.get("holidayQuota") || 13);
+  if (!q.success) fail(P, q.error.issues[0].message);
+  const values = { holidayMode: mode, holidayQuota: mode === "quota" ? q.data! : null };
+  const [d] = await db.update(departments).set(values).where(eq(departments.id, id)).returning({ name: departments.name });
+  if (!d) fail(P, "ไม่พบแผนก");
+  await audit(u.id, "update_holiday", "department", id, values);
+  done(P, `บันทึกสิทธิ์วันหยุดของแผนก${d.name}แล้ว`);
+}
+
+/** ตั้งสิทธิ์วันหยุดเฉพาะคน · mode "dept" = กลับไปใช้ตามแผนก */
+export async function saveEmpHoliday(fd: FormData) {
+  const u = await guard();
+  const P = HQ(String(fd.get("year") ?? ""));
+  const id = Number(fd.get("employeeId"));
+  const m = String(fd.get("mode"));
+  const mode = m === "quota" || m === "cal" ? m : null;
+  const q = zHolQuota.safeParse(fd.get("holidayQuota") || 0);
+  if (mode === "quota" && !q.success) fail(P, q.error!.issues[0].message);
+  const note = String(fd.get("holidayNote") ?? "").trim().slice(0, 120) || null;
+  const values = { holidayMode: mode, holidayQuota: mode === "quota" ? q.data! : null, holidayNote: mode ? note : null };
+  const [e] = await db.update(employees).set(values).where(eq(employees.id, id)).returning({ firstName: employees.firstName, lastName: employees.lastName });
+  if (!e) fail(P, "ไม่พบพนักงาน");
+  await audit(u.id, mode ? "update_holiday" : "reset_holiday", "employee", id, values);
+  done(P, mode ? `บันทึกสิทธิ์วันหยุดของ ${e.firstName} ${e.lastName} แล้ว` : `${e.firstName} ${e.lastName} กลับไปใช้สิทธิ์ตามแผนกแล้ว`);
+}
+
 /* ------------------------------ ประเภทการลา ------------------------------ */
 export async function saveLeaveType(fd: FormData) {
   await guard();
@@ -208,6 +244,9 @@ export async function saveLeaveType(fd: FormData) {
   );
   if (!r.ok) fail(P, r.error);
   const { id, ...v } = r.data;
+  // ประเภท PH (ใช้สิทธิ์วันหยุดนักขัตฤกษ์) ระบบใช้ตามรหัส — ห้ามเปลี่ยนรหัส
+  const [old] = id ? await db.select({ code: leaveTypes.code }).from(leaveTypes).where(eq(leaveTypes.id, id)) : [];
+  if (old?.code === "PH" && v.code.toUpperCase() !== "PH") fail(P, "ประเภทนี้ระบบใช้กับสิทธิ์วันหยุดนักขัตฤกษ์ — เปลี่ยนชื่อได้ แต่ห้ามเปลี่ยนตัวย่อ PH");
   try {
     if (id) await db.update(leaveTypes).set({ ...v, code: v.code.toUpperCase() }).where(eq(leaveTypes.id, id));
     else await db.insert(leaveTypes).values({ ...v, code: v.code.toUpperCase() });
@@ -220,7 +259,8 @@ export async function saveLeaveType(fd: FormData) {
 export async function deleteLeaveType(fd: FormData) {
   await guard();
   try {
-    await db.delete(leaveTypes).where(eq(leaveTypes.id, Number(fd.get("id"))));
+    // PH ระบบใช้กับสิทธิ์วันหยุดนักขัตฤกษ์ — ลบไม่ได้
+    await db.delete(leaveTypes).where(and(eq(leaveTypes.id, Number(fd.get("id"))), ne(leaveTypes.code, "PH")));
   } catch (e) {
     fail("/organization/leave-types", dbError(e));
   }

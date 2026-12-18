@@ -5,6 +5,7 @@ import { SubmitButton } from "@/components/submit-button";
 import { Card, DesktopOnly, Flash, LinkButton, MobileCard, MobileList, Table } from "@/components/ui";
 import { requireUser } from "@/lib/auth";
 import { bkkDateStr, fmtDateTime } from "@/lib/time";
+import { holidayBalance, PH_CODE } from "@/lib/holiday-entitlement";
 import { cancelRequest } from "../actions";
 import { approversOf, namesOf, stageOf } from "@/lib/approval";
 import { ApprovalTrail, RequestSummary, StatusBadge, TypeBadge } from "../request-detail";
@@ -17,7 +18,7 @@ export default async function MyRequests({ searchParams }: { searchParams: Promi
   if (!u.employeeId) return <p className="text-stone-500">บัญชีนี้ไม่ได้ผูกกับพนักงาน</p>;
   const year = bkkDateStr().slice(0, 4);
 
-  const [rows, balance] = await Promise.all([
+  const [rows, allBalance, hb] = await Promise.all([
     db
       .select({ r: requests, leaveName: leaveTypes.name })
       .from(requests)
@@ -29,6 +30,7 @@ export default async function MyRequests({ searchParams }: { searchParams: Promi
       .select({
         id: leaveTypes.id,
         name: leaveTypes.name,
+        code: leaveTypes.code,
         quota: leaveTypes.daysPerYear,
         used: sql<string>`coalesce(sum(${requests.days}) filter (where ${requests.status} = 'approved'), 0)`,
         pending: sql<string>`coalesce(sum(${requests.days}) filter (where ${requests.status} = 'pending'), 0)`,
@@ -46,7 +48,12 @@ export default async function MyRequests({ searchParams }: { searchParams: Promi
       )
       .groupBy(leaveTypes.id)
       .orderBy(leaveTypes.id),
+    holidayBalance(u.employeeId, Number(year)),
   ]);
+  // วันหยุดนักขัตฤกษ์แบบเลือกวันเอง: แสดงเฉพาะคนที่ได้สิทธิ์ตามจำนวน · สิทธิ์ตามที่ HR ตั้งให้คน/แผนก
+  const balance = allBalance
+    .filter((b) => b.code !== PH_CODE || (hb?.mode === "quota" && hb.quota > 0))
+    .map((b) => (b.code === PH_CODE ? { ...b, quota: hb?.quota ?? 0 } : b));
 
   // ตอนนี้รอใคร: หัวหน้าของฉัน (รายคน/หัวหน้าแผนก) + ชื่อคนที่อนุมัติไปแล้ว
   const { headId, actingId } = await approversOf(u.employeeId, true);

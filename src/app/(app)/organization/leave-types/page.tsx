@@ -5,6 +5,7 @@ import { leaveTypes } from "@/db/schema";
 import { SubmitButton } from "@/components/submit-button";
 import { Badge, Card, Checkbox, Field, Flash, Input, Table, btn } from "@/components/ui";
 import { deleteLeaveType, saveLeaveType } from "../actions";
+import { PH_CODE } from "@/lib/holiday-rules";
 
 export const metadata = { title: "ประเภทการลา" };
 
@@ -26,18 +27,30 @@ export default async function LeaveTypesPage({ searchParams }: { searchParams: P
                   <span className="font-medium text-brand-900">{l.name}</span>
                 </span>
               </td>
-              <td>{l.daysPerYear ? `${l.daysPerYear} วัน` : "ไม่จำกัด"}</td>
+              <td>
+                {l.code === PH_CODE ? (
+                  <Link href="/organization/holidays?tab=quota" className="text-brand-700 underline-offset-2 hover:underline">
+                    ตามแผนก/รายคน
+                  </Link>
+                ) : l.daysPerYear ? (
+                  `${l.daysPerYear} วัน`
+                ) : (
+                  "ไม่จำกัด"
+                )}
+              </td>
               <td>{l.paid ? <Badge tone="green">ได้รับค่าจ้าง</Badge> : <Badge tone="amber">ไม่ได้รับ</Badge>}</td>
               <td className="text-right whitespace-nowrap">
                 <Link href={`?edit=${l.id}`} className={btn.ghost}>
                   แก้ไข
                 </Link>
+                {l.code !== PH_CODE && (
                 <form action={deleteLeaveType} className="inline">
                   <input type="hidden" name="id" value={l.id} />
                   <SubmitButton variant="ghost" confirm={`ลบ ${l.name}?`}>
                     ลบ
                   </SubmitButton>
                 </form>
+                )}
               </td>
             </tr>
           ))}

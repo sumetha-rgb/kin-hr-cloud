@@ -4,11 +4,12 @@ import { and, eq, gte, inArray, isNull, lte, sql } from "drizzle-orm";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import { db } from "@/db";
-import { attendanceLogs, employees, holidays, leaveTypes, requests, shifts } from "@/db/schema";
+import { attendanceLogs, departments, employees, holidays, leaveTypes, requests, shifts } from "@/db/schema";
 import { DEFAULT_SHIFT, isWorkDay } from "@/lib/attendance";
 import { audit } from "@/lib/audit";
 import { approversOf, canDecide, HEAD_IS_FINAL, stageOf } from "@/lib/approval";
 import { loadRoster } from "@/lib/roster";
+import { holidayBalance, holidayModeOf, PH_CODE, withWorkDays } from "@/lib/holiday-entitlement";
 import { requireUser } from "@/lib/auth";
 import { parseForm, zBool, zDate, zTime } from "@/lib/form";
 import { hrUserIds, notify, userIdsOfEmployees } from "@/lib/notify";
@@ -58,7 +59,12 @@ export async function createRequest(fd: FormData) {
 
     const [[lt], [emp], hol, roster] = await Promise.all([
       db.select().from(leaveTypes).where(eq(leaveTypes.id, v.leaveTypeId)),
-      db.select({ shift: shifts, mode: employees.attendanceMode }).from(employees).leftJoin(shifts, eq(employees.shiftId, shifts.id)).where(eq(employees.id, empId)),
+      db
+        .select({ shift: shifts, mode: employees.attendanceMode, workDays: employees.workDays, holidayMode: employees.holidayMode, deptHolidayMode: departments.holidayMode })
+        .from(employees)
+        .leftJoin(shifts, eq(employees.shiftId, shifts.id))
+        .leftJoin(departments, eq(employees.departmentId, departments.id))
+        .where(eq(employees.id, empId)),
       db
         .select({ date: holidays.date })
         .from(holidays)
@@ -68,9 +74,15 @@ export async function createRequest(fd: FormData) {
     if (!lt) return fail(P, "ไม่พบประเภทการลา");
     // ลาอื่นๆ (ลาบวช อบรม ฯลฯ) ต้องบอกเหตุผล ให้หัวหน้า/HR รู้ว่าลาเรื่องอะไร
     if (lt.code === "OL" && !String(fd.get("reason") ?? "").trim()) return fail(P, "ลาอื่นๆ กรุณาระบุเหตุผล เช่น ลาบวช ไปอบรม");
+    // ได้สิทธิ์วันหยุดตามจำนวน (เลือกวันเอง): วันหยุดบริษัทไม่ใช่วันหยุดของคนนี้ · คนหยุดตามปฏิทินไม่ต้องใช้สิทธิ์ PH
+    const holMode = emp ? holidayModeOf(emp, emp.deptHolidayMode ? { holidayMode: emp.deptHolidayMode, holidayQuota: null } : null) : "cal";
+    if (lt.code === PH_CODE) {
+      if (holMode !== "quota") return fail(P, "คุณหยุดตามปฏิทินวันหยุดบริษัทอยู่แล้ว ไม่ต้องยื่นใช้สิทธิ์วันหยุดนักขัตฤกษ์");
+      if (v.halfDay) return fail(P, "ใช้สิทธิ์วันหยุดนักขัตฤกษ์ได้ครั้งละเต็มวัน");
+    }
     const myRoster = roster.get(empId);
-    const holSet = new Set(hol.map((h) => h.date));
-    const shift = emp?.shift ?? DEFAULT_SHIFT;
+    const holSet = new Set(holMode === "quota" ? [] : hol.map((h) => h.date));
+    const shift = withWorkDays(emp?.shift ?? null, emp?.workDays) ?? DEFAULT_SHIFT;
     // ตามตารางเวรถ้ามี · คนที่ทำงานตามตารางเวร: วันที่ยังไม่ได้จัดเวร นับเป็นวันลา (ยังไม่รู้ว่าจะได้เวรไหม)
     const workDays = eachDate(v.startDate, v.endDate).filter(
       // วันนักขัตฤกษ์ไม่นับ ยกเว้นวันที่จัดเวรไว้ (ต้องมาทำงานวันนั้น)
@@ -93,7 +105,13 @@ export async function createRequest(fd: FormData) {
       );
     if (overlap.length) return fail(P, "ช่วงวันนี้มีใบลาอยู่แล้ว — ถ้าต้องการเปลี่ยน ให้ยกเลิกใบเดิมในหน้าคำขอของฉันก่อน");
 
-    if (lt.daysPerYear > 0) {
+    if (lt.code === PH_CODE) {
+      // สิทธิ์เฉพาะคน/แผนก (คิดตามสัดส่วนถ้าเริ่มงานกลางปี) · ใช้ครบแล้วยื่นเพิ่มไม่ได้
+      const b = await holidayBalance(empId, Number(v.startDate.slice(0, 4)));
+      if (!b || b.quota <= 0) return fail(P, "ปีนี้คุณไม่มีสิทธิ์วันหยุดนักขัตฤกษ์แบบเลือกวันเอง — สอบถาม HR");
+      if (b.used + b.pending + days > b.quota)
+        return fail(P, `สิทธิ์วันหยุดนักขัตฤกษ์เหลือ ${Math.max(0, b.quota - b.used - b.pending)} ครั้ง (ขอ ${days} วัน)${b.pending ? ` · มีรออนุมัติ ${b.pending} วัน` : ""}`);
+    } else if (lt.daysPerYear > 0) {
       const year = v.startDate.slice(0, 4);
       const [{ used }] = await db
         .select({ used: sql<string>`coalesce(sum(${requests.days}), 0)` })

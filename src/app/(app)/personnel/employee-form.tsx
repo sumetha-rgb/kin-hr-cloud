@@ -1,6 +1,6 @@
-import { asc, eq, ne, or } from "drizzle-orm";
+import { and, asc, count, eq, gte, lte, or } from "drizzle-orm";
 import { db } from "@/db";
-import { branches, departments, employees, positions, shifts, type Employee } from "@/db/schema";
+import { branches, departments, employees, holidays, positions, shifts, type Employee } from "@/db/schema";
 import { DateInput } from "@/components/date-time-input";
 import { EmployeePicker } from "@/components/employee-picker";
 import { SearchSelect } from "@/components/search-select";
@@ -12,9 +12,12 @@ import { saveEmployee } from "./actions";
 import { activeStaff } from "@/lib/scope";
 import { getSettings } from "@/lib/payroll-run";
 import { normRate, otOptionsOf, otPricer } from "@/lib/ot";
+import { holidayUsage } from "@/lib/holiday-entitlement";
+import { HolidayCard } from "./holiday-card";
 
 export async function EmployeeForm({ employee: e, suggestedCode }: { employee?: Employee; suggestedCode?: string }) {
-  const [br, dp, ps, sh, mgr, st] = await Promise.all([
+  const year = Number(bkkDateStr().slice(0, 4));
+  const [br, dp, ps, sh, mgr, st, [cal], usage] = await Promise.all([
     // เฉพาะสาขาที่เปิดใช้งาน + สาขาเดิมของพนักงานคนนี้ (ถ้าปิดไปแล้ว ไม่ให้ค่าหายจากฟอร์ม)
     db
       .select()
@@ -26,7 +29,10 @@ export async function EmployeeForm({ employee: e, suggestedCode }: { employee?: 
     db.select().from(shifts).orderBy(asc(shifts.startTime)),
     db.select().from(employees).where(activeStaff).orderBy(asc(employees.firstName)),
     getSettings(),
+    db.select({ n: count() }).from(holidays).where(and(gte(holidays.date, `${year}-01-01`), lte(holidays.date, `${year}-12-31`))),
+    e ? holidayUsage(year, [e.id]) : Promise.resolve(new Map<number, { used: number; pending: number }>()),
   ]);
+  const use = (e && usage.get(e.id)) || { used: 0, pending: 0 };
   // ราคา OT: ราคาอัตโนมัติคิดจากเงินเดือนที่บันทึกไว้ · ช่องว่าง = ใช้ราคาอัตโนมัติ
   const otOpts = otOptionsOf(st).map((o) => ({ ...o, rate: normRate(o.rate) }));
   const pricer = otPricer({ payType: e?.payType ?? "monthly", baseSalary: e?.baseSalary ?? "0", otPrices: e?.otPrices, otDayHours: e?.otDayHours }, st);
@@ -159,6 +165,24 @@ export async function EmployeeForm({ employee: e, suggestedCode }: { employee?: 
           <Checkbox name="allowRemoteCheckin" label="อนุญาตให้ลงเวลานอกสถานที่ (ไม่ต้องอยู่ในรัศมีสาขา เช่น ดูแลผู้ป่วยที่บ้าน)" defaultChecked={e?.allowRemoteCheckin ?? false} />
         </div>
       </Card>
+
+      <HolidayCard
+        depts={dp.map((d) => ({ id: d.id, name: d.name, mode: d.holidayMode === "quota" ? "quota" : "cal", quota: d.holidayQuota }))}
+        shifts={sh.map((x) => ({ id: x.id, workDays: x.workDays }))}
+        initial={{
+          departmentId: e?.departmentId ?? null,
+          shiftId: e?.shiftId ?? null,
+          startDate: e?.startDate ?? bkkDateStr(),
+          mode: e?.holidayMode === "quota" || e?.holidayMode === "cal" ? e.holidayMode : null,
+          quota: e?.holidayQuota ?? null,
+          note: e?.holidayNote ?? null,
+          workDays: e?.workDays ?? null,
+        }}
+        year={year}
+        calDays={cal?.n ?? 0}
+        used={use.used}
+        pending={use.pending}
+      />
 
       <Card title="เงินเดือนและภาษี">
         <div className="fields grid gap-3 sm:grid-cols-2 lg:grid-cols-4">

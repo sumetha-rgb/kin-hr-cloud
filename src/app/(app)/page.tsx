@@ -45,7 +45,7 @@ async function findMissedScanOut(employeeId: number, today: string): Promise<str
 async function myShifts(employeeId: number, today: string) {
   const [[me], roster, byId, hol] = await Promise.all([
     db
-      .select({ id: employees.id, shiftId: employees.shiftId, attendanceMode: employees.attendanceMode, noClock: positions.noClock })
+      .select({ id: employees.id, shiftId: employees.shiftId, attendanceMode: employees.attendanceMode, workDays: employees.workDays, noClock: positions.noClock })
       .from(employees)
       .leftJoin(positions, eq(employees.positionId, positions.id))
       .where(eq(employees.id, employeeId)),

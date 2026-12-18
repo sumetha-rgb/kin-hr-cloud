@@ -47,7 +47,7 @@ export async function saveRoster(fd: FormData) {
   // เวรก่อนแก้ (เทียบหาคนที่เวรเปลี่ยน เพื่อแจ้งเตือน)
   const [emps, before, byId] = await Promise.all([
     db
-      .select({ id: employees.id, shiftId: employees.shiftId, attendanceMode: employees.attendanceMode, firstName: employees.firstName, nickname: employees.nickname })
+      .select({ id: employees.id, shiftId: employees.shiftId, attendanceMode: employees.attendanceMode, workDays: employees.workDays, firstName: employees.firstName, nickname: employees.nickname })
       .from(employees)
       .where(inArray(employees.id, empIds)),
     loadRoster(start, end, empIds),
@@ -80,7 +80,7 @@ function myRosterHref(marks: string[]) {
  */
 async function notifyRosterChanges(
   u: CurrentUser,
-  emps: Array<{ id: number; shiftId: number | null; attendanceMode: "shift" | "roster" | "exempt"; firstName: string; nickname: string | null }>,
+  emps: Array<{ id: number; shiftId: number | null; attendanceMode: "shift" | "roster" | "exempt"; workDays?: string | null; firstName: string; nickname: string | null }>,
   before: RosterMap,
   after: RosterMap,
   byId: Map<number, Shift>,
@@ -164,7 +164,7 @@ async function saveRosterDelta(fd: FormData) {
 
   const [emps, before, byId] = await Promise.all([
     db
-      .select({ id: employees.id, shiftId: employees.shiftId, attendanceMode: employees.attendanceMode, firstName: employees.firstName, nickname: employees.nickname })
+      .select({ id: employees.id, shiftId: employees.shiftId, attendanceMode: employees.attendanceMode, workDays: employees.workDays, firstName: employees.firstName, nickname: employees.nickname })
       .from(employees)
       .where(inArray(employees.id, empIds)),
     loadRoster(start, end, empIds),

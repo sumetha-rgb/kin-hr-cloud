@@ -97,7 +97,22 @@ export async function saveEmployee(fd: FormData) {
     ot.otPrices = Object.keys(prices).length ? prices : null;
     ot.otDayHours = dh ? Number(dh).toFixed(2) : null;
   }
-  const values = { ...(Object.fromEntries(Object.entries(v).map(([k, val]) => [k, val === undefined ? null : val])) as typeof v), ...ot };
+  // สิทธิ์วันหยุดนักขัตฤกษ์เฉพาะคน + วันทำงานต่อสัปดาห์เฉพาะคน (การ์ด วันหยุด)
+  const hol: { holidayMode?: string | null; holidayQuota?: number | null; holidayNote?: string | null; workDays?: string | null } = {};
+  if (fd.get("holidayForm") === "1") {
+    const hm = String(fd.get("holidayMode") ?? "");
+    hol.holidayMode = hm === "cal" || hm === "quota" ? hm : null;
+    const hq = Number(fd.get("holidayQuota"));
+    if (hol.holidayMode === "quota" && !(Number.isInteger(hq) && hq >= 0 && hq <= 60)) return fail(P, "จำนวนครั้งวันหยุดต่อปี ต้องเป็นจำนวนเต็ม 0–60");
+    hol.holidayQuota = hol.holidayMode === "quota" ? hq : null;
+    hol.holidayNote = hol.holidayMode ? String(fd.get("holidayNote") ?? "").trim().slice(0, 120) || null : null;
+    if (fd.get("workDaysMode") === "custom") {
+      const wd = [...new Set(fd.getAll("workDay").map(Number))].filter((n) => n >= 1 && n <= 7).sort();
+      if (!wd.length) return fail(P, "เลือกวันทำงานอย่างน้อย 1 วัน หรือเลือก ตามกะ");
+      hol.workDays = wd.join(",");
+    } else hol.workDays = null;
+  }
+  const values = { ...(Object.fromEntries(Object.entries(v).map(([k, val]) => [k, val === undefined ? null : val])) as typeof v), ...ot, ...hol };
   let savedId = id;
   try {
     if (id) {
@@ -108,6 +123,12 @@ export async function saveEmployee(fd: FormData) {
       }
       if (before && "otPrices" in ot && (JSON.stringify(before.otPrices ?? null) !== JSON.stringify(ot.otPrices) || (before.otDayHours ?? null) !== ot.otDayHours)) {
         await audit(u.id, "ot_price_change", "employee", id, { from: before.otPrices, to: ot.otPrices, dayHours: ot.otDayHours });
+      }
+      if (before && "holidayMode" in hol && (before.holidayMode !== hol.holidayMode || before.holidayQuota !== hol.holidayQuota)) {
+        await audit(u.id, hol.holidayMode ? "update_holiday" : "reset_holiday", "employee", id, { from: { mode: before.holidayMode, quota: before.holidayQuota }, to: { mode: hol.holidayMode, quota: hol.holidayQuota } });
+      }
+      if (before && "workDays" in hol && (before.workDays ?? null) !== hol.workDays) {
+        await audit(u.id, "work_days_change", "employee", id, { from: before.workDays, to: hol.workDays });
       }
     } else {
       const [row] = await db.insert(employees).values(values).returning({ id: employees.id });

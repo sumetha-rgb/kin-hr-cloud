@@ -40,7 +40,7 @@ export const MODE_LABEL: Record<AttendanceMode, string> = {
 
 /** กะที่ต้องทำจริงวันนั้น: ตามตารางเวร (ถ้ามี) มิฉะนั้นตามกะประจำ (คนที่ทำงานตามตารางเวร = หยุด) — null = วันหยุด */
 export function effectiveShiftId(
-  emp: { id: number; shiftId: number | null; attendanceMode?: AttendanceMode },
+  emp: { id: number; shiftId: number | null; attendanceMode?: AttendanceMode; workDays?: string | null },
   date: string,
   roster: RosterMap,
   byId: Map<number, Shift>,
@@ -49,7 +49,8 @@ export function effectiveShiftId(
   if (r?.has(date)) return r.get(date) ?? null;
   if (emp.attendanceMode === "roster") return null;
   const s = emp.shiftId ? byId.get(emp.shiftId) : undefined;
-  return s && isWorkDay(date, s) ? s.id : null;
+  // วันทำงานต่อสัปดาห์เฉพาะคน (ถ้า HR ตั้งไว้) แทนวันทำงานของกะ
+  return s && isWorkDay(date, emp.workDays ? { ...s, workDays: emp.workDays } : s) ? s.id : null;
 }
 
 /** ป้ายสั้นของกะ: รหัสที่ตั้งไว้ (เช่น D, N, Kn3) หรือเวลา เช่น 08-17, 19-07 */
@@ -95,7 +96,7 @@ export function rosterCycle(today: string, ym?: string) {
 
 /** ข้อมูลช่องตารางเวรของพนักงาน 1 คนในช่วงวันที่ (ใช้กับ RosterGrid) */
 export function rosterCells(
-  emp: { id: number; shiftId: number | null; attendanceMode: AttendanceMode },
+  emp: { id: number; shiftId: number | null; attendanceMode: AttendanceMode; workDays?: string | null },
   dates: string[],
   roster: RosterMap,
   byId: Map<number, Shift>,
@@ -104,7 +105,7 @@ export function rosterCells(
   const regularShift = emp.attendanceMode === "roster" || !emp.shiftId ? undefined : byId.get(emp.shiftId);
   return dates.map((d) => {
     const assigned = !!r?.has(d);
-    const regular = regularShift && isWorkDay(d, regularShift) ? regularShift : null;
+    const regular = regularShift && isWorkDay(d, emp.workDays ? { ...regularShift, workDays: emp.workDays } : regularShift) ? regularShift : null;
     const sid = assigned ? (r!.get(d) ?? null) : (regular?.id ?? null);
     return {
       assigned,

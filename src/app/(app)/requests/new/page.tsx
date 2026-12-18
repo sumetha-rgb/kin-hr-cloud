@@ -9,6 +9,7 @@ import { SubmitButton } from "@/components/submit-button";
 import { Card, Checkbox, Field, Flash, Input, Select, Tabs, Textarea } from "@/components/ui";
 import { requireUser } from "@/lib/auth";
 import { bkkDateStr } from "@/lib/time";
+import { holidayBalance, PH_CODE } from "@/lib/holiday-entitlement";
 import { createRequest } from "../actions";
 
 export const metadata = { title: "ยื่นคำขอ" };
@@ -18,11 +19,15 @@ export default async function NewRequest({ searchParams }: { searchParams: Promi
   const sp = await searchParams;
   if (!u.employeeId) return <p className="text-stone-500">บัญชีนี้ไม่ได้ผูกกับพนักงาน</p>;
   const type = sp.type === "ot" || sp.type === "time_correction" ? sp.type : "leave";
-  const [lts, settings, [me]] = await Promise.all([
+  const [allLts, settings, [me], hb] = await Promise.all([
     db.select().from(leaveTypes).orderBy(asc(leaveTypes.id)),
     getSettings(),
     db.select({ payType: employees.payType, baseSalary: employees.baseSalary, otPrices: employees.otPrices }).from(employees).where(eq(employees.id, u.employeeId)),
+    holidayBalance(u.employeeId, Number(bkkDateStr().slice(0, 4))),
   ]);
+  // ใช้สิทธิ์วันหยุดนักขัตฤกษ์ (PH): เฉพาะคนที่ได้สิทธิ์ตามจำนวน เลือกวันเอง
+  const hasPH = hb?.mode === "quota" && hb.quota > 0;
+  const lts = allLts.filter((l) => l.code !== PH_CODE || hasPH);
   const otOpts = otOptionsOf(settings)
     .filter((o) => o.enabled)
     .map((o) => ({ ...o, rate: normRate(o.rate) }));
@@ -53,7 +58,12 @@ export default async function NewRequest({ searchParams }: { searchParams: Promi
                   required
                   options={lts.map((l) => ({
                     value: l.id,
-                    label: l.code === "OL" ? `${l.name} (ระบุเหตุผล)` : l.name + (l.daysPerYear ? ` (${l.daysPerYear} วัน/ปี)` : ""),
+                    label:
+                      l.code === "OL"
+                        ? `${l.name} (ระบุเหตุผล)`
+                        : l.code === PH_CODE && hb
+                          ? `${l.name} (เหลือ ${hb.remaining} จาก ${hb.quota} ครั้ง)`
+                          : l.name + (l.daysPerYear ? ` (${l.daysPerYear} วัน/ปี)` : ""),
                   }))}
                 />
               </Field>
