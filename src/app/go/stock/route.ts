@@ -6,7 +6,7 @@ import { branches, departments, employees, positions } from "@/db/schema";
 import { requireUser } from "@/lib/auth";
 
 /**
- * เมนู "จัดสต็อก" → เปิด KIN Stock
+ * เมนู "คลังสินค้า" → เปิด KIN Stock
  *  - ยังไม่ตั้ง STOCK_SSO_SECRET: เปิดหน้าแรกของ Stock เฉย ๆ (ต้องเข้าระบบที่ Stock เอง)
  *  - ตั้งแล้ว: ส่งบัตรผ่าน (JWT HS256 อายุ 60 วินาที ใช้ครั้งเดียว) แบบ POST ไปที่ {STOCK_URL}/sso
  *    Stock ตรวจลายเซ็นด้วยรหัสลับเดียวกัน แล้วเปิด session ของ Stock เอง — ไม่ต้องพิมพ์รหัสซ้ำ

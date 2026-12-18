@@ -181,7 +181,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
         ]
       : []),
     // ระบบอื่นของ KIN — ทุกคนเห็น เปิดในแท็บใหม่ (เข้าระบบให้อัตโนมัติเมื่อตั้ง STOCK_SSO_SECRET แล้ว)
-    { href: "/go/stock", label: "จัดสต็อก", sub: "KIN Stock · เบิกของ ขอซื้อ", icon: "box", external: true, section: "ระบบอื่นของ KIN" },
+    { href: "/go/stock", label: "คลังสินค้า", sub: "KIN Stock · เบิกของ ขอซื้อ", icon: "box", external: true, section: "ระบบอื่นของ KIN" },
   ];
 
   // แถบล่างมือถือ: ปุ่มสแกนหน้าอยู่กลาง (ช่องที่ 3)
