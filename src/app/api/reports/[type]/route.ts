@@ -1,6 +1,6 @@
-import { and, asc, eq, gte, lte, sql } from "drizzle-orm";
+import { and, asc, eq, gte, ilike, lte, or, sql, type SQL } from "drizzle-orm";
 import { db } from "@/db";
-import { branches, departments, employees, leaveTypes, payrollItems, payrollRuns, positions, requests } from "@/db/schema";
+import { auditLogs, branches, departments, employees, leaveTypes, payrollItems, payrollRuns, positions, requests } from "@/db/schema";
 import { getCurrentUser } from "@/lib/auth";
 import { loadAttendance } from "@/lib/attendance-data";
 import { csvResponse } from "@/lib/csv";
@@ -26,16 +26,27 @@ export async function GET(req: Request, ctx: { params: Promise<{ type: string }>
 
   switch (type) {
     case "employees": {
+      // ตัวกรองเดียวกับหน้าพนักงาน (ค้นหา สาขา แผนก สถานะ) · ไม่ใส่ = ทั้งหมด
+      const conds: SQL[] = [branchVisible];
+      for (const w of (q.get("q") ?? "").trim().split(/\s+/).filter(Boolean).slice(0, 5)) {
+        const like = `%${w}%`;
+        conds.push(or(ilike(employees.code, like), ilike(employees.firstName, like), ilike(employees.lastName, like), ilike(employees.nickname, like))!);
+      }
+      if (Number(q.get("branch"))) conds.push(eq(employees.branchId, Number(q.get("branch"))));
+      if (Number(q.get("dept"))) conds.push(eq(employees.departmentId, Number(q.get("dept"))));
+      if (q.get("status")) conds.push(eq(employees.status, q.get("status") as "active"));
+      // คนที่สมัครใช้งานเอง (ข้อมูลบางส่วน HR ต้องกรอกต่อ)
+      const selfIds = new Set((await db.select({ id: auditLogs.entityId }).from(auditLogs).where(and(eq(auditLogs.action, "signup"), eq(auditLogs.entity, "employee")))).map((r) => r.id));
       const rows = await db
         .select({ e: employees, branch: branches.name, dept: departments.name, pos: positions.name })
         .from(employees)
         .leftJoin(branches, eq(employees.branchId, branches.id))
         .leftJoin(departments, eq(employees.departmentId, departments.id))
         .leftJoin(positions, eq(employees.positionId, positions.id))
-        .where(branchVisible)
+        .where(and(...conds))
         .orderBy(asc(employees.code));
       return csvResponse(`employees-${bkkDateStr()}.csv`, [
-        ["รหัส", "คำนำหน้า", "ชื่อ", "นามสกุล", "ชื่อเล่น", "เลขบัตรประชาชน", "โทร", "อีเมล", "สาขา", "แผนก", "ตำแหน่ง", "วันเริ่มงาน", "สถานะ", "ประเภทจ่าย", ...(money ? ["เงินเดือน/ค่าแรง"] : [])],
+        ["รหัส", "คำนำหน้า", "ชื่อ", "นามสกุล", "ชื่อเล่น", "เลขบัตรประชาชน", "โทร", "อีเมล", "สาขา", "แผนก", "ตำแหน่ง", "วันเริ่มงาน", "สถานะ", "ประเภทจ่าย", "ที่มา", ...(money ? ["เงินเดือน/ค่าแรง"] : [])],
         ...rows.map(({ e, branch, dept, pos }) => [
           e.code,
           e.prefix,
@@ -51,6 +62,7 @@ export async function GET(req: Request, ctx: { params: Promise<{ type: string }>
           e.startDate,
           STATUS_LABEL[e.status],
           e.payType === "monthly" ? "รายเดือน" : "รายวัน",
+          selfIds.has(String(e.id)) ? "สมัครเอง" : "HR เพิ่ม",
           ...(money ? [e.baseSalary] : []),
         ]),
       ]);

@@ -45,6 +45,8 @@ export const companySettings = pgTable("company_settings", {
   // ตั้งค่าระบบ (หน้า ดูแลระบบ)
   demoLogin: boolean("demo_login").notNull().default(true), // แสดงปุ่มบัญชีทดลองที่หน้า login
   loginLock: boolean("login_lock").notNull().default(false), // ล็อกบัญชีชั่วคราวเมื่อใส่รหัสผิดหลายครั้ง (ปิดไว้ช่วงเริ่มใช้งาน)
+  // รหัสสมัครใช้งาน — พนักงานใหม่กรอกในหน้า /signup (HR แจกในกลุ่ม) · null = ปิดรับสมัคร
+  signupCode: text("signup_code"),
   // ลิงก์ YouTube ของคลิปสอนแต่ละตัว (checkin / roster-nurse / roster-pt / roster-head) — ฝังในหน้า /help/video
   tutorialVideos: jsonb("tutorial_videos").$type<Record<string, string>>(),
   tutorialVideoUrl: text("tutorial_video_url"), // ลิงก์วิดีโอสอนใช้งาน (เช่น YouTube ไม่เป็นสาธารณะ) — แสดงปุ่มที่หน้า login
@@ -104,6 +106,10 @@ export const departments = pgTable("departments", {
   // "quota" = ได้สิทธิ์ N ครั้ง/ปี เลือกวันเอง (ยื่นขอแบบการลา หัวหน้าอนุมัติ) — วันหยุดบริษัทไม่หยุดอัตโนมัติ
   holidayMode: text("holiday_mode").notNull().default("cal"),
   holidayQuota: integer("holiday_quota"),
+  // พนักงานสมัครใช้งานเองได้ (หน้า /signup) — เลือกแผนกนี้ได้ (การพยาบาล / วิชาชีพ)
+  selfSignup: boolean("self_signup").notNull().default(false),
+  // ปิดรับขอวันหยุด (ดำ/เทา) ของรอบถัดไป: วันที่ของเดือนที่รอบเริ่ม (1–25) เช่น 15 = รอบ ม.ค. (26 ธ.ค.–25 ม.ค.) ปิดรับ 15 ธ.ค. · null = ไม่ปิดรับ
+  dayOffCutoffDay: integer("day_off_cutoff_day"),
   createdAt: createdAt(),
 });
 

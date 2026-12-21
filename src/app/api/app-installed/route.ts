@@ -2,7 +2,7 @@ import { eq, sql } from "drizzle-orm";
 import { NextResponse } from "next/server";
 import { db } from "@/db";
 import { users } from "@/db/schema";
-import { getCurrentUser } from "@/lib/auth";
+import { getRealUser as getCurrentUser } from "@/lib/auth"; // ผูกกับเครื่อง/บัญชีจริง (ไม่ใช้มุมมองที่ผู้ดูแลเลือกดู)
 
 /**
  * บันทึกว่าผู้ใช้ติดตั้งแอปแล้ว (เรียกจากหน้าจอ: เปิดจากแอปที่ติดตั้ง วันละครั้ง หรือกดติดตั้งสำเร็จ)

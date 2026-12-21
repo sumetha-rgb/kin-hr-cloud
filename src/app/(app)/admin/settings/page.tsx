@@ -6,7 +6,7 @@ import { LOCK_MAX, LOCK_MIN } from "@/lib/lockout";
 import { getSettings } from "@/lib/payroll-run";
 import { fmtDateLong, fmtDateTime } from "@/lib/time";
 import { DateInput } from "@/components/date-time-input";
-import { clearAnnouncement, publishAnnouncement, saveAttendanceFrom, saveLoginSettings, saveTutorialVideos } from "../actions";
+import { clearAnnouncement, publishAnnouncement, saveAttendanceFrom, saveLoginSettings, saveSignupCode, saveTutorialVideos } from "../actions";
 import { TUTORIAL_KEYS, TUTORIAL_LABEL } from "@/lib/tutorial-videos";
 
 export const metadata = { title: "ดูแลระบบ · ตั้งค่าระบบ" };
@@ -87,6 +87,29 @@ export default async function SystemSettings({ searchParams }: { searchParams: P
               </Link>
             </div>
           </form>
+        </Card>
+
+        <Card
+          title="สมัครใช้งานเอง (พนักงานใหม่)"
+          subtitle="พนักงานฝ่ายการพยาบาลและทีมวิชาชีพสมัครเองได้ที่หน้า /signup — กรอกข้อมูลส่วนตัว เลือกตำแหน่ง ตั้งรหัสผ่าน แล้วใช้งานได้ทันที (HR ได้รับแจ้งทุกครั้ง)"
+        >
+          <div className="flex flex-wrap items-center gap-3 rounded-2xl border border-brand-100 bg-brand-50/60 p-3.5 text-sm text-brand-800">
+            <span className="min-w-0 flex-1">
+              {s.signupCode ? (
+                <>
+                  <b>เปิดรับสมัครอยู่</b> · พนักงานกดปุ่ม “สมัครใช้งาน” ที่หน้าเข้าสู่ระบบ (ลิงก์ <span className="font-mono">/signup</span>) ไม่ต้องกรอกรหัสสมัคร · รหัสพนักงานระบบรันต่อให้เอง
+                </>
+              ) : (
+                <>
+                  <b>ปิดรับสมัครอยู่</b> · กดเปิดเมื่อพร้อมให้พนักงานใหม่สมัครเอง
+                </>
+              )}
+            </span>
+            <form action={saveSignupCode}>
+              <input type="hidden" name="open" value={s.signupCode ? "0" : "1"} />
+              <SubmitButton variant={s.signupCode ? "secondary" : undefined}>{s.signupCode ? "ปิดรับสมัคร" : "เปิดรับสมัคร"}</SubmitButton>
+            </form>
+          </div>
         </Card>
 
         <Card title="การเข้าสู่ระบบ">

@@ -90,6 +90,19 @@ export async function saveTutorialVideos(fd: FormData) {
 }
 
 /** หน้าเข้าสู่ระบบ: ลิงก์วิดีโอสอนใช้งาน + เปิด/ปิดปุ่มบัญชีทดลอง */
+/** รหัสสมัครใช้งาน (หน้า /signup) — เว้นว่าง = ปิดรับสมัคร */
+/** เปิด/ปิดรับสมัครใช้งานเอง (signup_code มีค่า = เปิด · พนักงานไม่ต้องกรอกรหัส · รหัสพนักงานระบบออกให้) */
+export async function saveSignupCode(fd: FormData) {
+  const u = await requireRole("admin", "hr");
+  const P = "/admin/settings";
+  const open = fd.get("open") === "1";
+  await db.update(companySettings).set({ signupCode: open ? "open" : null, updatedAt: new Date() }).where(eq(companySettings.id, 1));
+  await audit(u.id, "update", "settings", 1, { signupOpen: open });
+  revalidatePath("/login");
+  revalidatePath("/signup");
+  redirect(withMsg(P, { ok: open ? "เปิดรับสมัครใช้งานแล้ว พนักงานกดปุ่ม สมัครใช้งาน ที่หน้าเข้าสู่ระบบได้เลย" : "ปิดรับสมัครใช้งานแล้ว" }));
+}
+
 export async function saveLoginSettings(fd: FormData) {
   const u = await requireRole("admin", "hr");
   const P = "/admin/settings";

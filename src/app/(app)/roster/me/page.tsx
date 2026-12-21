@@ -10,7 +10,7 @@ import { Icon } from "@/components/icons";
 import { SubmitButton } from "@/components/submit-button";
 import { Badge, Card, Field, Flash, Input, PageHeader, SectionHeader } from "@/components/ui";
 import { requireUser } from "@/lib/auth";
-import { dayOffMap, dayOffQuota, loadDayOffs } from "@/lib/dayoff";
+import { dayOffDeadlineInfo, dayOffMap, dayOffQuota, loadDayOffs } from "@/lib/dayoff";
 import { effectiveMode, effectiveShiftId, loadRoster, rosterCells, rosterCycle, shiftShort, shiftTone } from "@/lib/roster";
 import { activeStaff } from "@/lib/scope";
 import { addDays, bkkDateStr, eachDate, fmtDate, fmtMonth, isoWeekday, WEEKDAY_TH } from "@/lib/time";
@@ -67,7 +67,7 @@ export default async function MyRoster({
     db.select().from(employees).where(eq(employees.id, u.employeeId)),
     db.select().from(shifts).orderBy(asc(shifts.startTime)),
     db.select().from(holidays),
-    db.select({ id: departments.id, name: departments.name, planning: departments.dayOffPlanning, simple: departments.dayOffSimple }).from(departments).orderBy(asc(departments.name)),
+    db.select({ id: departments.id, name: departments.name, planning: departments.dayOffPlanning, simple: departments.dayOffSimple, cutoffDay: departments.dayOffCutoffDay }).from(departments).orderBy(asc(departments.name)),
   ]);
   const deptId = Number(sp.dept) || me.departmentId;
   const byId = new Map(allShifts.map((s) => [s.id, s]));
@@ -177,6 +177,7 @@ export default async function MyRoster({
   const planSimple = !!myDept?.simple;
   const planCyc = rosterCycle(today, rosterCycle(today).next);
   const planRows = await loadDayOffs(planCyc.start, planCyc.end, [me.id]);
+  const planDeadline = dayOffDeadlineInfo(planCyc.start, myDept?.cutoffDay, today);
   const planStatus = planRows.some((r) => r.status === "approved")
     ? "หัวหน้าอนุมัติแล้ว"
     : planRows.some((r) => r.status === "rejected")
@@ -398,6 +399,11 @@ export default async function MyRoster({
                   {planStatus} · เลือกแล้ว {planRows.filter((r) => r.status !== "rejected").length}/{planQuota.must + planQuota.prefer} วัน
                   {!planSimple && ` (ดำ ${planQuota.must} · เทา ${planQuota.prefer})`}
                 </span>
+                {planDeadline && !planRows.some((r) => r.status === "approved") && (
+                  <span className="mt-0.5 block text-sm font-semibold text-rose-600">
+                    {planDeadline.closed ? `ปิดรับแล้ว (${fmtDate(planDeadline.date)})` : `ปิดรับวันที่ ${fmtDate(planDeadline.date)}${planDeadline.days === 0 ? " · วันนี้วันสุดท้าย" : ` · อีก ${planDeadline.days} วัน`}`}
+                  </span>
+                )}
               </span>
               <Icon name="chevronRight" className="size-5 shrink-0 text-brand-400" />
             </Link>

@@ -1,0 +1,163 @@
+"use server";
+
+import bcrypt from "bcryptjs";
+import { and, eq, gt, ne, sql } from "drizzle-orm";
+import { redirect } from "next/navigation";
+import { db } from "@/db";
+import { auditLogs, branches, companySettings, departments, employees, positions, users } from "@/db/schema";
+import { audit } from "@/lib/audit";
+import { codeFree, nextEmployeeCode } from "@/lib/employee-code";
+import { hrUserIds, notify } from "@/lib/notify";
+import { createSession } from "@/lib/session";
+import { bkkDateStr } from "@/lib/time";
+import { withMsg } from "@/lib/util";
+
+export type SignupState = { error?: string; values?: Record<string, string>; n: number };
+
+const FIELDS = [
+  "departmentId",
+  "positionId",
+  "branchId",
+  "prefix",
+  "firstName",
+  "lastName",
+  "nickname",
+  "nationalId",
+  "birthDate",
+  "phone",
+  "email",
+  "lineId",
+  "emergencyName",
+  "emergencyPhone",
+  "address",
+  "addrNo",
+  "addrMoo",
+  "addrVillage",
+  "addrSoi",
+  "addrRoad",
+  "addrSubdistrict",
+  "addrDistrict",
+  "addrProvince",
+  "addrZip",
+  "bio",
+] as const;
+
+/** ตรวจเลขบัตรประชาชน 13 หลัก (หลักสุดท้ายเป็นเลขตรวจสอบ) */
+function validNationalId(id: string) {
+  if (!/^\d{13}$/.test(id)) return false;
+  let sum = 0;
+  for (let i = 0; i < 12; i++) sum += Number(id[i]) * (13 - i);
+  return (11 - (sum % 11)) % 10 === Number(id[12]);
+}
+
+/** ค่าที่ใช้บ่อยที่สุดของคนตำแหน่งเดียวกัน (รูปแบบลงเวลา ประเภทการจ่าย กะ) — คนใหม่ได้ค่าเดียวกับเพื่อนร่วมตำแหน่ง */
+async function defaultsFor(positionId: number, departmentId: number) {
+  const pick = async (col: "position" | "department") => {
+    const rows = await db
+      .select({ mode: employees.attendanceMode, payType: employees.payType, shiftId: employees.shiftId, n: sql<number>`count(*)::int` })
+      .from(employees)
+      .where(and(col === "position" ? eq(employees.positionId, positionId) : eq(employees.departmentId, departmentId), ne(employees.status, "resigned"), eq(employees.isTest, false)))
+      .groupBy(employees.attendanceMode, employees.payType, employees.shiftId)
+      .orderBy(sql`count(*) desc`)
+      .limit(1);
+    return rows[0];
+  };
+  return (await pick("position")) ?? (await pick("department")) ?? { mode: "shift" as const, payType: "monthly" as const, shiftId: null };
+}
+
+export async function signup(prev: SignupState, fd: FormData): Promise<SignupState> {
+  const v = Object.fromEntries(FIELDS.map((k) => [k, String(fd.get(k) ?? "").trim()])) as Record<(typeof FIELDS)[number], string>;
+  const password = String(fd.get("password") ?? "");
+  const password2 = String(fd.get("password2") ?? "");
+  const n = prev.n + 1;
+  const bad = (error: string): SignupState => ({ error, values: v, n });
+
+  const [s] = await db.select({ code: companySettings.signupCode }).from(companySettings).where(eq(companySettings.id, 1));
+  // เปิด/ปิดรับสมัครที่ ดูแลระบบ → ตั้งค่าระบบ (signup_code มีค่า = เปิด · ไม่ต้องให้พนักงานกรอกรหัส)
+  if (!s?.code) return bad("ตอนนี้ปิดรับสมัครใช้งาน — ติดต่อฝ่ายบุคคล");
+  // กันบอท: ช่องกับดัก (คนมองไม่เห็น) · ทั้งระบบสมัครได้ไม่เกิน 30 คนต่อชั่วโมง
+  if (String(fd.get("website") ?? "").trim()) return bad("สมัครไม่สำเร็จ ลองใหม่อีกครั้ง");
+  const [recent] = await db.select({ n: sql<number>`count(*)::int` }).from(auditLogs).where(and(eq(auditLogs.action, "signup"), gt(auditLogs.createdAt, sql`now() - interval '1 hour'`)));
+  if ((recent?.n ?? 0) >= 30) return bad("มีคนสมัครจำนวนมากในชั่วโมงนี้ กรุณาลองใหม่ภายหลัง หรือติดต่อฝ่ายบุคคล");
+
+  const departmentId = Number(v.departmentId);
+  const positionId = Number(v.positionId);
+  const branchId = Number(v.branchId);
+  const [dept] = departmentId ? await db.select().from(departments).where(and(eq(departments.id, departmentId), eq(departments.selfSignup, true))) : [];
+  if (!dept) return bad("เลือกแผนก");
+  const [pos] = positionId ? await db.select().from(positions).where(and(eq(positions.id, positionId), eq(positions.departmentId, departmentId))) : [];
+  if (!pos) return bad("เลือกตำแหน่งของคุณ");
+  const [br] = branchId ? await db.select().from(branches).where(and(eq(branches.id, branchId), eq(branches.active, true))) : [];
+  if (!br) return bad("เลือกสาขาที่ทำงาน");
+  if (!v.firstName || !v.lastName) return bad("กรอกชื่อและนามสกุล");
+  if (!v.nickname) return bad("กรอกชื่อเล่น");
+  const nid = v.nationalId.replace(/\D/g, "");
+  if (!validNationalId(nid)) return bad("เลขบัตรประชาชนไม่ถูกต้อง (13 หลัก)");
+  const phone = v.phone.replace(/[^\d+]/g, "");
+  if (phone.length < 9) return bad("กรอกเบอร์โทรให้ถูกต้อง");
+  if (v.birthDate && !/^\d{4}-\d{2}-\d{2}$/.test(v.birthDate)) return bad("วันเกิดไม่ถูกต้อง");
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v.email)) return bad("กรอกอีเมลให้ถูกต้อง (ใช้เข้า KIN Care ด้วย)");
+  if (!v.emergencyName || !v.emergencyPhone) return bad("กรอกผู้ติดต่อฉุกเฉินและเบอร์โทร");
+  if (password.length < 8) return bad("รหัสผ่านต้องมีอย่างน้อย 8 ตัวอักษร");
+  if (password !== password2) return bad("ยืนยันรหัสผ่านไม่ตรงกัน");
+  const [dup] = await db.select({ id: employees.id }).from(employees).where(and(eq(employees.nationalId, nid), ne(employees.status, "resigned")));
+  if (dup) return bad("เลขบัตรประชาชนนี้มีในระบบแล้ว — ถ้าลืมรหัสผ่าน ติดต่อฝ่ายบุคคล");
+
+  const d = await defaultsFor(positionId, departmentId);
+  // รหัสพนักงานรันต่อตามระบบ (lib/employee-code) · ตรวจซ้ำอีกครั้งกันสมัครพร้อมกัน
+  let code = await nextEmployeeCode(positionId, departmentId);
+  if (!(await codeFree(code))) code = await nextEmployeeCode(positionId, departmentId);
+  const opt = (x: string) => x || null;
+  const [emp] = await db
+    .insert(employees)
+    .values({
+      code,
+      prefix: opt(v.prefix),
+      firstName: v.firstName,
+      lastName: v.lastName,
+      nickname: v.nickname,
+      nationalId: nid,
+      phone,
+      email: v.email.toLowerCase(),
+      birthDate: opt(v.birthDate),
+      startDate: bkkDateStr(),
+      status: "probation",
+      branchId,
+      departmentId,
+      positionId,
+      shiftId: d.shiftId,
+      payType: d.payType,
+      attendanceMode: d.mode,
+      lineId: opt(v.lineId),
+      emergencyName: v.emergencyName,
+      emergencyPhone: v.emergencyPhone,
+      address: opt(v.address),
+      addrNo: opt(v.addrNo),
+      addrMoo: opt(v.addrMoo),
+      addrVillage: opt(v.addrVillage),
+      addrSoi: opt(v.addrSoi),
+      addrRoad: opt(v.addrRoad),
+      addrSubdistrict: opt(v.addrSubdistrict),
+      addrDistrict: opt(v.addrDistrict),
+      addrProvince: opt(v.addrProvince),
+      addrZip: opt(v.addrZip),
+      bio: opt(v.bio),
+    })
+    .returning({ id: employees.id });
+  const [user] = await db
+    .insert(users)
+    .values({ username: code.toLowerCase(), passwordHash: await bcrypt.hash(password, 12), role: "employee", employeeId: emp.id, active: true, mustChangePassword: false })
+    .returning({ id: users.id });
+  await audit(user.id, "signup", "employee", emp.id, { code, department: dept.name, position: pos.name, branch: br.name });
+
+  // แจ้ง HR ให้ตรวจข้อมูล ตั้งเงินเดือน/บัญชีธนาคาร
+  await notify(await hrUserIds(), {
+    kind: "system",
+    title: `พนักงานใหม่สมัครใช้งาน: ${v.firstName} ${v.lastName} (${v.nickname})`,
+    body: `${pos.name} · ${dept.name} · ${br.name} · รหัส ${code}\nตรวจข้อมูล ตั้งเงินเดือนและบัญชีธนาคาร`,
+    href: `/personnel/${emp.id}`,
+  });
+
+  await createSession(user.id, true);
+  redirect(withMsg("/", { ok: `สมัครใช้งานเรียบร้อย ยินดีต้อนรับ! รหัสพนักงานของคุณคือ ${code} — ใช้รหัสนี้กับรหัสผ่านที่ตั้งไว้ในการเข้าสู่ระบบครั้งต่อไป · เข้า KIN Care ได้ด้วยอีเมลและรหัสผ่านเดียวกัน` }));
+}

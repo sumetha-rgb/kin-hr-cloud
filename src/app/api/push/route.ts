@@ -3,7 +3,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { db } from "@/db";
 import { pushSubscriptions } from "@/db/schema";
-import { getCurrentUser } from "@/lib/auth";
+import { getRealUser as getCurrentUser } from "@/lib/auth"; // ผูกกับเครื่อง/บัญชีจริง (ไม่ใช้มุมมองที่ผู้ดูแลเลือกดู)
 import { getVapid, notify } from "@/lib/notify";
 
 const subSchema = z.object({

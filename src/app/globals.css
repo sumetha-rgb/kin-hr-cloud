@@ -42,8 +42,9 @@ body {
   html {
     scroll-behavior: smooth;
   }
+  /* backwards (ไม่ใช่ both): เล่นจบแล้วไม่ค้าง transform ไว้ — ถ้าค้าง เมนู/ป๊อปอัป position:fixed ข้างในจะเพี้ยนตำแหน่ง */
   .animate-in {
-    animation: fade-up 0.35s ease-out both;
+    animation: fade-up 0.35s ease-out backwards;
   }
 }
 @keyframes fade-up {

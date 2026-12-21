@@ -1,6 +1,9 @@
-import { eq } from "drizzle-orm";
+import { and, asc, eq, inArray } from "drizzle-orm";
+import { cookies } from "next/headers";
 import { db } from "@/db";
-import { employees } from "@/db/schema";
+import { departments, employees, positions, users } from "@/db/schema";
+import { activeStaff } from "@/lib/staff";
+import type { ViewOption, ViewSwitch } from "@/components/view-as";
 import { Suspense } from "react";
 import { NavProgress } from "@/components/nav-progress";
 import { KeepScroll } from "@/components/keep-scroll";
@@ -9,7 +12,7 @@ import { after } from "next/server";
 import { navCounts } from "@/lib/nav-badges";
 import { punchState } from "@/lib/punch";
 import { maybeRunDailyJobs } from "@/lib/daily-jobs";
-import { requireUser } from "@/lib/auth";
+import { requireUser, VIEW_AS_COOKIE } from "@/lib/auth";
 import { financeScope } from "@/lib/finance";
 import { ROLE_LABEL } from "@/lib/util";
 import { logout } from "../login/actions";
@@ -30,6 +33,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
     user.employeeId ? punchState(user.employeeId).catch(() => "in" as const) : Promise.resolve(null),
   ]);
   const rosterStaff = me?.mode === "roster";
+  const viewSwitch = user.role === "admin" || user.viewAs ? await viewOptions(user.viewAs ? ((await cookies()).get(VIEW_AS_COOKIE)?.value ?? "self") : "self", user.viewAs?.label ?? "", user.viewAs?.realId ?? user.id) : undefined;
   const { unread, myWarnings, approvals: pendingApprovals } = counts;
   const certPending = { n: counts.certs };
   const licenseDue = { n: counts.licenses };
@@ -206,10 +210,47 @@ export default async function AppLayout({ children }: { children: React.ReactNod
         }}
         logoutAction={logout}
         unread={unread}
+        viewSwitch={viewSwitch}
       />
       <main className="px-4 pt-5 pb-32 sm:px-6 lg:ml-64 lg:px-10 lg:py-8">
+        {user.viewAs && (
+          <div className="no-print mx-auto mb-4 flex max-w-7xl flex-wrap items-center gap-x-3 gap-y-2 rounded-2xl border border-amber-300 bg-amber-50 px-4 py-2.5 text-sm text-amber-900">
+            <span className="min-w-0 flex-1">
+              กำลังดูในมุมมอง <b>{user.viewAs.label}</b> ({ROLE_LABEL[user.role]}) · ดูได้อย่างเดียว บันทึกหรือแก้ไขไม่ได้
+            </span>
+            {/* ลิงก์ธรรมดา ไม่ prefetch */}
+            <a href="/api/view-as?to=self" className="shrink-0 rounded-xl bg-amber-600 px-3 py-1.5 font-medium text-white hover:bg-amber-700">
+              กลับเป็นผู้ดูแลระบบ
+            </a>
+          </div>
+        )}
         <div className="animate-in mx-auto max-w-7xl">{children}</div>
       </main>
     </div>
   );
+}
+
+/** รายชื่อสำหรับ "ดูในมุมมอง" (ผู้ดูแลระบบเท่านั้น): หัวหน้างาน HR และพนักงานที่มีบัญชีและยังทำงานอยู่ */
+async function viewOptions(current: string, currentLabel: string, realId: number): Promise<ViewSwitch> {
+  const rows = await db
+    .select({ id: users.id, role: users.role, code: employees.code, firstName: employees.firstName, lastName: employees.lastName, nickname: employees.nickname, dept: departments.name, pos: positions.name })
+    .from(users)
+    .innerJoin(employees, eq(users.employeeId, employees.id))
+    .leftJoin(departments, eq(employees.departmentId, departments.id))
+    .leftJoin(positions, eq(employees.positionId, positions.id))
+    .where(and(eq(users.active, true), inArray(users.role, ["hr", "manager", "employee"]), activeStaff))
+    .orderBy(asc(departments.name), asc(employees.code));
+  const options: ViewOption[] = rows
+    .filter((r) => r.id !== realId)
+    .map((r) => {
+      const name = r.nickname ? `${r.firstName} ${r.lastName} (${r.nickname})` : `${r.firstName} ${r.lastName}`;
+      return {
+        id: r.id,
+        name,
+        role: r.role as ViewOption["role"],
+        sub: [r.code, r.pos, r.dept].filter(Boolean).join(" · "),
+        search: [r.code, r.firstName, r.lastName, r.nickname, r.dept, r.pos].filter(Boolean).join(" ").toLowerCase().replace(/\s+/g, "").replace(/[่้๊๋์]/g, ""),
+      };
+    });
+  return { current, currentLabel: current === "hr" ? "HR (บัญชีนี้)" : currentLabel, options };
 }

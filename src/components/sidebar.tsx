@@ -9,6 +9,7 @@ import { Avatar } from "./avatar";
 import { KinLogo } from "./brand";
 import { Icon } from "./icons";
 import { InstallApp } from "./install-app";
+import { ViewAsSwitcher, type ViewSwitch } from "./view-as";
 
 export { Icon }; // ไฟล์เดิมหลายไฟล์ import Icon จากที่นี่
 
@@ -124,6 +125,7 @@ export function Sidebar({
   user,
   logoutAction,
   unread = 0,
+  viewSwitch,
 }: {
   items: NavItem[];
   /** ไม่เกิน 4 รายการ แสดงในแถบล่างของมือถือ (ช่องที่ 5 คือปุ่ม "เมนู") */
@@ -138,6 +140,8 @@ export function Sidebar({
   logoutAction: () => Promise<void>;
   /** จำนวนการแจ้งเตือนที่ยังไม่ได้อ่าน */
   unread?: number;
+  /** ผู้ดูแลระบบ: ตัวเลือก "ดูในมุมมอง" */
+  viewSwitch?: ViewSwitch;
 }) {
   const path = usePathname();
   const [open, setOpen] = useState(false);
@@ -276,6 +280,7 @@ export function Sidebar({
                 <span className="block text-xs text-brand-600">{user.role} · ดูโปรไฟล์</span>
               </span>
             </Link>
+            {viewSwitch && <ViewAsSwitcher view={viewSwitch} />}
             {/* ออกจากระบบ = หยุดแจ้งเตือนของบัญชีนี้บนเครื่องนี้ด้วย (เครื่องที่ใช้ร่วมกัน แจ้งเตือนของคนก่อนจะไม่เด้งให้คนถัดไปเห็น) */}
             <form
               action={async () => {

@@ -7,13 +7,14 @@ import { SearchSelect } from "@/components/search-select";
 import { SubmitButton } from "@/components/submit-button";
 import { Card, Checkbox, Field, Input, Select, Textarea } from "@/components/ui";
 import { bkkDateStr } from "@/lib/time";
-import { fmtMoney, fullName, STATUS_LABEL } from "@/lib/util";
+import { fullName, STATUS_LABEL } from "@/lib/util";
 import { saveEmployee } from "./actions";
 import { activeStaff } from "@/lib/scope";
 import { getSettings } from "@/lib/payroll-run";
 import { normRate, otOptionsOf, otPricer } from "@/lib/ot";
 import { holidayUsage } from "@/lib/holiday-entitlement";
 import { HolidayCard } from "./holiday-card";
+import { OtPriceCard } from "./ot-price-card";
 
 export async function EmployeeForm({ employee: e, suggestedCode }: { employee?: Employee; suggestedCode?: string }) {
   const year = Number(bkkDateStr().slice(0, 4));
@@ -234,23 +235,15 @@ export async function EmployeeForm({ employee: e, suggestedCode }: { employee?: 
 
       <Card title="ราคา OT ของคนนี้ (บาท/ชม.)">
         <input type="hidden" name="otPriceForm" value="1" />
-        <p className="mb-3 text-sm text-slate-500">
-          เว้นว่าง = คิดจากเงินเดือนอัตโนมัติ (ค่าจ้างต่อชั่วโมง × อัตรา) · ใส่ตัวเลข = ใช้ราคานี้กับคนนี้คนเดียว ทั้ง OT ที่ขอผ่านแอปและที่ HR ใส่ในงวดเงินเดือน
-        </p>
-        <div className="fields grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-          {shownRates.map((o) => (
-            <Field
-              key={o.rate}
-              label={`OT ${Number(o.rate)} เท่า`}
-              hint={`${o.label} · ${e ? `อัตโนมัติ ${fmtMoney(pricer.hourly.mul(o.rate))} บาท/ชม.` : "อัตโนมัติคิดจากเงินเดือนหลังบันทึก"}`}
-            >
-              <Input name={`otPrice_${o.rate}`} type="number" step="0.01" min={0} placeholder="อัตโนมัติ" defaultValue={pricer.custom[o.rate] ? String(Number(pricer.custom[o.rate])) : ""} />
-            </Field>
-          ))}
-          <Field label="ชั่วโมงต่อ 1 วัน" hint={`ใช้ตอนใส่ OT เป็นวัน · เว้นว่าง = ตามบริษัท ${Number(st.otHoursPerDay)} ชม.`}>
-            <Input name="otDayHours" type="number" step="0.5" min={1} max={24} placeholder={String(Number(st.otHoursPerDay))} defaultValue={e?.otDayHours ? String(Number(e.otDayHours)) : ""} />
-          </Field>
-        </div>
+        <OtPriceCard
+          rates={shownRates.map((o) => ({ rate: o.rate, label: o.label }))}
+          custom={pricer.custom}
+          dayHours={e?.otDayHours ? String(Number(e.otDayHours)) : ""}
+          companyHoursPerDay={Number(st.otHoursPerDay) || 8}
+          divisorDays={Number(st.otDivisorDays) || 30}
+          payType={e?.payType ?? "monthly"}
+          baseSalary={String(e?.baseSalary ?? "0")}
+        />
       </Card>
       <SubmitButton>บันทึกข้อมูลพนักงาน</SubmitButton>
     </form>

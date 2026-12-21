@@ -3,7 +3,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { db } from "@/db";
 import { attendanceLogs, attendancePhotos, branches, employees } from "@/db/schema";
-import { getCurrentUser } from "@/lib/auth";
+import { getRealUser as getCurrentUser } from "@/lib/auth"; // ผูกกับเครื่อง/บัญชีจริง (ไม่ใช้มุมมองที่ผู้ดูแลเลือกดู)
 import { bindDevice, currentDevice, parsePunchPhoto, touchDevice } from "@/lib/device";
 import { nearestBranch } from "@/lib/geo";
 import { getSettings } from "@/lib/payroll-run";

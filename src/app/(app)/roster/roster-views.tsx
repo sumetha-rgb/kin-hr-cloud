@@ -5,6 +5,7 @@ import { fmtDate, isoWeekday, WEEKDAY_TH } from "@/lib/time";
 import { cn } from "@/lib/util";
 import type { RosterRow } from "./roster-grid";
 import { ScrollSelected } from "./scroll-selected";
+import { ShownLi } from "./roster-people";
 
 const isRedDay = (d: string, holiday: Map<string, string>) => isoWeekday(d) >= 6 || holiday.has(d);
 const timeOf = (s: Shift) => `${s.startTime}–${s.endTime}`;
@@ -208,7 +209,7 @@ export function DayEditor({ rows, dates, date, shifts }: { rows: RosterRow[]; da
       {rows.map((r) => {
         const c = r.cells[i];
         return (
-          <li key={r.id} className="flex items-center gap-3 px-3 py-2">
+          <ShownLi key={r.id} id={r.id} className="flex items-center gap-3 px-3 py-2">
             <input type="hidden" name="emp" value={r.id} />
             <span className="min-w-0 flex-1">
               <span className="block truncate text-[15px] font-medium text-brand-900">{r.name}</span>
@@ -237,7 +238,7 @@ export function DayEditor({ rows, dates, date, shifts }: { rows: RosterRow[]; da
               ))}
               <option value="off">หยุด</option>
             </select>
-          </li>
+          </ShownLi>
         );
       })}
     </ul>

@@ -1,0 +1,143 @@
+"use client";
+
+import { useEffect, useMemo, useState } from "react";
+import { createPortal } from "react-dom";
+import { cn } from "@/lib/util";
+import { Icon } from "./icons";
+
+export type ViewOption = { id: number; name: string; role: "hr" | "manager" | "employee"; sub: string; search: string };
+export type ViewSwitch = { current: string; currentLabel: string; options: ViewOption[] };
+
+const ROLE_TH = { hr: "HR", manager: "หัวหน้างาน", employee: "พนักงาน" } as const;
+const norm = (s: string) => s.toLowerCase().replace(/\s+/g, "").replace(/[่้๊๋์]/g, "");
+const GROUPS: Array<ViewOption["role"]> = ["manager", "hr", "employee"];
+
+/**
+ * ผู้ดูแลระบบ: เลือกดูระบบในมุมมองของบทบาทอื่น หรือของคนใดคนหนึ่ง (ดูได้อย่างเดียว)
+ * ลิงก์ไป /api/view-as เป็น <a> ธรรมดา (ไม่ prefetch — กดจริงเท่านั้นถึงเปลี่ยน)
+ */
+export function ViewAsSwitcher({ view }: { view: ViewSwitch }) {
+  const [open, setOpen] = useState(false);
+  const [q, setQ] = useState("");
+  const [tab, setTab] = useState<ViewOption["role"]>("manager");
+  useEffect(() => {
+    if (!open) return;
+    const esc = (e: KeyboardEvent) => e.key === "Escape" && setOpen(false);
+    document.addEventListener("keydown", esc);
+    return () => document.removeEventListener("keydown", esc);
+  }, [open]);
+  const counts = useMemo(() => Object.fromEntries(GROUPS.map((g) => [g, view.options.filter((o) => o.role === g).length])), [view.options]);
+  const list = useMemo(() => {
+    const n = norm(q);
+    // ค้นหา = หาจากทุกบทบาท · ไม่ค้นหา = ตามแท็บที่เลือก
+    return view.options.filter((o) => (n ? o.search.includes(n) : o.role === tab)).slice(0, 80);
+  }, [view.options, q, tab]);
+  const viewing = view.current !== "self";
+
+  return (
+    <>
+      <button
+        type="button"
+        onClick={() => setOpen(true)}
+        className={cn(
+          "mt-1 flex w-full items-center gap-2 rounded-xl px-3 py-2 text-left text-sm transition",
+          viewing ? "bg-amber-100 text-amber-900 ring-1 ring-amber-300 hover:bg-amber-50" : "text-brand-800 hover:bg-white",
+        )}
+      >
+        <Icon name="shield" className="size-4 shrink-0" />
+        <span className="min-w-0 flex-1 leading-tight">
+          <span className="block text-[11px] opacity-75">ดูในมุมมอง</span>
+          <span className="block truncate font-medium">{viewing ? view.currentLabel : "ผู้ดูแลระบบ (ตัวเอง)"}</span>
+        </span>
+        <Icon name="chevronRight" className="size-4 shrink-0 opacity-60" />
+      </button>
+
+      {open &&
+        createPortal(
+          <div className="fixed inset-0 z-[60] flex items-end justify-center bg-brand-900/50 backdrop-blur-[2px] sm:items-center sm:p-4" onClick={() => setOpen(false)}>
+            <div
+              role="dialog"
+              aria-label="เลือกมุมมอง"
+              onClick={(e) => e.stopPropagation()}
+              className="flex max-h-[85vh] w-full flex-col rounded-t-3xl bg-white shadow-2xl sm:max-w-lg sm:rounded-3xl"
+            >
+              <div className="flex items-start gap-3 border-b border-brand-100 p-4">
+                <span className="min-w-0 flex-1">
+                  <span className="block text-lg font-semibold text-brand-900">ดูในมุมมอง</span>
+                  <span className="block text-xs text-stone-500">เห็นเมนูและข้อมูลแบบที่บทบาท/คนนั้นเห็น · ดูได้อย่างเดียว บันทึกหรือแก้ไขไม่ได้ · ระบบบันทึกประวัติการเปลี่ยนมุมมอง</span>
+                </span>
+                <button type="button" onClick={() => setOpen(false)} className="rounded-xl p-2 text-brand-700 hover:bg-brand-50" aria-label="ปิด">
+                  <Icon name="x" className="size-5" />
+                </button>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2 p-4 pb-2">
+                <a
+                  href="/api/view-as?to=self"
+                  className={cn("rounded-2xl border px-3 py-2.5 text-sm", view.current === "self" ? "border-brand-500 bg-brand-50 font-semibold text-brand-900" : "border-brand-200 hover:bg-brand-50")}
+                >
+                  ผู้ดูแลระบบ
+                  <span className="block text-[11px] font-normal text-stone-500">มุมมองปกติของคุณ</span>
+                </a>
+                <a
+                  href="/api/view-as?to=hr"
+                  className={cn("rounded-2xl border px-3 py-2.5 text-sm", view.current === "hr" ? "border-brand-500 bg-brand-50 font-semibold text-brand-900" : "border-brand-200 hover:bg-brand-50")}
+                >
+                  HR
+                  <span className="block text-[11px] font-normal text-stone-500">เมนูฝ่ายบุคคล (ไม่มีตั้งค่าระบบ)</span>
+                </a>
+              </div>
+
+              <div className="px-4 pt-2">
+                <p className="mb-2 text-xs font-semibold text-brand-600">หรือดูแบบที่คนใดคนหนึ่งเห็น</p>
+                <label className="relative block">
+                  <Icon name="search" className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-stone-400" />
+                  <input
+                    value={q}
+                    onChange={(e) => setQ(e.target.value)}
+                    placeholder="ค้นหา รหัส ชื่อ ชื่อเล่น แผนก"
+                    className="w-full rounded-xl border border-brand-200 bg-white py-2 pr-3 pl-9 text-sm outline-none focus:border-brand-500 focus:ring-2 focus:ring-brand-200"
+                  />
+                </label>
+                {!q && (
+                  <div className="mt-2 grid grid-cols-3 gap-1 rounded-2xl bg-brand-50 p-1" role="tablist">
+                    {GROUPS.map((g) => (
+                      <button
+                        key={g}
+                        type="button"
+                        role="tab"
+                        aria-selected={tab === g}
+                        onClick={() => setTab(g)}
+                        className={cn("rounded-xl px-2 py-1.5 text-sm", tab === g ? "bg-white font-semibold text-brand-900 shadow-sm" : "text-stone-600")}
+                      >
+                        {ROLE_TH[g]} <span className="text-xs text-stone-400">{counts[g]}</span>
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              <ul className="mt-2 min-h-40 flex-1 overflow-y-auto px-2 pb-4">
+                {list.map((o) => {
+                  const active = view.current === `u:${o.id}`;
+                  return (
+                    <li key={o.id}>
+                      <a href={`/api/view-as?to=u:${o.id}`} className={cn("flex items-center gap-3 rounded-xl px-3 py-2.5 hover:bg-brand-50", active && "bg-amber-50 ring-1 ring-amber-300")}>
+                        <span className="min-w-0 flex-1">
+                          <span className="block truncate text-sm font-medium text-brand-900">{o.name}</span>
+                          <span className="block truncate text-xs text-stone-500">{o.sub}</span>
+                        </span>
+                        <span className="shrink-0 rounded-md bg-brand-100 px-1.5 py-0.5 text-[11px] font-medium text-brand-800">{ROLE_TH[o.role]}</span>
+                      </a>
+                    </li>
+                  );
+                })}
+                {!list.length && <li className="p-6 text-center text-sm text-stone-500">ไม่พบรายชื่อ</li>}
+              </ul>
+            </div>
+          </div>,
+          document.body,
+        )}
+    </>
+  );
+}

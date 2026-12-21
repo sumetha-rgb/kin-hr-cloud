@@ -7,7 +7,7 @@ import { Icon } from "@/components/icons";
 import { SubmitButton } from "@/components/submit-button";
 import { Badge, Flash, PageHeader } from "@/components/ui";
 import { requireUser } from "@/lib/auth";
-import { dayOffQuota, dayOffTeam, loadDayOffs, maxOffPerDay } from "@/lib/dayoff";
+import { dayOffDeadlineInfo, dayOffQuota, dayOffTeam, loadDayOffs, maxOffPerDay } from "@/lib/dayoff";
 import { effectiveMode, rosterCycle } from "@/lib/roster";
 import { bkkDateStr, eachDate, fmtDate, fmtMonth } from "@/lib/time";
 import { saveDayOff } from "../actions";
@@ -68,7 +68,8 @@ export default async function DayOffPage({ searchParams }: { searchParams: Promi
   const maxOff = maxOffPerDay(team.members.length, team.minOnDuty);
   const status = mine.some((r) => r.status === "approved") ? "approved" : mine.some((r) => r.status === "rejected") ? "rejected" : mine.length ? "pending" : "none";
   const note = mine.find((r) => r.note)?.note;
-  const closed = cyc.end < today;
+  const dl = dayOffDeadlineInfo(cyc.start, team.cutoffDay, today);
+  const closed = cyc.end < today || !!dl?.closed;
   const locked = status === "approved" || closed;
   const initial = Object.fromEntries(mine.filter((r) => r.status !== "rejected" || status === "rejected").map((r) => [r.date, r.kind]));
 
@@ -108,7 +109,14 @@ export default async function DayOffPage({ searchParams }: { searchParams: Promi
           <input type="hidden" name="ym" value={cyc.ym} />
           {status === "rejected" && note && <p className="mb-3 rounded-2xl bg-rose-50 px-4 py-3 text-sm text-rose-800">หัวหน้าส่งกลับให้แก้: {note}</p>}
           {status === "approved" && <p className="mb-3 rounded-2xl bg-emerald-50 px-4 py-3 text-sm text-emerald-800">อนุมัติแล้ว ถ้าต้องการเปลี่ยน ติดต่อหัวหน้า หรือยื่นขอแลกเวรกับเพื่อน</p>}
-          {closed && <p className="mb-3 rounded-2xl bg-stone-100 px-4 py-3 text-sm text-stone-600">รอบนี้ผ่านไปแล้ว</p>}
+          {dl && status !== "approved" && cyc.end >= today && (
+            <p className="mb-3 rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm font-semibold text-rose-700">
+              {dl.closed
+                ? `ปิดรับขอวันหยุดรอบนี้แล้ว (ปิดรับวันที่ ${fmtDate(dl.date)}) — ถ้าต้องการหยุด ติดต่อหัวหน้า`
+                : `หัวหน้าปิดรับขอวันหยุดรอบนี้วันที่ ${fmtDate(dl.date)}${dl.days === 0 ? " (วันนี้วันสุดท้าย)" : ` (อีก ${dl.days} วัน)`}`}
+            </p>
+          )}
+          {cyc.end < today && <p className="mb-3 rounded-2xl bg-stone-100 px-4 py-3 text-sm text-stone-600">รอบนี้ผ่านไปแล้ว</p>}
           <DayOffPicker dates={dates} today={today} holidays={Object.fromEntries(hol.map((h) => [h.date, h.name]))} initial={initial} quota={quota} others={others} maxOff={maxOff} locked={locked} simple={team.simple} />
           {!locked && (
             <div className="mt-4 flex flex-wrap items-center gap-3">

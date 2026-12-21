@@ -42,9 +42,9 @@ export function dayOffMap(rows: DayOffRow[]) {
 
 /** ทีมที่นับคนขั้นต่ำ: คนในแผนก (สาขาเดียวกัน) ที่ทำงานตามตารางเวร/กะ (ไม่รวมคนที่ไม่ต้องลงเวลา) */
 export async function dayOffTeam(emp: { id: number; departmentId: number | null; branchId: number | null }) {
-  if (!emp.departmentId) return { members: [{ id: emp.id, name: "" }], minOnDuty: null as number | null, deptName: "", planning: false, simple: false };
+  if (!emp.departmentId) return { members: [{ id: emp.id, name: "" }], minOnDuty: null as number | null, deptName: "", planning: false, simple: false, cutoffDay: null as number | null };
   const [[dept], rows] = await Promise.all([
-    db.select({ name: departments.name, minOnDuty: departments.minOnDuty, planning: departments.dayOffPlanning, simple: departments.dayOffSimple }).from(departments).where(eq(departments.id, emp.departmentId)),
+    db.select({ name: departments.name, minOnDuty: departments.minOnDuty, planning: departments.dayOffPlanning, simple: departments.dayOffSimple, cutoffDay: departments.dayOffCutoffDay }).from(departments).where(eq(departments.id, emp.departmentId)),
     db
       .select({ e: employees, noClock: positions.noClock })
       .from(employees)
@@ -54,7 +54,24 @@ export async function dayOffTeam(emp: { id: number; departmentId: number | null;
   const members = rows
     .filter((x) => effectiveMode(x.e, x.noClock) !== "exempt")
     .map((x) => ({ id: x.e.id, name: x.e.nickname || x.e.firstName }));
-  return { members, minOnDuty: dept?.minOnDuty ?? null, deptName: dept?.name ?? "", planning: !!dept?.planning, simple: !!dept?.simple };
+  return { members, minOnDuty: dept?.minOnDuty ?? null, deptName: dept?.name ?? "", planning: !!dept?.planning, simple: !!dept?.simple, cutoffDay: dept?.cutoffDay ?? null };
+}
+
+/**
+ * วันปิดรับขอวันหยุด (ดำ/เทา) ของรอบเวร — วันที่ cutoffDay ของเดือนที่รอบเริ่ม
+ * เช่น รอบ ม.ค. (26 ธ.ค.–25 ม.ค.) ตั้ง 15 → ปิดรับ 15 ธ.ค. · null = ไม่ปิดรับ (หัวหน้าตั้งที่หน้าจัดตารางเวร)
+ */
+export function dayOffDeadline(cycleStart: string, cutoffDay: number | null | undefined) {
+  if (!cutoffDay) return null;
+  return `${cycleStart.slice(0, 8)}${String(Math.min(25, Math.max(1, cutoffDay))).padStart(2, "0")}`;
+}
+
+/** ข้อความปิดรับ (ตัวหนังสือสีแดงในหน้าของพนักงาน) · closed = เลยวันปิดรับแล้ว */
+export function dayOffDeadlineInfo(cycleStart: string, cutoffDay: number | null | undefined, today: string) {
+  const d = dayOffDeadline(cycleStart, cutoffDay);
+  if (!d) return null;
+  const days = Math.round((Date.parse(d) - Date.parse(today)) / 86_400_000);
+  return { date: d, closed: today > d, days };
 }
 
 /** จำนวนคนที่ขอหยุดได้มากสุดต่อวัน (null = ไม่จำกัด) */

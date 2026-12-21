@@ -133,6 +133,14 @@ export function LoginForm({ next, demo }: { next: string; demo: DemoAccount[] })
         )}
       </button>
 
+      {/* พนักงานใหม่ (การพยาบาล · วิชาชีพ) สมัครเอง — HR เปิด/ปิดรับสมัครที่ตั้งค่าระบบ */}
+      <a
+        href="/signup"
+        className="flex min-h-12 w-full items-center justify-center rounded-2xl border border-brand-300 bg-white text-base font-semibold text-brand-800 transition hover:bg-brand-50 active:scale-[.99]"
+      >
+        สมัครใช้งาน
+      </a>
+
       {demo.length > 0 && (
         <>
       <div className="flex items-center gap-3 pt-1 text-xs text-stone-400">

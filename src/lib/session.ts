@@ -30,6 +30,7 @@ async function verify<T>(token: string | undefined): Promise<T | null> {
  * ไม่จดจำ = ออกจากระบบเมื่อปิดเบราว์เซอร์ และหมดอายุใน 12 ชม. (เหมาะกับเครื่องที่ใช้ร่วมกัน)
  */
 export async function createSession(uid: number, remember = true) {
+  (await cookies()).delete("kin_view_as"); // เข้าระบบใหม่ = เริ่มที่มุมมองของตัวเองเสมอ
   const token = await sign({ uid }, remember ? "90d" : "12h");
   (await cookies()).set(SESSION_COOKIE, token, {
     httpOnly: true,
@@ -46,6 +47,7 @@ export async function readSession(): Promise<{ uid: number } | null> {
 
 export async function destroySession() {
   (await cookies()).delete(SESSION_COOKIE);
+  (await cookies()).delete("kin_view_as");
 }
 
 export const SESSION_COOKIE_NAME = SESSION_COOKIE;

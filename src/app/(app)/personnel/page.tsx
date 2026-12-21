@@ -81,6 +81,9 @@ export default async function PersonnelPage({ searchParams }: { searchParams: Pr
       <Badge tone={e.status === "active" ? "green" : "blue"}>{STATUS_LABEL[e.status]}</Badge>
     );
 
+  // ดาวน์โหลด CSV ตามตัวกรองที่เลือกอยู่ (เปิดใน Excel ได้ ภาษาไทยไม่เพี้ยน)
+  const csvHref = `/api/reports/employees?${new URLSearchParams(Object.entries({ q: sp.q ?? "", branch: sp.branch ?? "", dept: sp.dept ?? "", status: sp.status ?? "" }).filter(([, v]) => v)).toString()}`;
+
   return (
     <>
       <PageHeader
@@ -88,6 +91,9 @@ export default async function PersonnelPage({ searchParams }: { searchParams: Pr
         subtitle={`ข้อมูลพนักงานทั้งหมด ${rows.length} คน`}
         actions={
           <>
+            <a href={csvHref} download className={btn.secondary}>
+              ดาวน์โหลด CSV
+            </a>
             <LinkButton href="/personnel/licenses" variant="secondary">
               ใบอนุญาต / ใบรับรอง
             </LinkButton>

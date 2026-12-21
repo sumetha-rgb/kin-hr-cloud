@@ -11,6 +11,6 @@ export function proxy(req: NextRequest) {
 }
 
 export const config = {
-  // ยกเว้นหน้า login, คู่มือ (/help), API, ไฟล์ของ Next และไฟล์ที่มีนามสกุล (รูป โลโก้ manifest) ไม่ต้องล็อกอินก็โหลดได้
-  matcher: ["/((?!login|help|api|_next|.*\\..*).*)"],
+  // ยกเว้นหน้า login, สมัครใช้งาน (/signup), คู่มือ (/help), API, ไฟล์ของ Next และไฟล์ที่มีนามสกุล (รูป โลโก้ manifest) ไม่ต้องล็อกอินก็โหลดได้
+  matcher: ["/((?!login|signup|help|api|_next|.*\\..*).*)"],
 };

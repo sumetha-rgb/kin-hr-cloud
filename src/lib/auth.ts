@@ -1,9 +1,14 @@
 import { eq } from "drizzle-orm";
+import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { cache } from "react";
 import { db } from "@/db";
 import { employeePhotos, employees, users, type Role } from "@/db/schema";
 import { readSession } from "./session";
+import { withMsg } from "./util";
+
+/** ผู้ดูแลระบบเลือก "ดูในมุมมอง" ของบทบาท/คนอื่น: "hr" = บัญชีตัวเองในสิทธิ์ HR · "u:<userId>" = มุมมองของผู้ใช้คนนั้น */
+export const VIEW_AS_COOKIE = "kin_view_as";
 
 export type CurrentUser = {
   id: number;
@@ -22,12 +27,11 @@ export type CurrentUser = {
   branchId: number | null;
   /** เคยติดตั้งแอป (PWA) แล้ว */
   appInstalled: boolean;
+  /** กำลังดูในมุมมองผู้อื่น (ผู้ดูแลระบบเท่านั้น) — ดูได้อย่างเดียว บันทึก/แก้ไขไม่ได้ */
+  viewAs?: { realId: number; realName: string; label: string };
 };
 
-/** ดึงผู้ใช้จาก DB ทุก request (role/สถานะล่าสุดเสมอ) — cache() กันยิงซ้ำใน request เดียว */
-export const getCurrentUser = cache(async (): Promise<CurrentUser | null> => {
-  const s = await readSession();
-  if (!s?.uid) return null;
+async function loadUser(uid: number): Promise<CurrentUser | null> {
   const [row] = await db
     .select({
       id: users.id,
@@ -48,7 +52,7 @@ export const getCurrentUser = cache(async (): Promise<CurrentUser | null> => {
     .from(users)
     .leftJoin(employees, eq(users.employeeId, employees.id))
     .leftJoin(employeePhotos, eq(employeePhotos.employeeId, employees.id))
-    .where(eq(users.id, s.uid))
+    .where(eq(users.id, uid))
     .limit(1);
   if (!row || !row.active || row.empStatus === "resigned") return null;
   return {
@@ -64,6 +68,41 @@ export const getCurrentUser = cache(async (): Promise<CurrentUser | null> => {
     branchId: row.branchId,
     appInstalled: !!row.appInstalledAt,
   };
+}
+
+/** ผู้ใช้ที่เข้าสู่ระบบจริง (ไม่สนโหมดดูในมุมมอง) — ใช้กับสิ่งที่ผูกกับเครื่อง/บัญชีจริง เช่น ลงเวลา แจ้งเตือน */
+export const getRealUser = cache(async (): Promise<CurrentUser | null> => {
+  const s = await readSession();
+  if (!s?.uid) return null;
+  return loadUser(s.uid);
+});
+
+/**
+ * ผู้ใช้ที่ใช้แสดงหน้าเว็บและตรวจสิทธิ์ (ดึงจาก DB ทุก request — role/สถานะล่าสุดเสมอ · cache() กันยิงซ้ำใน request เดียว)
+ * ผู้ดูแลระบบที่เลือก "ดูในมุมมอง" ไว้ จะได้ผู้ใช้ตามมุมมองนั้น และถูกกันไม่ให้บันทึกอะไร (server action ทุกตัว)
+ */
+export const getCurrentUser = cache(async (): Promise<CurrentUser | null> => {
+  const real = await getRealUser();
+  if (!real || real.role !== "admin") return real;
+  const v = (await cookies()).get(VIEW_AS_COOKIE)?.value;
+  if (!v) return real;
+  let eff: CurrentUser | null = null;
+  if (v === "hr") eff = { ...real, role: "hr" };
+  else if (/^u:\d+$/.test(v) && Number(v.slice(2)) !== real.id) eff = await loadUser(Number(v.slice(2)));
+  if (!eff) return real;
+  const label = v === "hr" ? "HR" : eff.nickname ? `${eff.displayName} (${eff.nickname})` : eff.displayName;
+  const viewing: CurrentUser = { ...eff, mustChangePassword: false, viewAs: { realId: real.id, realName: real.displayName, label } };
+  // โหมดดูอย่างเดียว: กดบันทึก/อนุมัติ/แก้ไขใด ๆ (server action) → ไม่ทำ แล้วกลับหน้าเดิมพร้อมข้อความ
+  const h = await headers();
+  if (h.get("next-action")) {
+    let back = "/";
+    try {
+      const r = new URL(h.get("referer") ?? "");
+      back = r.pathname + r.search;
+    } catch {}
+    redirect(withMsg(back, { error: "กำลังดูในมุมมองผู้อื่น (ดูได้อย่างเดียว) — กด “กลับเป็นผู้ดูแลระบบ” ก่อนบันทึกหรือแก้ไขข้อมูล" }));
+  }
+  return viewing;
 });
 
 export async function requireUser(): Promise<CurrentUser> {

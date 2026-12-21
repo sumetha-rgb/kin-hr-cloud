@@ -253,6 +253,20 @@
       "when": 1797581501796,
       "tag": "0035_true_jamie_braddock",
       "breakpoints": true
+    },
+    {
+      "idx": 36,
+      "version": "7",
+      "when": 1797829925743,
+      "tag": "0036_nosy_harpoon",
+      "breakpoints": true
+    },
+    {
+      "idx": 37,
+      "version": "7",
+      "when": 1797835105149,
+      "tag": "0037_kincare_signup_account",
+      "breakpoints": true
     }
   ]
 }

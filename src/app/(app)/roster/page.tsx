@@ -11,8 +11,8 @@ import { isHR, requireUser } from "@/lib/auth";
 import { effectiveMode, loadRoster, MODE_LABEL, rosterCells, rosterCycle, shiftShort, shiftTone } from "@/lib/roster";
 import { addDays, bkkDateStr, eachDate, fmtDate, fmtMonth, isoWeekday, WEEKDAY_TH } from "@/lib/time";
 import { cn, fullName } from "@/lib/util";
-import { decideDayOff, decideSwap, saveRoster } from "./actions";
-import { dayOffMap, loadDayOffs } from "@/lib/dayoff";
+import { decideDayOff, decideSwap, saveDayOffCutoff, saveRoster } from "./actions";
+import { dayOffDeadlineInfo, dayOffMap, loadDayOffs } from "@/lib/dayoff";
 import { RosterLegend } from "./roster-grid";
 import { RosterEditor } from "./roster-editor";
 import { headers } from "next/headers";
@@ -20,13 +20,14 @@ import { DayEditor, DayStrip } from "./roster-views";
 import Link from "next/link";
 import { Icon } from "@/components/icons";
 import { activeStaff } from "@/lib/scope";
+import { PeoplePicker, PeopleProvider, type Person } from "./roster-people";
 
 export const metadata = { title: "จัดตารางเวร" };
 
 export default async function RosterPage({
   searchParams,
 }: {
-  searchParams: Promise<{ ym?: string; dept?: string; day?: string; view?: string; all?: string; ok?: string; error?: string }>;
+  searchParams: Promise<{ ym?: string; dept?: string; day?: string; view?: string; ok?: string; error?: string }>;
 }) {
   const u = await requireUser();
   if (u.role === "employee") redirect("/roster/me");
@@ -41,14 +42,12 @@ export default async function RosterPage({
   // มือถือ = จัดทีละวัน (เว้นแต่กดดูแบบตาราง) · คอม = ตารางทั้งรอบ — โหลดแบบเดียว ไม่ส่งทั้งสองแบบไปพร้อมกัน
   const mobile = /Mobi|Android|iPhone|iPod/i.test((await headers()).get("user-agent") ?? "");
   const showTable = !mobile || sp.view === "table";
-  // ค่าเริ่มต้นแสดงเฉพาะคนที่ทำงานตามตารางเวร (คนทำงานตามกะประจำ เช่น สำนักงาน ไม่ต้องจัดเวร)
-  const showAll = sp.all === "1";
 
   // หัวหน้า: ลูกทีม + เวรของตัวเอง
   const team = hr ? null : u.employeeId ? [u.employeeId, ...(await teamOf(u.employeeId))] : [];
   const [empRows, allShifts, hol, depts] = await Promise.all([
     db
-      .select({ e: employees, dept: departments.name, planning: departments.dayOffPlanning, pos: positions.name, noClock: positions.noClock })
+      .select({ e: employees, dept: departments.name, planning: departments.dayOffPlanning, simple: departments.dayOffSimple, pos: positions.name, noClock: positions.noClock })
       .from(employees)
       .leftJoin(departments, eq(employees.departmentId, departments.id))
       .leftJoin(positions, eq(employees.positionId, positions.id))
@@ -60,8 +59,8 @@ export default async function RosterPage({
   ]);
   // คนที่ไม่ต้องลงเวลา (เช่น ผู้จัดการ) ไม่ต้องจัดเวร
   const nonExempt = empRows.filter((x) => effectiveMode(x.e, x.noClock) !== "exempt");
-  const emps = showAll ? nonExempt : nonExempt.filter((x) => x.e.attendanceMode === "roster");
-  const hiddenShift = nonExempt.length - emps.length;
+  // ส่งทุกคนไปหน้าเว็บ แล้วให้หัวหน้าติ๊กเลือกคนที่จะแสดง (ค่าเริ่มต้น = คนทำงานตามตารางเวร + คนที่มีเวรจัดไว้ในรอบนี้)
+  const emps = nonExempt;
   const [roster, prevRoster, offRows] = await Promise.all([
     loadRoster(
       start,
@@ -104,6 +103,13 @@ export default async function RosterPage({
   // กล่องวันหยุดดำ/เทา แสดงเมื่อมีแผนกที่ใช้การขอวันหยุดล่วงหน้า (วิชาชีพ/กายภาพ) อยู่ในตารางนี้
   const showDayOff = offPeople.length > 0 || emps.some((x) => x.planning);
 
+  // วันปิดรับขอวันหยุด: แผนกที่ใช้ดำ/เทา ในตารางนี้ · หัวหน้าแผนก/HR ตั้งได้
+  const planDeptIds = [...new Set(emps.filter((x) => x.planning && x.e.departmentId).map((x) => x.e.departmentId!))];
+  const planDepts = planDeptIds.length
+    ? await db.select({ id: departments.id, name: departments.name, head: departments.headEmployeeId, cutoffDay: departments.dayOffCutoffDay }).from(departments).where(inArray(departments.id, planDeptIds))
+    : [];
+  const cutoffs = planDepts.map((d) => ({ ...d, info: dayOffDeadlineInfo(start, d.cutoffDay, today), editable: hr || (!!u.employeeId && d.head === u.employeeId) }));
+
   // คำขอแลกเวรที่รอ "คุณ" อนุมัติ
   const req = alias(employees, "req");
   const par = alias(employees, "par");
@@ -119,7 +125,16 @@ export default async function RosterPage({
     if (headId ? u.employeeId === headId || u.employeeId === actingId : hr) mySwaps.push(x);
   }
 
-  const q = (ym: string, extra = "") => `?ym=${ym}${deptId ? `&dept=${deptId}` : ""}${showAll ? "&all=1" : ""}${extra}`;
+  const q = (ym: string, extra = "") => `?ym=${ym}${deptId ? `&dept=${deptId}` : ""}${extra}`;
+  const people: Person[] = emps.map(({ e, dept, pos }, k) => ({
+    id: e.id,
+    name: rows[k].name,
+    sub: pos ?? dept ?? "-",
+    code: e.code,
+    search: [e.code, e.firstName, e.lastName, e.nickname, pos, dept].filter(Boolean).join(" ").toLowerCase().replace(/\s+/g, "").replace(/[่้๊๋์]/g, ""),
+    roster: e.attendanceMode === "roster",
+    assigned: rows[k].cells.some((c) => c.assigned),
+  }));
   const dayHref = (d: string) => q(cyc.ym, `&day=${d}${showTable ? "&view=table" : ""}`);
   const perDay = dates.map((_, i) => rows.filter((r) => r.cells[i]?.shift).length);
   /** เวรที่จะคัดลอกจากรอบที่แล้ว: วันเดียวกันของสัปดาห์เมื่อ 4 สัปดาห์ก่อน (เกิน 28 วันใช้รูปแบบเดิมซ้ำ) */
@@ -173,62 +188,6 @@ export default async function RosterPage({
         </section>
       )}
 
-      {showDayOff && (
-        <section id="dayoff" className="mb-5 scroll-mt-20">
-          <details className="group rounded-3xl border border-brand-200/80 bg-white shadow-card" open={offPending > 0}>
-            <summary className="flex cursor-pointer list-none items-center gap-3 p-4">
-              <span className="flex size-10 items-center justify-center rounded-2xl bg-stone-900 text-sm font-bold text-white">{offPending || offPeople.length}</span>
-              <span className="min-w-0 flex-1">
-                <span className="block font-semibold text-brand-900">วันหยุดที่พนักงานขอ รอบ {fmtMonth(cyc.year, cyc.month)}</span>
-                <span className="block text-sm text-stone-500">
-                  {offPending ? `รอคุณอนุมัติ ${offPending} คน` : offPeople.length ? `ส่งแล้ว ${offPeople.length} คน` : "ยังไม่มีใครส่ง"} · ดำ = ต้องหยุดจริง · เทา = สลับได้ ·
-                  ในตาราง ช่องสีดำ/เทา คือวันที่ขอหยุด
-                </span>
-              </span>
-              <Icon name="chevronRight" className="size-5 text-brand-400 transition group-open:rotate-90" />
-            </summary>
-            {offPeople.length > 0 && (
-              <ul className="divide-y divide-brand-100 border-t border-brand-100">
-                {offPeople.map(({ e, mine, status }) => (
-                  <li key={e.id} className="p-4">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="font-medium text-brand-900">{e.nickname ? `${e.firstName} (${e.nickname})` : fullName(e)}</span>
-                      <Badge tone={status === "pending" ? "blue" : status === "approved" ? "green" : "red"}>
-                        {status === "pending" ? "รออนุมัติ" : status === "approved" ? "อนุมัติแล้ว" : "ส่งกลับให้แก้"}
-                      </Badge>
-                    </div>
-                    <div className="mt-2 flex flex-wrap gap-1.5">
-                      {mine.map((r) => (
-                        <span
-                          key={r.date}
-                          className={cn("rounded-lg px-2 py-0.5 text-xs font-medium text-white", r.kind === "must" ? "bg-stone-900" : "bg-stone-400")}
-                          title={r.kind === "must" ? "ดำ · ต้องหยุดจริง" : "เทา · สลับได้"}
-                        >
-                          {WEEKDAY_TH[isoWeekday(r.date)]} {Number(r.date.slice(8))}/{Number(r.date.slice(5, 7))}
-                        </span>
-                      ))}
-                    </div>
-                    {status === "pending" && (
-                      <form action={decideDayOff} className="mt-3 flex flex-wrap items-center gap-2">
-                        <input type="hidden" name="employeeId" value={e.id} />
-                        <input type="hidden" name="ym" value={cyc.ym} />
-                        <Input name="note" placeholder="เหตุผล (ถ้าส่งกลับให้แก้)" className="max-w-xs min-w-48 flex-1" />
-                        <SubmitButton name="decision" value="approved" variant="success">
-                          อนุมัติ
-                        </SubmitButton>
-                        <SubmitButton name="decision" value="rejected" variant="secondary">
-                          ส่งกลับให้แก้
-                        </SubmitButton>
-                      </form>
-                    )}
-                  </li>
-                ))}
-              </ul>
-            )}
-          </details>
-        </section>
-      )}
-
       <FilterBar>
         <StepNav
           prev={q(cyc.prev)}
@@ -246,17 +205,98 @@ export default async function RosterPage({
           <FilterSelect param="dept" value={sp.dept ?? ""} label="แผนก" placeholder="ทุกแผนก" options={depts.map((d) => ({ value: d.id, label: d.name }))} className="min-w-44" />
         )}
       </FilterBar>
-      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-        {showTable && !mobile ? <RosterLegend shifts={allShifts} /> : <span />}
-        {(hiddenShift > 0 || showAll) && (
-          <Link
-            href={`/roster?ym=${cyc.ym}${deptId ? `&dept=${deptId}` : ""}${showAll ? "" : "&all=1"}${sp.view ? `&view=${sp.view}` : ""}`}
-            className="text-sm font-medium text-brand-700 underline-offset-4 hover:underline"
-          >
-            {showAll ? "แสดงเฉพาะคนที่ทำงานตามตารางเวร" : `แสดงคนที่ทำงานตามกะประจำด้วย (${hiddenShift} คน)`}
-          </Link>
+      <PeopleProvider people={people} storageKey={`kin-roster-people:${u.id}:${deptId ?? "all"}`}>
+      {/* แถวเครื่องมือ: เลือกคนในตาราง · วันหยุดที่ขอ (ดำ/เทา) + วันปิดรับ */}
+      <div className={cn("mb-4 grid items-start gap-3", showDayOff && "lg:grid-cols-2")}>
+        <PeoplePicker />
+        {showDayOff && (
+          <section id="dayoff" className="scroll-mt-20">
+            <details className="group rounded-2xl border border-brand-200/80 bg-white shadow-card" open={offPending > 0}>
+              <summary className="flex cursor-pointer list-none items-center gap-3 px-4 py-3">
+                <span className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-stone-900 text-sm font-bold text-white">{offPending || offPeople.length}</span>
+                <span className="min-w-0 flex-1">
+                  <span className="block font-semibold text-brand-900">วันหยุดที่ขอ (ดำ/เทา) รอบ {fmtMonth(cyc.year, cyc.month)}</span>
+                  <span className="block text-xs text-stone-500">
+                    {offPending ? `รอคุณอนุมัติ ${offPending} คน` : offPeople.length ? `ส่งแล้ว ${offPeople.length} คน` : "ยังไม่มีใครส่ง"} · ดำ = ต้องหยุดจริง · เทา = สลับได้
+                  </span>
+                  {cutoffs.map((c) => (
+                    <span key={c.id} className={cn("block text-xs font-semibold", c.info ? "text-rose-600" : "text-stone-400")}>
+                      {cutoffs.length > 1 ? `${c.name}: ` : ""}
+                      {c.info ? (c.info.closed ? `ปิดรับแล้ว (${fmtDate(c.info.date)})` : `ปิดรับวันที่ ${fmtDate(c.info.date)}${c.info.days === 0 ? " · วันนี้วันสุดท้าย" : c.info.days > 0 ? ` · อีก ${c.info.days} วัน` : ""}`) : "ยังไม่ได้ตั้งวันปิดรับ"}
+                    </span>
+                  ))}
+                </span>
+                <Icon name="chevronRight" className="size-5 shrink-0 text-brand-400 transition group-open:rotate-90" />
+              </summary>
+              <div className="space-y-3 border-t border-brand-100 px-4 pt-3 pb-4">
+                <p className="rounded-xl bg-brand-50/70 px-3 py-2 text-xs text-brand-800">
+                  หัวหน้าใส่ดำ/เทาให้ลูกทีมได้: กดช่องในตาราง แล้วเลือก <b>ดำ</b> / <b>เทา</b> / <b>ไม่มี</b> ใต้รายการเวร แล้วกดบันทึก — พนักงานเห็นทันทีและได้รับแจ้งเตือน
+                </p>
+                {cutoffs
+                  .filter((c) => c.editable)
+                  .map((c) => (
+                    <form key={c.id} action={saveDayOffCutoff} className="flex flex-wrap items-end gap-2">
+                      <input type="hidden" name="departmentId" value={c.id} />
+                      <input type="hidden" name="back" value={`/roster${q(cyc.ym, sp.view ? `&view=${sp.view}` : "")}`} />
+                      <label className="min-w-0 flex-1">
+                        <span className="mb-1 block text-sm font-medium text-brand-800">ปิดรับขอวันหยุด{cutoffs.length > 1 ? ` (${c.name})` : ""} ทุกรอบ วันที่</span>
+                        <span className="flex items-center gap-2">
+                          <Input name="cutoffDay" type="number" min={1} max={25} defaultValue={c.cutoffDay ?? ""} placeholder="ไม่ปิด" className="w-24" />
+                          <span className="text-xs text-stone-500">ของเดือนก่อนรอบเริ่ม (1–25) · เว้นว่าง = ไม่ปิดรับ</span>
+                        </span>
+                      </label>
+                      <SubmitButton variant="secondary">บันทึก</SubmitButton>
+                    </form>
+                  ))}
+                <p className="text-xs text-stone-500">พนักงานเห็นวันปิดรับเป็นตัวหนังสือสีแดง และได้รับแจ้งเตือนเมื่อหัวหน้าตั้ง/เปลี่ยน · เลยวันปิดรับแล้วพนักงานเลือกวันหยุดเองไม่ได้</p>
+                {offPeople.length > 0 && (
+                  <ul className="-mx-4 divide-y divide-brand-100 border-t border-brand-100">
+                    {offPeople.map(({ e, mine, status }) => (
+                      <li key={e.id} className="p-4">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="font-medium text-brand-900">{e.nickname ? `${e.firstName} (${e.nickname})` : fullName(e)}</span>
+                          <Badge tone={status === "pending" ? "blue" : status === "approved" ? "green" : "red"}>
+                            {status === "pending" ? "รออนุมัติ" : status === "approved" ? "อนุมัติแล้ว" : "ส่งกลับให้แก้"}
+                          </Badge>
+                        </div>
+                        <div className="mt-2 flex flex-wrap gap-1.5">
+                          {mine.map((r) => (
+                            <span
+                              key={r.date}
+                              className={cn("rounded-lg px-2 py-0.5 text-xs font-medium text-white", r.kind === "must" ? "bg-stone-900" : "bg-stone-400")}
+                              title={r.kind === "must" ? "ดำ · ต้องหยุดจริง" : "เทา · สลับได้"}
+                            >
+                              {WEEKDAY_TH[isoWeekday(r.date)]} {Number(r.date.slice(8))}/{Number(r.date.slice(5, 7))}
+                            </span>
+                          ))}
+                        </div>
+                        {status === "pending" && (
+                          <form action={decideDayOff} className="mt-3 flex flex-wrap items-center gap-2">
+                            <input type="hidden" name="employeeId" value={e.id} />
+                            <input type="hidden" name="ym" value={cyc.ym} />
+                            <Input name="note" placeholder="เหตุผล (ถ้าส่งกลับให้แก้)" className="max-w-xs min-w-48 flex-1" />
+                            <SubmitButton name="decision" value="approved" variant="success">
+                              อนุมัติ
+                            </SubmitButton>
+                            <SubmitButton name="decision" value="rejected" variant="secondary">
+                              ส่งกลับให้แก้
+                            </SubmitButton>
+                          </form>
+                        )}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            </details>
+          </section>
         )}
       </div>
+      {showTable && !mobile && (
+        <div className="mb-3">
+          <RosterLegend shifts={allShifts} />
+        </div>
+      )}
 
       {!showTable ? (
         /* มือถือ: จัดเวรทีละวัน */
@@ -295,12 +335,14 @@ export default async function RosterPage({
           {/* key ใหม่ทุกครั้งที่โหลด: ล้างช่องที่แก้ค้างไว้หลังบันทึก/อนุมัติแลกเวร */}
           <RosterEditor
             key={`${start}-${Date.now()}`}
-            rows={rows.map((r) => {
+            rows={rows.map((r, k) => {
               const p = copyOf(r.id);
+              const x = emps[k];
               return {
                 id: r.id,
                 name: r.name,
                 sub: r.sub,
+                ...(x.planning && x.e.attendanceMode === "roster" ? { dk: x.simple ? ("simple" as const) : ("full" as const) } : {}),
                 cells: r.cells.map((c, i) => ({ v: c.value, r: c.regular?.id ?? null, ...(c.off ? { o: c.off } : {}), ...(p?.[i] ? { p: p[i] } : {}) })),
               };
             })}
@@ -312,6 +354,7 @@ export default async function RosterPage({
           />
         </>
       )}
+      </PeopleProvider>
     </>
   );
 }
