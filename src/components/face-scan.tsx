@@ -6,31 +6,10 @@ import { Icon } from "@/components/icons";
 import { cn } from "@/lib/util";
 
 /**
- * สแกนหน้าเต็มจอ: เปิดกล้องหน้า → เจอใบหน้าในกรอบ → นับถอยหลัง 5 วินาทีแล้วถ่าย (หรือกด “ถ่ายเลย” เองได้ตลอด)
+ * สแกนหน้าเต็มจอ: เปิดกล้องหน้า → พนักงานกด “ถ่ายรูป” เอง (ไม่ถ่ายอัตโนมัติ)
  *  → แสดงรูปให้ตรวจ กด “ถ่ายใหม่” ได้ไม่จำกัด · ส่งรูปเมื่อกดยืนยันเท่านั้น
- *  - ตัวตรวจใบหน้า (face-api, tiny face detector ~200 KB + ไลบรารี ~340 KB gzip) โหลดตอนเปิดกล้องครั้งแรกเท่านั้น
- *  - ตรวจในมือถือ ไม่ส่งวิดีโอไปที่ไหน · ส่งขึ้นระบบแค่รูปเดียวขนาด 200×220
- *  - โหลดตัวตรวจไม่ได้ → นับถอยหลังเลยหลังเปิดกล้อง (ไม่ต้องรอเจอหน้า)
+ *  - ไม่ส่งวิดีโอไปที่ไหน · ส่งขึ้นระบบแค่รูปเดียวขนาด 200×220 (ตัดกลางภาพ)
  */
-const COUNTDOWN_MS = 5000;
-/** หน้าหลุดกรอบนานเกินนี้ → เริ่มนับใหม่ */
-const LOST_MS = 900;
-
-type FaceApi = typeof import("@vladmandic/face-api/dist/face-api.esm.js");
-let detector: Promise<FaceApi | null> | null = null;
-function loadDetector() {
-  return (detector ??= (async () => {
-    const faceapi = await import("@vladmandic/face-api/dist/face-api.esm.js");
-    // ชนิดข้อมูลของ tf ใน face-api ไม่ครบ แต่ตัวจริงมี ready() (รอเลือก backend WebGL/CPU)
-    await (faceapi.tf as unknown as { ready?: () => Promise<void> }).ready?.();
-    await faceapi.nets.tinyFaceDetector.loadFromUri("/face-models");
-    return faceapi;
-  })().catch((e) => {
-    console.error("[face-scan] detector", e);
-    detector = null;
-    return null;
-  }));
-}
 
 /** รูปจากการสแกนหน้าตอนเข้าสู่ระบบ (หน้า login) — หน้าลงเวลาใช้ต่อได้ทันทีภายใน 3 นาที */
 
@@ -64,12 +43,9 @@ export function FaceScan({
   const videoRef = useRef<HTMLVideoElement>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const doneRef = useRef(false);
-  const loopRef = useRef<(() => void) | null>(null);
   const [now, setNow] = useState<Date | null>(null);
-  const [status, setStatus] = useState<"starting" | "looking" | "closer" | "counting" | "review" | "camera-error">("starting");
+  const [status, setStatus] = useState<"starting" | "ready" | "review" | "camera-error">("starting");
   const [camError, setCamError] = useState("");
-  const [progress, setProgress] = useState(0);
-  const [left, setLeft] = useState(5);
   const [photo, setPhoto] = useState<string | null>(null);
 
   function stop() {
@@ -100,12 +76,9 @@ export function FaceScan({
 
   function retake() {
     setPhoto(null);
-    setProgress(0);
-    setLeft(5);
-    setStatus("looking");
+    setStatus("ready");
     doneRef.current = false;
     videoRef.current?.play().catch(() => {});
-    loopRef.current?.();
   }
 
   function confirm() {
@@ -119,13 +92,9 @@ export function FaceScan({
     doneRef.current = false;
     setStatus("starting");
     setPhoto(null);
-    setProgress(0);
-    setLeft(5);
     setNow(new Date());
     const clock = setInterval(() => setNow(new Date()), 1000);
     let cancelled = false;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const det = loadDetector(); // เริ่มโหลดพร้อมกับเปิดกล้อง
 
     (async () => {
       try {
@@ -136,7 +105,7 @@ export function FaceScan({
         const v = videoRef.current!;
         v.srcObject = stream;
         await v.play().catch(() => {});
-        setStatus("looking");
+        setStatus("ready");
       } catch (e) {
         const name = e instanceof Error ? e.name : "";
         setCamError(
@@ -147,70 +116,12 @@ export function FaceScan({
               : "เปิดกล้องไม่ได้ — ปิดแอปอื่นที่ใช้กล้องอยู่ แล้วลองใหม่",
         );
         setStatus("camera-error");
-        return;
       }
-      const faceapi = await det;
-      if (cancelled) return;
-      const opts = faceapi ? new faceapi.TinyFaceDetectorOptions({ inputSize: 224, scoreThreshold: 0.5 }) : null;
-      // นับถอยหลัง: เริ่มเมื่อเจอหน้าในกรอบ · หน้าหลุดกรอบนานเกิน LOST_MS → เริ่มนับใหม่
-      let start: number | null = null;
-      let lastGood = 0;
-      let gen = 0; // กด “ถ่ายใหม่” ระหว่างรอผลตรวจ → รอบเก่าหยุด ไม่วิ่งซ้อน
-      const tick = async (g = gen) => {
-        clearTimeout(timer);
-        if (cancelled || doneRef.current || g !== gen) return;
-        const v = videoRef.current;
-        if (v && v.readyState >= 2 && v.videoWidth) {
-          const t = performance.now();
-          let good = !faceapi; // ไม่มีตัวตรวจ → นับถอยหลังเลย
-          if (faceapi && opts) {
-            let r: Awaited<ReturnType<typeof faceapi.detectSingleFace>> | undefined;
-            try {
-              r = await faceapi.detectSingleFace(v, opts);
-            } catch {
-              r = undefined;
-            }
-            if (cancelled || doneRef.current || g !== gen) return;
-            if (r) {
-              const { x, y, width, height } = r.box;
-              const cx = (x + width / 2) / v.videoWidth;
-              const cy = (y + height / 2) / v.videoHeight;
-              const bigEnough = width / v.videoWidth > 0.2;
-              const centered = cx > 0.2 && cx < 0.8 && cy > 0.15 && cy < 0.85;
-              good = bigEnough && centered;
-              if (!good && start === null) setStatus(bigEnough ? "looking" : "closer");
-            } else if (start === null) setStatus("looking");
-          }
-          if (good) {
-            lastGood = t;
-            start ??= t;
-          } else if (start !== null && t - lastGood > LOST_MS) {
-            start = null;
-            setStatus("looking");
-          }
-          if (start !== null) {
-            const el = t - start;
-            setStatus("counting");
-            setProgress(Math.min(el / COUNTDOWN_MS, 1));
-            setLeft(Math.max(1, Math.ceil((COUNTDOWN_MS - el) / 1000)));
-            if (el >= COUNTDOWN_MS) return capture();
-          } else setProgress(0);
-        }
-        timer = setTimeout(() => tick(g), 120);
-      };
-      loopRef.current = () => {
-        start = null;
-        lastGood = 0;
-        tick(++gen);
-      };
-      tick();
     })();
 
     return () => {
       cancelled = true;
       clearInterval(clock);
-      clearTimeout(timer);
-      loopRef.current = null;
       stop();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -221,48 +132,17 @@ export function FaceScan({
   const msg =
     status === "starting"
       ? "กำลังเปิดกล้อง…"
-      : status === "closer"
-        ? "ขยับหน้าเข้าใกล้กล้องอีกนิด"
-        : status === "counting"
-          ? `อยู่นิ่ง ๆ ถ่ายใน ${left} วินาที`
-          : status === "review"
-            ? "ตรวจรูปก่อนยืนยัน ไม่ชัดกด “ถ่ายใหม่”"
-            : status === "camera-error"
-            ? camError
-            : "มองกล้อง ให้หน้าอยู่ในกรอบ";
-  const ring = tone === "out" ? "#fb7185" : "#34d399";
+      : status === "review"
+        ? "ตรวจรูปก่อนยืนยัน ไม่ชัดกด “ถ่ายใหม่”"
+        : status === "camera-error"
+          ? camError
+          : "มองกล้อง เห็นหน้าชัดแล้วกด “ถ่ายรูป”";
   const time = now?.toLocaleTimeString("th-TH", { hour: "2-digit", minute: "2-digit", second: "2-digit", timeZone: "Asia/Bangkok" }) ?? "--:--:--";
   const date = now?.toLocaleDateString("th-TH", { weekday: "short", day: "numeric", month: "short", year: "numeric", timeZone: "Asia/Bangkok" }) ?? "";
 
   return createPortal(
     <div role="dialog" aria-modal aria-label={title} className="fixed inset-0 z-[80] overflow-hidden bg-stone-950 text-white">
       <video ref={videoRef} playsInline muted className="absolute inset-0 size-full -scale-x-100 object-cover" />
-      {/* มืดรอบกรอบวงรี */}
-      <div aria-hidden className="pointer-events-none absolute inset-0" style={{ background: "radial-gradient(ellipse min(34vw,150px) min(44vw,195px) at 50% 46%, transparent 98%, rgba(12,10,9,.62) 100%)" }} />
-      <svg aria-hidden viewBox="0 0 300 390" className="pointer-events-none absolute top-[46%] left-1/2 h-[min(88vw,390px)] -translate-x-1/2 -translate-y-1/2">
-        <ellipse cx="150" cy="195" rx="146" ry="191" fill="none" stroke={status === "review" ? ring : "rgba(255,255,255,.85)"} strokeWidth="3" />
-        <ellipse
-          cx="150"
-          cy="195"
-          rx="146"
-          ry="191"
-          fill="none"
-          stroke={ring}
-          strokeWidth="5"
-          strokeLinecap="round"
-          pathLength={100}
-          strokeDasharray="100"
-          strokeDashoffset={100 - (status === "review" ? 100 : progress * 100)}
-          transform="rotate(-90 150 195)"
-          style={{ transition: "stroke-dashoffset .2s linear" }}
-        />
-      </svg>
-      {status === "counting" && (
-        <span aria-hidden className="pointer-events-none absolute top-[46%] left-1/2 -translate-x-1/2 -translate-y-1/2 text-8xl font-semibold tabular-nums text-white/90 drop-shadow-[0_2px_12px_rgba(0,0,0,.5)]">
-          {left}
-        </span>
-      )}
-
       {/* บน: เวลา + พื้นที่ */}
       <div className="absolute inset-x-0 top-0 bg-gradient-to-b from-stone-950/80 to-transparent px-5 pt-[max(env(safe-area-inset-top),1.25rem)] pb-8">
         <p className="text-sm font-medium text-white/80">{title}</p>
@@ -321,7 +201,7 @@ export function FaceScan({
                 className="flex min-h-12 flex-[1.6] items-center justify-center gap-2 rounded-2xl bg-white text-[15px] font-semibold text-stone-900 active:scale-[.98] disabled:opacity-50"
               >
                 <Icon name="camera" className="size-5" />
-                ถ่ายเลย
+                ถ่ายรูป
               </button>
             )}
           </div>
