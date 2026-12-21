@@ -1,6 +1,6 @@
 import { and, asc, eq, gte, inArray, isNotNull, lte, ne, or, type SQL } from "drizzle-orm";
 import { db } from "@/db";
-import { departments, employeePhotos, employees, leaveTypes, requests, users } from "@/db/schema";
+import { departments, employeePhotos, employees, leaveTypes, requests, rosterEditors, users } from "@/db/schema";
 import { isHR, type CurrentUser } from "./auth";
 import { branchVisible } from "./staff";
 import { bkkDateStr } from "./time";
@@ -244,4 +244,31 @@ export async function leaveOverlaps(items: Array<{ id: number; employeeId: numbe
       );
   }
   return out;
+}
+
+/**
+ * คนที่ผู้ใช้นี้จัดตารางเวรได้: ลูกทีม (teamOf) + สิทธิ์จัดเวรเพิ่ม (roster_editors: แผนก × สาขา เช่น ผู้จัดการสาขา)
+ * ใช้เฉพาะตารางเวร/วันหยุดที่ขอ — ไม่เปลี่ยนสายอนุมัติใบลา OT
+ */
+export async function rosterTeamOf(employeeId: number): Promise<number[]> {
+  const [team, grants] = await Promise.all([
+    teamOf(employeeId),
+    db.select({ branchId: rosterEditors.branchId, departmentId: rosterEditors.departmentId }).from(rosterEditors).where(eq(rosterEditors.employeeId, employeeId)),
+  ]);
+  if (!grants.length) return team;
+  const extra = await db
+    .select({ id: employees.id })
+    .from(employees)
+    .where(and(ne(employees.id, employeeId), branchVisible, or(...grants.map((g) => and(eq(employees.branchId, g.branchId), eq(employees.departmentId, g.departmentId))))));
+  return [...new Set([...team, ...extra.map((r) => r.id)])];
+}
+
+/** แผนกที่ผู้ใช้นี้ได้สิทธิ์จัดเวรเพิ่ม (ใช้ทำตัวกรองแผนกในหน้าจัดตารางเวร) */
+export async function rosterGrantDepts(employeeId: number) {
+  return db
+    .selectDistinct({ id: departments.id, name: departments.name })
+    .from(rosterEditors)
+    .innerJoin(departments, eq(departments.id, rosterEditors.departmentId))
+    .where(eq(rosterEditors.employeeId, employeeId))
+    .orderBy(asc(departments.name));
 }

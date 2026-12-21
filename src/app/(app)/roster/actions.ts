@@ -5,7 +5,7 @@ import { redirect } from "next/navigation";
 import { db } from "@/db";
 import { dayOffRequests, departments, employees, shiftAssignments, shiftSwaps } from "@/db/schema";
 import { dayOffDeadline, dayOffDeadlineInfo, dayOffQuota, dayOffTeam, loadDayOffs, maxOffPerDay, type DayOffKind } from "@/lib/dayoff";
-import { approversOf, teamOf } from "@/lib/approval";
+import { approversOf, rosterTeamOf } from "@/lib/approval";
 import { audit } from "@/lib/audit";
 import { isHR, requireUser, type CurrentUser } from "@/lib/auth";
 import { hrUserIds, notify, userIdsOfEmployees, type Notice } from "@/lib/notify";
@@ -17,11 +17,11 @@ import { fullName, withMsg } from "@/lib/util";
 const back = (fd: FormData, def: string) => String(fd.get("back") || def);
 const fail = (p: string, error: string): never => redirect(withMsg(p, { error }));
 
-/** พนักงานที่ผู้ใช้จัดเวรได้: HR = ทุกคน · หัวหน้า = ลูกทีม และเวรของตัวเอง */
+/** พนักงานที่ผู้ใช้จัดเวรได้: HR = ทุกคน · หัวหน้า = ลูกทีม เวรของตัวเอง และแผนก×สาขาที่ได้สิทธิ์จัดเวรเพิ่ม (roster_editors) */
 async function canManage(u: CurrentUser, employeeIds: number[]) {
   if (isHR(u)) return true;
   if (!u.employeeId || u.role === "employee") return false;
-  const team = new Set([...(await teamOf(u.employeeId)), u.employeeId]);
+  const team = new Set([...(await rosterTeamOf(u.employeeId)), u.employeeId]);
   return employeeIds.every((id) => team.has(id));
 }
 

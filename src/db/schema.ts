@@ -515,6 +515,28 @@ export const payrollLines = pgTable(
 );
 
 /* ---------------------------------- Audit --------------------------------- */
+/**
+ * สิทธิ์จัดตารางเวรเพิ่ม (นอกจากหัวหน้าแผนก/หัวหน้าโดยตรง): คนนี้ดูและจัดเวรของพนักงานแผนก department_id ที่สาขา branch_id ได้
+ * เช่น ผู้จัดการสาขาลาดพร้าว 71 จัดเวรการพยาบาลและวิชาชีพของสาขาตัวเอง (21 ธ.ค. 2569)
+ */
+export const rosterEditors = pgTable(
+  "roster_editors",
+  {
+    id: serial("id").primaryKey(),
+    employeeId: integer("employee_id")
+      .notNull()
+      .references(() => employees.id, { onDelete: "cascade" }),
+    branchId: integer("branch_id")
+      .notNull()
+      .references(() => branches.id, { onDelete: "cascade" }),
+    departmentId: integer("department_id")
+      .notNull()
+      .references(() => departments.id, { onDelete: "cascade" }),
+    createdAt: createdAt(),
+  },
+  (t) => [uniqueIndex("roster_editor_uq").on(t.employeeId, t.branchId, t.departmentId)],
+);
+
 export const auditLogs = pgTable("audit_logs", {
   id: serial("id").primaryKey(),
   userId: integer("user_id").references(() => users.id, { onDelete: "set null" }),

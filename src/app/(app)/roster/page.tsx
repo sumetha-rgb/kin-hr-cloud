@@ -6,7 +6,7 @@ import { departments, employees, holidays, positions, shiftSwaps, shifts } from 
 import { FilterBar, FilterSelect, StepNav } from "@/components/filter-bar";
 import { SubmitButton } from "@/components/submit-button";
 import { Badge, Flash, Input, PageHeader, SectionHeader } from "@/components/ui";
-import { approversOf, teamOf } from "@/lib/approval";
+import { approversOf, rosterGrantDepts, rosterTeamOf } from "@/lib/approval";
 import { isHR, requireUser } from "@/lib/auth";
 import { effectiveMode, loadRoster, MODE_LABEL, rosterCells, rosterCycle, shiftShort, shiftTone } from "@/lib/roster";
 import { addDays, bkkDateStr, eachDate, fmtDate, fmtMonth, isoWeekday, WEEKDAY_TH } from "@/lib/time";
@@ -43,8 +43,9 @@ export default async function RosterPage({
   const mobile = /Mobi|Android|iPhone|iPod/i.test((await headers()).get("user-agent") ?? "");
   const showTable = !mobile || sp.view === "table";
 
-  // หัวหน้า: ลูกทีม + เวรของตัวเอง
-  const team = hr ? null : u.employeeId ? [u.employeeId, ...(await teamOf(u.employeeId))] : [];
+  // หัวหน้า: ลูกทีม + เวรของตัวเอง + แผนก×สาขาที่ได้สิทธิ์จัดเวรเพิ่ม (เช่น ผู้จัดการสาขา)
+  const team = hr ? null : u.employeeId ? [u.employeeId, ...(await rosterTeamOf(u.employeeId))] : [];
+  const grantDepts = !hr && u.employeeId ? await rosterGrantDepts(u.employeeId) : [];
   const [empRows, allShifts, hol, depts] = await Promise.all([
     db
       .select({ e: employees, dept: departments.name, planning: departments.dayOffPlanning, simple: departments.dayOffSimple, pos: positions.name, noClock: positions.noClock })
@@ -55,7 +56,7 @@ export default async function RosterPage({
       .orderBy(asc(employees.departmentId), asc(employees.attendanceMode), asc(employees.positionId), asc(employees.code)),
     db.select().from(shifts).orderBy(asc(shifts.startTime), asc(shifts.code)),
     db.select().from(holidays),
-    hr ? db.select().from(departments).orderBy(asc(departments.name)) : Promise.resolve([]),
+    hr ? db.select({ id: departments.id, name: departments.name }).from(departments).orderBy(asc(departments.name)) : Promise.resolve(grantDepts),
   ]);
   // คนที่ไม่ต้องลงเวลา (เช่น ผู้จัดการ) ไม่ต้องจัดเวร
   const nonExempt = empRows.filter((x) => effectiveMode(x.e, x.noClock) !== "exempt");
@@ -201,7 +202,7 @@ export default async function RosterPage({
             </span>
           }
         />
-        {hr && (
+        {depts.length > 0 && (
           <FilterSelect param="dept" value={sp.dept ?? ""} label="แผนก" placeholder="ทุกแผนก" options={depts.map((d) => ({ value: d.id, label: d.name }))} className="min-w-44" />
         )}
       </FilterBar>

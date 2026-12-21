@@ -267,6 +267,13 @@
       "when": 1797835105149,
       "tag": "0037_kincare_signup_account",
       "breakpoints": true
+    },
+    {
+      "idx": 38,
+      "version": "7",
+      "when": 1797840519553,
+      "tag": "0038_dashing_iron_lad",
+      "breakpoints": true
     }
   ]
 }
