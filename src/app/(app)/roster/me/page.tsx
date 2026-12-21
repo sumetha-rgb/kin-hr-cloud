@@ -281,7 +281,20 @@ export default async function MyRoster({
         </section>
 
         <section id="team" className="min-w-0 scroll-mt-20 lg:col-start-2 lg:row-span-2 lg:row-start-1 lg:rounded-3xl lg:border lg:border-brand-200/70 lg:bg-white/60 lg:p-5">
-          <SectionHeader title="เวรของทั้งแผนก" subtitle="เลือกดูเป็นวัน สัปดาห์ หรือทั้งเดือน" />
+          <SectionHeader
+            title="เวรของทั้งแผนก"
+            subtitle="เลือกดูเป็นวัน สัปดาห์ หรือทั้งเดือน"
+            actions={
+              <a
+                href={`/roster/me/csv?ym=${cyc.ym}${deptId ? `&dept=${deptId}` : ""}`}
+                download
+                className="inline-flex items-center gap-1.5 rounded-xl border border-brand-200 bg-white px-3 py-1.5 text-sm font-medium text-brand-800 shadow-sm hover:bg-brand-50"
+              >
+                <Icon name="document" className="size-4" />
+                ดาวน์โหลด CSV
+              </a>
+            }
+          />
           <div className="mb-3 grid grid-cols-4 gap-1 rounded-2xl bg-brand-100/70 p-1" role="tablist">
             {(
               [

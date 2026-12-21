@@ -1,14 +1,15 @@
 import { asc, eq } from "drizzle-orm";
 import { db } from "@/db";
 import { employees, leaveTypes } from "@/db/schema";
-import { normRate, otOptionsOf, otPricer } from "@/lib/ot";
+import { otPricer } from "@/lib/ot";
+import { otDayKinds } from "@/lib/ot-day";
 import { getSettings } from "@/lib/payroll-run";
 import { OtEstimate } from "./ot-estimate";
 import { DateInput, TimeInput } from "@/components/date-time-input";
 import { SubmitButton } from "@/components/submit-button";
 import { Card, Checkbox, Field, Flash, Input, Select, Tabs, Textarea } from "@/components/ui";
 import { requireUser } from "@/lib/auth";
-import { bkkDateStr } from "@/lib/time";
+import { addDays, bkkDateStr } from "@/lib/time";
 import { holidayBalance, PH_CODE } from "@/lib/holiday-entitlement";
 import { createRequest } from "../actions";
 
@@ -19,22 +20,24 @@ export default async function NewRequest({ searchParams }: { searchParams: Promi
   const sp = await searchParams;
   if (!u.employeeId) return <p className="text-stone-500">บัญชีนี้ไม่ได้ผูกกับพนักงาน</p>;
   const type = sp.type === "ot" || sp.type === "time_correction" ? sp.type : "leave";
-  const [allLts, settings, [me], hb] = await Promise.all([
+  const today = bkkDateStr();
+  const [allLts, settings, [me], hb, dayKinds] = await Promise.all([
     db.select().from(leaveTypes).orderBy(asc(leaveTypes.id)),
     getSettings(),
-    db.select({ payType: employees.payType, baseSalary: employees.baseSalary, otPrices: employees.otPrices }).from(employees).where(eq(employees.id, u.employeeId)),
+    db
+      .select({ payType: employees.payType, baseSalary: employees.baseSalary, otPrices: employees.otPrices, otDayHours: employees.otDayHours })
+      .from(employees)
+      .where(eq(employees.id, u.employeeId)),
     holidayBalance(u.employeeId, Number(bkkDateStr().slice(0, 4))),
+    // วันทำงาน/วันหยุดของตัวเอง ย้อนหลัง 2 เดือน ล่วงหน้า 1 เดือน ให้หน้าฟอร์มบอกอัตรา OT ได้ทันที
+    type === "ot" ? otDayKinds(u.employeeId, addDays(today, -62), addDays(today, 31)) : Promise.resolve({}),
   ]);
   // ใช้สิทธิ์วันหยุดนักขัตฤกษ์ (PH): เฉพาะคนที่ได้สิทธิ์ตามจำนวน เลือกวันเอง
   const hasPH = hb?.mode === "quota" && hb.quota > 0;
   const lts = allLts.filter((l) => l.code !== PH_CODE || hasPH);
-  const otOpts = otOptionsOf(settings)
-    .filter((o) => o.enabled)
-    .map((o) => ({ ...o, rate: normRate(o.rate) }));
   // ราคา OT ต่อชั่วโมงของคนนี้ แยกตามอัตรา (ราคาที่ HR ตั้งเฉพาะคน หรือ ค่าจ้าง/ชม. × อัตรา)
   const pricer = me ? otPricer(me, settings) : null;
-  const prices = Object.fromEntries(otOpts.map((o) => [o.rate, pricer ? pricer.price(o.rate).toDecimalPlaces(2).toNumber() : 0]));
-  const today = bkkDateStr();
+  const prices = Object.fromEntries(["1.0", "1.5", "2.0", "3.0"].map((r) => [r, pricer ? pricer.price(r).toDecimalPlaces(2).toNumber() : 0]));
 
   return (
     <div className="max-w-xl">
@@ -92,15 +95,13 @@ export default async function NewRequest({ searchParams }: { searchParams: Promi
                   <Input type="number" name="otHours" step="0.5" min={0.5} max={16} required defaultValue={2} />
                 </Field>
               </div>
-              {/* ตัวเลือกและอัตรามาจากหน้า เงินเดือน > ตั้งค่า OT */}
-              <Field label="ทำ OT ช่วงไหน">
-                <Select
-                  name="otRate"
-                  defaultValue={otOpts.some((o) => o.rate === "1.5") ? "1.5" : otOpts[0]?.rate}
-                  options={otOpts.map((o) => ({ value: o.rate, label: `${o.label} (${Number(o.rate)} เท่า)` }))}
-                />
-              </Field>
-              {Object.values(prices).some((p) => p > 0) && <OtEstimate prices={prices} />}
+              {/* อัตราเลือกให้อัตโนมัติจากวันที่ (วันทำงาน 1.5 เท่า · วันหยุด 1/2 เท่า ส่วนเกินชม.ปกติ 3 เท่า) */}
+              <OtEstimate
+                prices={prices}
+                dayKinds={dayKinds}
+                payType={me?.payType ?? "monthly"}
+                dayHours={pricer ? pricer.dayHours.toNumber() : Number(settings.otHoursPerDay) || 8}
+              />
               <Field label="งานที่ทำ">
                 <Textarea name="reason" required />
               </Field>

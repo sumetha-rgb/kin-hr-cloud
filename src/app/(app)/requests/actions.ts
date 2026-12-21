@@ -15,7 +15,8 @@ import { parseForm, zBool, zDate, zTime } from "@/lib/form";
 import { hrUserIds, notify, userIdsOfEmployees } from "@/lib/notify";
 import { atBkk, eachDate, fmtDate } from "@/lib/time";
 import { REQUEST_TYPE_LABEL, withMsg } from "@/lib/util";
-import { normRate, otOptionsOf } from "@/lib/ot";
+import { otPricer, otSplit } from "@/lib/ot";
+import { otDayKinds } from "@/lib/ot-day";
 import { getSettings } from "@/lib/payroll-run";
 
 const fail = (p: string, error: string): never => redirect(withMsg(p, { error }));
@@ -32,7 +33,6 @@ const otSchema = z.object({
   type: z.literal("ot"),
   otDate: zDate,
   otHours: z.coerce.number().min(0.5).max(16),
-  otRate: z.string().regex(/^\d{1,2}(\.\d+)?$/, "อัตรา OT ไม่ถูกต้อง"),
   reason: z.string().min(1, "กรุณาระบุงานที่ทำ"),
 });
 const correctionSchema = z.object({
@@ -141,11 +141,16 @@ export async function createRequest(fd: FormData) {
     const r = parseForm(otSchema, fd);
     if (!r.ok) return fail(P, r.error);
     const v = r.data;
-    // อัตราต้องเป็นตัวเลือกที่ HR เปิดไว้ในหน้า ตั้งค่า OT
-    const rates = otOptionsOf(await getSettings()).filter((o) => o.enabled).map((o) => normRate(o.rate));
-    if (!rates.includes(normRate(v.otRate))) return fail(P, "ช่วงเวลา OT ที่เลือกถูกปิดไปแล้ว — เลือกใหม่อีกครั้ง");
-    v.otRate = normRate(v.otRate);
-    await db.insert(requests).values({ type: "ot", employeeId: empId, otDate: v.otDate, otHours: v.otHours.toFixed(2), otRate: v.otRate, reason: v.reason });
+    // อัตราเลือกให้อัตโนมัติจากวันที่ (วันทำงาน/วันหยุดตามกะ ตารางเวร วันหยุดบริษัท) — วันหยุดที่ทำเกินชั่วโมงปกติ แยกเป็น 2 คำขอ (ปกติ + 3 เท่า)
+    const [[me], settings, kinds] = await Promise.all([
+      db.select({ payType: employees.payType, baseSalary: employees.baseSalary, otDayHours: employees.otDayHours }).from(employees).where(eq(employees.id, empId)),
+      getSettings(),
+      otDayKinds(empId, v.otDate, v.otDate),
+    ]);
+    const kind = kinds[v.otDate];
+    if (!me || !kind) return fail(P, "วันที่นี้อยู่นอกช่วงที่เป็นพนักงาน");
+    const lines = otSplit(kind, v.otHours, me.payType, otPricer(me, settings).dayHours.toNumber());
+    await db.insert(requests).values(lines.map((l) => ({ type: "ot" as const, employeeId: empId, otDate: v.otDate, otHours: l.hours.toFixed(2), otRate: l.rate, reason: v.reason })));
   } else if (type === "time_correction") {
     const r = parseForm(correctionSchema, fd);
     if (!r.ok) return fail(P, r.error);

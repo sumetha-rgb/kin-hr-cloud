@@ -83,3 +83,27 @@ export function lineAmount(l: { unitPrice: Decimal.Value; qty: Decimal.Value; un
 /** ชั่วโมง OT ของบรรทัด (ใส่เป็นวัน → แปลงเป็นชั่วโมง) */
 export const lineHours = (l: { qty: Decimal.Value; unit: string; hoursPerDay?: Decimal.Value | null }) =>
   new Decimal(l.qty || 0).mul(l.unit === "d" ? new Decimal(l.hoursPerDay || 8) : 1);
+
+/** วันที่ทำ OT: work = วันทำงานตามกะ/ตารางเวร · off = วันหยุด (ไม่มีเวร หรือวันหยุดบริษัท) */
+export type OtDayKind = "work" | "off";
+
+/**
+ * แบ่งชั่วโมง OT เป็นอัตราตามพ.ร.บ.คุ้มครองแรงงาน (ม.61–63) — พนักงานกรอกแค่จำนวนชั่วโมง
+ * วันทำงาน: ทั้งหมด 1.5 เท่า
+ * วันหยุด: ไม่เกินชั่วโมงทำงานปกติ/วัน = 1 เท่า (รายเดือน) หรือ 2 เท่า (รายวัน) · ส่วนที่เกิน = 3 เท่า
+ */
+export function otSplit(kind: OtDayKind, hours: number, payType: "monthly" | "daily", dayHours: number): Array<{ rate: string; hours: number }> {
+  if (!(hours > 0)) return [];
+  if (kind === "work") return [{ rate: "1.5", hours }];
+  const normal = Math.min(hours, dayHours > 0 ? dayHours : 8);
+  const lines = [{ rate: payType === "daily" ? "2.0" : "1.0", hours: normal }];
+  if (hours > normal) lines.push({ rate: "3.0", hours: Math.round((hours - normal) * 100) / 100 });
+  return lines;
+}
+
+export const OT_RATE_TEXT: Record<string, string> = {
+  "1.5": "หลังเลิกงานในวันทำงาน",
+  "1.0": "ทำงานในวันหยุด (รายเดือน)",
+  "2.0": "ทำงานในวันหยุด (รายวัน)",
+  "3.0": "ทำเกินเวลาในวันหยุด",
+};
