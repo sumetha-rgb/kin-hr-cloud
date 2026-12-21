@@ -255,12 +255,43 @@ export async function rosterTeamOf(employeeId: number): Promise<number[]> {
     teamOf(employeeId),
     db.select({ branchId: rosterEditors.branchId, departmentId: rosterEditors.departmentId }).from(rosterEditors).where(eq(rosterEditors.employeeId, employeeId)),
   ]);
-  if (!grants.length) return team;
-  const extra = await db
-    .select({ id: employees.id })
-    .from(employees)
-    .where(and(ne(employees.id, employeeId), branchVisible, or(...grants.map((g) => and(eq(employees.branchId, g.branchId), eq(employees.departmentId, g.departmentId))))));
-  return [...new Set([...team, ...extra.map((r) => r.id)])];
+  const extra = grants.length
+    ? await db
+        .select({ id: employees.id })
+        .from(employees)
+        .where(and(ne(employees.id, employeeId), branchVisible, or(...grants.map((g) => and(eq(employees.branchId, g.branchId), eq(employees.departmentId, g.departmentId))))))
+    : [];
+  const ids = [...new Set([...team, ...extra.map((r) => r.id)])];
+  return [...new Set([...ids, ...(await dualFor(ids, employeeId))])];
+}
+
+/**
+ * ทำงานได้ทั้ง 2 ฝ่าย (employees.dual_team): คนแผนกการพยาบาลที่ติ๊กไว้ อยู่ในตารางเวรของแผนกวิชาชีพ (ทีมฟื้นฟู) ด้วย และกลับกัน
+ * แยกแผนกจากชื่อ: มีคำว่า "พยาบาล" = การพยาบาล · "วิชาชีพ" "ฟื้นฟู" "กายภาพ" = ทีมฟื้นฟู
+ */
+export type TeamSide = "nurse" | "rehab";
+export const deptSide = (name: string | null | undefined): TeamSide | null =>
+  !name ? null : /พยาบาล/.test(name) ? "nurse" : /วิชาชีพ|ฟื้นฟู|กายภาพ/.test(name) ? "rehab" : null;
+/** แผนกคู่ของแผนกนี้ (การพยาบาล ↔ วิชาชีพ) */
+export async function pairDeptIds(deptId: number): Promise<number[]> {
+  const all = await db.select({ id: departments.id, name: departments.name }).from(departments);
+  const side = deptSide(all.find((d) => d.id === deptId)?.name);
+  return side ? all.filter((d) => { const s = deptSide(d.name); return s && s !== side; }).map((d) => d.id) : [];
+}
+/** คนที่ติ๊ก 2 ฝ่าย ในแผนกคู่ของลูกทีม (สาขาเดียวกัน) · ให้หัวหน้าแผนกการพยาบาลเห็นคนวิชาชีพที่ติ๊กไว้ในตารางเวร และกลับกัน */
+async function dualFor(ids: number[], me: number): Promise<number[]> {
+  if (!ids.length) return [];
+  const [team, all] = await Promise.all([
+    db.select({ branchId: employees.branchId, departmentId: employees.departmentId }).from(employees).where(inArray(employees.id, ids)),
+    db.select({ id: departments.id, name: departments.name }).from(departments),
+  ]);
+  const sideOf = new Map(all.map((d) => [d.id, deptSide(d.name)]));
+  const want = new Set<string>();
+  for (const t of team) { const s = t.departmentId ? sideOf.get(t.departmentId) : null; if (s && t.branchId) want.add(`${t.branchId}|${s === "nurse" ? "rehab" : "nurse"}`); }
+  if (!want.size) return [];
+  const dual = await db.select({ id: employees.id, branchId: employees.branchId, departmentId: employees.departmentId }).from(employees)
+    .where(and(eq(employees.dualTeam, true), ne(employees.id, me), branchVisible));
+  return dual.filter((x) => x.branchId && x.departmentId && want.has(`${x.branchId}|${sideOf.get(x.departmentId)}`)).map((x) => x.id);
 }
 
 /** แผนกที่ผู้ใช้นี้ได้สิทธิ์จัดเวรเพิ่ม (ใช้ทำตัวกรองแผนกในหน้าจัดตารางเวร) */

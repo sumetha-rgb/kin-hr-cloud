@@ -1,12 +1,12 @@
-import { and, asc, eq, inArray } from "drizzle-orm";
+import { and, asc, eq, inArray, or } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { redirect } from "next/navigation";
 import { db } from "@/db";
 import { departments, employees, holidays, positions, shiftSwaps, shifts } from "@/db/schema";
 import { FilterBar, FilterSelect, StepNav } from "@/components/filter-bar";
 import { SubmitButton } from "@/components/submit-button";
-import { Badge, Flash, Input, PageHeader, SectionHeader } from "@/components/ui";
-import { approversOf, rosterGrantDepts, rosterTeamOf } from "@/lib/approval";
+import { Badge, Flash, Input, PageHeader, SectionHeader, Tabs } from "@/components/ui";
+import { approversOf, deptSide, pairDeptIds, rosterGrantDepts, rosterTeamOf } from "@/lib/approval";
 import { isHR, requireUser } from "@/lib/auth";
 import { effectiveMode, loadRoster, MODE_LABEL, rosterCells, rosterCycle, shiftShort, shiftTone } from "@/lib/roster";
 import { addDays, bkkDateStr, eachDate, fmtDate, fmtMonth, isoWeekday, WEEKDAY_TH } from "@/lib/time";
@@ -46,13 +46,16 @@ export default async function RosterPage({
   // หัวหน้า: ลูกทีม + เวรของตัวเอง + แผนก×สาขาที่ได้สิทธิ์จัดเวรเพิ่ม (เช่น ผู้จัดการสาขา)
   const team = hr ? null : u.employeeId ? [u.employeeId, ...(await rosterTeamOf(u.employeeId))] : [];
   const grantDepts = !hr && u.employeeId ? await rosterGrantDepts(u.employeeId) : [];
+  // เลือกแผนกการพยาบาล/วิชาชีพ = รวมคนแผนกคู่ที่ติ๊ก "ทำงานได้ทั้ง 2 ฝ่าย" ด้วย
+  const pairIds = deptId ? await pairDeptIds(deptId) : [];
+  const inDept = deptId ? (pairIds.length ? or(eq(employees.departmentId, deptId), and(eq(employees.dualTeam, true), inArray(employees.departmentId, pairIds))) : eq(employees.departmentId, deptId)) : undefined;
   const [empRows, allShifts, hol, depts] = await Promise.all([
     db
       .select({ e: employees, dept: departments.name, planning: departments.dayOffPlanning, simple: departments.dayOffSimple, pos: positions.name, noClock: positions.noClock })
       .from(employees)
       .leftJoin(departments, eq(employees.departmentId, departments.id))
       .leftJoin(positions, eq(employees.positionId, positions.id))
-      .where(and(activeStaff, team ? inArray(employees.id, team.length ? team : [-1]) : undefined, deptId ? eq(employees.departmentId, deptId) : undefined))
+      .where(and(activeStaff, team ? inArray(employees.id, team.length ? team : [-1]) : undefined, inDept))
       .orderBy(asc(employees.departmentId), asc(employees.attendanceMode), asc(employees.positionId), asc(employees.code)),
     db.select().from(shifts).orderBy(asc(shifts.startTime), asc(shifts.code)),
     db.select().from(holidays),
@@ -88,7 +91,7 @@ export default async function RosterPage({
   const rows = emps.map(({ e, dept, pos }) => ({
     id: e.id,
     name: e.nickname ? `${e.firstName} (${e.nickname})` : `${e.firstName} ${e.lastName}`,
-    sub: [pos ?? dept ?? "-", e.attendanceMode === "roster" ? MODE_LABEL.roster : null].filter(Boolean).join(" · "),
+    sub: [pos ?? dept ?? "-", e.attendanceMode === "roster" ? MODE_LABEL.roster : null, e.dualTeam ? "2 ฝ่าย" : null].filter(Boolean).join(" · "),
     cells: rosterCells(e, dates, roster, byId).map((c, i) => ({ ...c, off: offs.get(e.id)?.get(dates[i]) })),
   }));
   // วันหยุดที่พนักงานขอมาในรอบนี้ (รายคน)
@@ -189,6 +192,25 @@ export default async function RosterPage({
         </section>
       )}
 
+      {(() => {
+        // ช่องเลือกดูตาราง: ตารางการพยาบาล / ตารางกายภาพ (แผนกแรกของแต่ละฝ่าย ไม่นับแผนกตัวอย่าง)
+        const pick = (side: "nurse" | "rehab") => depts.find((d) => deptSide(d.name) === side && !d.name.startsWith("ตัวอย่าง"));
+        const n = pick("nurse"), r = pick("rehab");
+        if (!n || !r) return null;
+        const at = (id: number | null) => `?ym=${sp.ym ?? ""}${id ? `&dept=${id}` : ""}`;
+        return (
+          <div className="mb-3">
+            <Tabs
+              active={deptId === n.id ? "nurse" : deptId === r.id ? "rehab" : deptId ? "" : "all"}
+              items={[
+                { key: "all", label: "ทุกแผนก", href: at(null) },
+                { key: "nurse", label: "ตารางการพยาบาล", href: at(n.id) },
+                { key: "rehab", label: "ตารางกายภาพ", href: at(r.id) },
+              ]}
+            />
+          </div>
+        );
+      })()}
       <FilterBar>
         <StepNav
           prev={q(cyc.prev)}

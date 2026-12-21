@@ -274,6 +274,13 @@
       "when": 1797840519553,
       "tag": "0038_dashing_iron_lad",
       "breakpoints": true
+    },
+    {
+      "idx": 39,
+      "version": "7",
+      "when": 1797851406447,
+      "tag": "0039_dual_team",
+      "breakpoints": true
     }
   ]
 }

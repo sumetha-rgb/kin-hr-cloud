@@ -197,6 +197,8 @@ export const employees = pgTable(
     workDays: text("work_days"),
     // บัญชีทดสอบ — คำนวณเงินเดือนได้ตามปกติ แต่ไม่ออกในไฟล์โอนธนาคาร/ภ.ง.ด./ประกันสังคม
     isTest: boolean("is_test").notNull().default(false),
+    // ทำงานได้ทั้ง 2 ฝ่าย (การพยาบาล + ทีมฟื้นฟู/วิชาชีพ): อยู่ในตารางเวรของทั้งสองแผนก · KIN Care เปิดสิทธิ์ลงข้อมูลทั้งสองฝ่าย (21 ธ.ค. 2569)
+    dualTeam: boolean("dual_team").notNull().default(false),
     bankName: text("bank_name"),
     bankAccount: text("bank_account"),
     allowRemoteCheckin: boolean("allow_remote_checkin").notNull().default(false),

@@ -162,8 +162,9 @@ export async function EmployeeForm({ employee: e, suggestedCode }: { employee?: 
             </div>
           </div>
         </div>
-        <div className="mt-3">
+        <div className="mt-3 grid gap-2">
           <Checkbox name="allowRemoteCheckin" label="อนุญาตให้ลงเวลานอกสถานที่ (ไม่ต้องอยู่ในรัศมีสาขา เช่น ดูแลผู้ป่วยที่บ้าน)" defaultChecked={e?.allowRemoteCheckin ?? false} />
+          <Checkbox name="dualTeam" label="ทำงานได้ทั้ง 2 ฝ่าย (การพยาบาล + ทีมฟื้นฟู) — อยู่ในตารางเวรการพยาบาลและตารางกายภาพ · KIN Care ลงข้อมูลได้ทั้งสองฝ่าย" defaultChecked={e?.dualTeam ?? false} />
         </div>
       </Card>
 

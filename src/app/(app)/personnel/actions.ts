@@ -52,6 +52,8 @@ const employeeSchema = z.object({
   bankName: z.string().optional(),
   bankAccount: z.string().optional(),
   allowRemoteCheckin: zBool,
+  // ทำงานได้ทั้ง 2 ฝ่าย (การพยาบาล + ทีมฟื้นฟู) · ตารางเวรทั้งสองแผนก · KIN Care ลงข้อมูลได้ทั้งสองฝ่าย
+  dualTeam: zBool,
   lineId: z.string().max(60).optional(),
   address: z.string().max(500).optional(),
   // ที่อยู่แยกช่อง (ใช้ในสัญญาจ้าง)
