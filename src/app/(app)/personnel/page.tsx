@@ -3,7 +3,7 @@ import Link from "next/link";
 import { db } from "@/db";
 import { branches, departments, employeeLicenses, employeePhotos, employees, positions, users } from "@/db/schema";
 import { Avatar } from "@/components/avatar";
-import { Icon } from "@/components/icons";
+import { CsvIcon, Icon } from "@/components/icons";
 import { licenseStatus, type LicenseStatus } from "@/lib/license";
 import { Badge, DesktopOnly, Flash, Input, LinkButton, MobileCard, MobileList, PageHeader, Select, Table, btn } from "@/components/ui";
 import { requireRole } from "@/lib/auth";
@@ -92,7 +92,7 @@ export default async function PersonnelPage({ searchParams }: { searchParams: Pr
         actions={
           <>
             <a href={csvHref} download className={btn.secondary}>
-              ดาวน์โหลด CSV
+              <CsvIcon className="size-5" /> ดาวน์โหลด CSV
             </a>
             <LinkButton href="/personnel/licenses" variant="secondary">
               ใบอนุญาต / ใบรับรอง

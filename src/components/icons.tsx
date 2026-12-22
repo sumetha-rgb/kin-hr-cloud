@@ -67,3 +67,14 @@ export function Icon({ name, className = "size-5", strokeWidth = 1.8 }: { name: 
     </svg>
   );
 }
+
+/** ไอคอนไฟล์ CSV: แผ่นเอกสาร + ป้าย "CSV" สีเขียว (ใช้กับปุ่มดาวน์โหลด CSV) */
+export function CsvIcon({ className = "size-6" }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 24 24" className={cn("shrink-0 text-emerald-700", className)} fill="none" stroke="currentColor" strokeWidth={1.6} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+      <path d="M5 9.5V4a2 2 0 0 1 2-2h7l5 5v2.5M14 2v5h5M5 20.5a2 2 0 0 0 2 1.5h10a2 2 0 0 0 2-1.5" />
+      <rect x="1" y="10.5" width="22" height="9.5" rx="2" fill="currentColor" stroke="none" />
+      <path stroke="#fff" strokeWidth={1.4} d="M8 13.7a2.1 2.1 0 1 0 0 3.1M13.8 13.7c-.4-.4-.9-.6-1.5-.6-.9 0-1.6.4-1.6 1.1 0 1.5 3.3.8 3.3 2.2 0 .7-.7 1.1-1.7 1.1-.7 0-1.3-.2-1.7-.6M16.2 13.1l1.8 4.3 1.8-4.3" />
+    </svg>
+  );
+}

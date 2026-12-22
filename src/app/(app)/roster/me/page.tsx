@@ -6,7 +6,7 @@ import { departments, employees, holidays, positions, shiftSwaps, shifts } from 
 import { DateInput } from "@/components/date-time-input";
 import { EmployeePicker } from "@/components/employee-picker";
 import { FilterBar, StepNav } from "@/components/filter-bar";
-import { Icon } from "@/components/icons";
+import { CsvIcon, Icon } from "@/components/icons";
 import { SubmitButton } from "@/components/submit-button";
 import { Badge, Card, Field, Flash, Input, PageHeader, SectionHeader, Tabs } from "@/components/ui";
 import { inRosterDept, myRosterDept } from "@/lib/approval";
@@ -44,8 +44,6 @@ export default async function MyRoster({
     tv?: string;
     wk?: string;
     who?: string;
-    /** "1" = แสดงทุกคนในแผนก (ปกติแสดงเฉพาะคนที่มีเวรจัดไว้) */
-    all?: string;
     /** วันที่เวรเปลี่ยน (จากลิงก์ในแจ้งเตือน): "YYYY-MM-DD~เดิม D · ทำแทน นภา|…" */
     chg?: string;
   }>;
@@ -128,13 +126,10 @@ export default async function MyRoster({
     ...allRows[i],
     cells: withOff(e.id, weekDates, rosterCells(e, weekDates, roster, byId)),
   }));
-  // แสดงเฉพาะคนที่มีเวรจัดไว้ (หรือขอหยุด) ในรอบ/สัปดาห์นี้ + ตัวเอง ให้ดูง่าย · กด "ดูทุกคน" เห็นทั้งแผนก · ยังไม่มีใครถูกจัดเวรเลย = แสดงทุกคน
+  // แสดงเฉพาะคนที่มีเวรจัดไว้ (หรือขอหยุดดำ/เทา) ในรอบ/สัปดาห์นี้ — ใครยังไม่ได้จัดเวรไม่แสดง (ไฟล์ CSV ใช้กติกาเดียวกัน)
   const planned = new Set([...allRows, ...allWeekRows].filter((r) => r.cells.some((c) => c.assigned || c.off)).map((r) => r.id));
-  const hiddenCount = planned.size ? allRows.filter((r) => !planned.has(r.id) && r.id !== me.id).length : 0;
-  const showAll = sp.all === "1" || !hiddenCount;
-  const inView = (r: { id: number }) => showAll || planned.has(r.id) || r.id === me.id;
-  const gridRows = allRows.filter(inView);
-  const weekRows = allWeekRows.filter(inView);
+  const gridRows = allRows.filter((r) => planned.has(r.id));
+  const weekRows = allWeekRows.filter((r) => planned.has(r.id));
 
   // คนทำงานตามกะประจำ: วันนักขัตฤกษ์ = หยุด (คนทำงานตามตารางเวร ถ้าจัดเวรไว้ต้องมาทำงาน)
   const rosterMe = me.attendanceMode === "roster";
@@ -150,7 +145,7 @@ export default async function MyRoster({
   const myCount = myShifts.filter(Boolean).length;
 
   /** ลิงก์ที่คงค่าเดิมไว้ (undefined = ใช้ค่าเดิม · null = เอาออก) */
-  const q = (p: { dept?: string | null; ym?: string | null; day?: string | null; tv?: string | null; wk?: string | null; who?: string | null; all?: string | null; chg?: string | null }) => {
+  const q = (p: { dept?: string | null; ym?: string | null; day?: string | null; tv?: string | null; wk?: string | null; who?: string | null; chg?: string | null }) => {
     const cur: Record<string, string | undefined> = {
       ym: cyc.ym,
       dept: deptId && deptId !== me.departmentId ? String(deptId) : undefined,
@@ -158,7 +153,6 @@ export default async function MyRoster({
       tv: sp.tv,
       wk: sp.wk,
       who: sp.who,
-      all: sp.all === "1" ? "1" : undefined,
       chg: sp.chg,
     };
     const o = new URLSearchParams();
@@ -296,14 +290,14 @@ export default async function MyRoster({
         <section id="team" className="min-w-0 scroll-mt-20 lg:col-start-2 lg:row-span-2 lg:row-start-1 lg:rounded-3xl lg:border lg:border-brand-200/70 lg:bg-white/60 lg:p-5">
           <SectionHeader
             title={deptName ? `เวรของแผนก${deptName}` : "เวรของทั้งแผนก"}
-            subtitle="เลือกดูเป็นวัน สัปดาห์ หรือทั้งเดือน"
+            subtitle="แสดงเฉพาะคนที่จัดเวรแล้ว · เลือกดูเป็นวัน สัปดาห์ หรือทั้งเดือน"
             actions={
               <a
                 href={`/roster/me/csv?ym=${cyc.ym}${deptId ? `&dept=${deptId}` : ""}`}
                 download
                 className="inline-flex items-center gap-1.5 rounded-xl border border-brand-200 bg-white px-3 py-1.5 text-sm font-medium text-brand-800 shadow-sm hover:bg-brand-50"
               >
-                <Icon name="document" className="size-4" />
+                <CsvIcon />
                 ดาวน์โหลด CSV
               </a>
             }
@@ -330,13 +324,8 @@ export default async function MyRoster({
             ))}
           </div>
 
-          {hiddenCount > 0 && (
-            <p className="mb-3 flex flex-wrap items-center justify-between gap-x-3 gap-y-1 px-1 text-[13px] text-stone-600">
-              <span>{showAll ? `แสดงทุกคนในแผนก ${allRows.length} คน` : `แสดงเฉพาะคนที่จัดเวรแล้ว ${gridRows.length} คน`}</span>
-              <Link href={`${q({ all: showAll ? null : "1", who: null })}#team`} scroll={false} className="font-medium text-brand-700 underline-offset-4 hover:underline">
-                {showAll ? "ดูเฉพาะคนที่จัดเวรแล้ว" : `ดูทุกคน (${allRows.length})`}
-              </Link>
-            </p>
+          {gridRows.length === 0 && (
+            <p className="mb-3 rounded-2xl border border-brand-200/80 bg-white p-4 text-center text-sm text-stone-500">รอบนี้ยังไม่มีใครในแผนกถูกจัดเวร · จัดแล้วจะแสดงที่นี่</p>
           )}
 
           {who && (

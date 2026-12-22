@@ -5,9 +5,9 @@ import { inRosterDept, myRosterDept } from "@/lib/approval";
 import { getCurrentUser } from "@/lib/auth";
 import { csvResponse } from "@/lib/csv";
 import { dayOffMap, loadDayOffs } from "@/lib/dayoff";
-import { effectiveMode, loadRoster, rosterCells, rosterCycle, shiftShort } from "@/lib/roster";
+import { effectiveMode, loadRoster, rosterCells, rosterCycle } from "@/lib/roster";
 import { activeStaff } from "@/lib/scope";
-import { bkkDateStr, eachDate, isoWeekday, WEEKDAY_TH } from "@/lib/time";
+import { bkkDateStr, eachDate, fmtDate, isoWeekday, WEEKDAY_TH } from "@/lib/time";
 import { rosterName } from "@/lib/util";
 
 /**
@@ -44,11 +44,15 @@ export async function GET(req: Request) {
   const byId = new Map(allShifts.map((s) => [s.id, s]));
   const holiday = new Map(hol.map((h) => [h.date, h.name]));
 
-  const body = rows.map(({ e, pos }) => {
-    const cells = rosterCells(e, dates, roster, byId);
+  // เฉพาะคนที่จัดเวรแล้ว (หรือขอหยุดดำ/เทา) ในรอบนี้ — กติกาเดียวกับหน้า "ตารางเวร"
+  const planned = rows
+    .map((x) => ({ ...x, cells: rosterCells(x.e, dates, roster, byId) }))
+    .filter((x) => x.cells.some((c) => c.assigned) || offs.get(x.e.id)?.size);
+  const body = planned.map(({ e, pos, cells }) => {
     const off = offs.get(e.id);
     const out = cells.map((c, i) => {
-      if (c.shift) return shiftShort(c.shift);
+      // กะที่ไม่มีรหัส เขียนเวลาเต็ม — "09-18" Excel จะแปลงเป็นวันที่ 18-Sep
+      if (c.shift) return c.shift.code || `${c.shift.startTime}-${c.shift.endTime}`;
       const k = off?.get(dates[i]);
       return k === "must" ? "หยุด (ดำ)" : k === "prefer" ? "หยุด (เทา)" : "หยุด";
     });
@@ -56,9 +60,12 @@ export async function GET(req: Request) {
   });
   const perDay = dates.map((_, i) => body.filter((r) => !String(r[3 + i]).startsWith("หยุด")).length);
 
+  // "26 พ.ย." ไม่ใช่ "26/11" — Excel จะสลับวัน/เดือนเอง
+  const dayLabel = (d: string) => fmtDate(d).split(" ").slice(0, 2).join(" ");
+
   return csvResponse(`roster-${dept?.name ?? "dept"}-${cyc.ym}.csv`, [
-    [`ตารางเวร ${dept?.name ?? ""} รอบ ${cyc.start} ถึง ${cyc.end}`],
-    ["รหัส", "ชื่อ", "ตำแหน่ง", ...dates.map((d) => `${Number(d.slice(8))}/${Number(d.slice(5, 7))}`), "รวมวันทำงาน"],
+    [`ตารางเวร ${dept?.name ?? ""} รอบ ${fmtDate(cyc.start)} ถึง ${fmtDate(cyc.end)} (เฉพาะคนที่จัดเวรแล้ว ${planned.length} คน)`],
+    ["รหัส", "ชื่อ", "ตำแหน่ง", ...dates.map(dayLabel), "รวมวันทำงาน"],
     ["", "", "", ...dates.map((d) => WEEKDAY_TH[isoWeekday(d)] + (holiday.has(d) ? ` ${holiday.get(d)}` : "")), ""],
     ...body,
     ["", "จำนวนคนทำงาน", "", ...perDay, ""],
