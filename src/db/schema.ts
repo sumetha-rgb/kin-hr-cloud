@@ -547,6 +547,8 @@ export const sheetCodes = pgTable("sheet_codes", {
   code: text("code").primaryKey(),
   // ลายนิ้วมือของชื่อเจ้าของรหัสในชีต (หลายค่าได้ถ้าหลายแท็บสะกดต่างกัน) ใช้ตรวจว่ารหัสเดียวกันเป็นคนละคนหรือไม่
   nameHashes: text("name_hashes").array().notNull().default([]),
+  // แถวหายไปจากชีตเมื่อ (เช่น ลบคนลาออก) — ยังกันเลขไว้ ไม่นำกลับมาแจกใหม่ · null = ยังอยู่ในชีต
+  goneAt: timestamp("gone_at", { withTimezone: true }),
   createdAt: createdAt(),
 });
 

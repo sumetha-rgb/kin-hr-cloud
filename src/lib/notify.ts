@@ -74,6 +74,11 @@ export async function userIdsOfEmployees(employeeIds: number[]) {
   return new Map(rows.map((r) => [r.employeeId!, r.id]));
 }
 
+/** เฉพาะผู้ดูแลระบบ (เรื่องที่ HR แก้เองไม่ได้ เช่น การเชื่อมต่อ Google Sheet) */
+export async function adminUserIds() {
+  return (await db.select({ id: users.id }).from(users).where(and(eq(users.active, true), eq(users.role, "admin")))).map((r) => r.id);
+}
+
 /** HR และผู้ดูแลระบบทุกคน (ยกเว้นคนที่ระบุ) */
 export async function hrUserIds(exceptUserId?: number) {
   const rows = await db

@@ -1,0 +1,1 @@
+ALTER TABLE "sheet_codes" ADD COLUMN "gone_at" timestamp with time zone;

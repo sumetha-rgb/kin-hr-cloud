@@ -51,6 +51,7 @@ export const AUDIT_ACTION: Record<string, string> = {
   update_system: "แก้ไขการตั้งค่าระบบ",
   sheet_key: "สร้างกุญแจเชื่อมต่อ Google Sheet",
   sheet_disconnect: "เลิกเชื่อมต่อ Google Sheet",
+  sheet_release: "ปล่อยเลขรหัสพนักงานที่กันไว้",
   sheet_sync: "รับรหัสพนักงานจาก Google Sheet",
   announce: "ประกาศถึงพนักงาน",
   enable: "เปิดใช้งาน",

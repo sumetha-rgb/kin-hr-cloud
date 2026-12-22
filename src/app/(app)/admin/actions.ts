@@ -1,12 +1,12 @@
 "use server";
 
 import { TUTORIAL_KEYS, TUTORIAL_LABEL, youtubeId } from "@/lib/tutorial-videos";
-import { eq } from "drizzle-orm";
+import { and, eq, isNotNull } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import { db } from "@/db";
-import { companySettings, users } from "@/db/schema";
+import { companySettings, sheetCodes, users } from "@/db/schema";
 import { audit } from "@/lib/audit";
 import { requireRole } from "@/lib/auth";
 import { parseForm } from "@/lib/form";
@@ -106,7 +106,7 @@ export async function saveSignupCode(fd: FormData) {
 
 /** สร้างกุญแจให้ Google Sheet ส่งรหัสพนักงานเข้ามา — ตอบกุญแจกลับไปแสดงครั้งเดียว ในฐานข้อมูลเก็บเฉพาะ hash */
 export async function createSheetKey(): Promise<{ key?: string; error?: string }> {
-  const u = await requireRole("admin", "hr");
+  const u = await requireRole("admin");
   await getSettings(); // ให้มีแถว id=1 ก่อน
   const { key, hash } = newSheetKey();
   await db.update(companySettings).set({ sheetKeyHash: hash, updatedAt: new Date() }).where(eq(companySettings.id, 1));
@@ -114,9 +114,20 @@ export async function createSheetKey(): Promise<{ key?: string; error?: string }
   return { key };
 }
 
+/** ปล่อยเลขที่กันไว้ (หายจากชีตเพราะพิมพ์ผิด ไม่ใช่คนลาออก) ให้แจกใหม่ได้ */
+export async function releaseSheetCode(fd: FormData) {
+  const u = await requireRole("admin");
+  const code = String(fd.get("code") ?? "");
+  const [row] = await db.delete(sheetCodes).where(and(eq(sheetCodes.code, code), isNotNull(sheetCodes.goneAt))).returning({ code: sheetCodes.code });
+  if (!row) redirect(withMsg("/admin/settings", { error: "ไม่พบเลขนี้ หรือเลขกลับมาอยู่ในชีตแล้ว" }));
+  await audit(u.id, "sheet_release", "settings", 1, { code });
+  revalidatePath("/admin/settings");
+  redirect(withMsg("/admin/settings", { ok: `ปล่อยเลข ${code} แล้ว ระบบนำไปแจกใหม่ได้` }));
+}
+
 /** เลิกเชื่อมต่อ Google Sheet — กุญแจใช้ไม่ได้ทันที · รหัสที่เคยส่งมาแล้วยังเก็บไว้ข้ามเลขต่อ */
 export async function disconnectSheet() {
-  const u = await requireRole("admin", "hr");
+  const u = await requireRole("admin");
   await db.update(companySettings).set({ sheetKeyHash: null, updatedAt: new Date() }).where(eq(companySettings.id, 1));
   await audit(u.id, "sheet_disconnect", "settings", 1);
   revalidatePath("/admin/settings");

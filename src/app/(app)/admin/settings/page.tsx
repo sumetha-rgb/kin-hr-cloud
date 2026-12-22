@@ -6,21 +6,16 @@ import { LOCK_MAX, LOCK_MIN } from "@/lib/lockout";
 import { getSettings } from "@/lib/payroll-run";
 import { fmtDateLong, fmtDateTime } from "@/lib/time";
 import { DateInput } from "@/components/date-time-input";
-import { count } from "drizzle-orm";
-import { db } from "@/db";
-import { sheetCodes } from "@/db/schema";
-import { SHEET_STALE_DAYS, sheetConflicts } from "@/lib/sheet-codes";
-import { sheetScript } from "@/lib/sheet-script";
-import { SheetSync } from "./sheet-sync";
-import { clearAnnouncement, disconnectSheet, publishAnnouncement, saveAttendanceFrom, saveLoginSettings, saveSignupCode, saveTutorialVideos } from "../actions";
+import { requireRole } from "@/lib/auth";
+import { SheetCard } from "./sheet-card";
+import { clearAnnouncement, publishAnnouncement, saveAttendanceFrom, saveLoginSettings, saveSignupCode, saveTutorialVideos } from "../actions";
 import { TUTORIAL_KEYS, TUTORIAL_LABEL } from "@/lib/tutorial-videos";
 
 export const metadata = { title: "ดูแลระบบ · ตั้งค่าระบบ" };
 
 export default async function SystemSettings({ searchParams }: { searchParams: Promise<{ ok?: string; error?: string }> }) {
   const sp = await searchParams;
-  const [s, [sheet], conflicts] = await Promise.all([getSettings(), db.select({ n: count() }).from(sheetCodes), sheetConflicts()]);
-  const stale = !!s.sheetSyncedAt && Date.now() - s.sheetSyncedAt.getTime() > SHEET_STALE_DAYS * 86_400_000;
+  const [u, s] = await Promise.all([requireRole("admin", "hr"), getSettings()]);
   return (
     <div className="max-w-3xl">
       <Flash ok={sp.ok} error={sp.error} />
@@ -119,48 +114,8 @@ export default async function SystemSettings({ searchParams }: { searchParams: P
           </div>
         </Card>
 
-        <Card title="รหัสพนักงานจาก Google Sheet" subtitle="ชีตทะเบียนพนักงานส่งรหัสที่ใช้ไปแล้วมาให้ระบบเอง ทุกชั่วโมงและทันทีที่แก้ช่องรหัส คนสมัครใหม่จึงได้เลขที่ไม่ซ้ำทั้งใน HR และในชีต">
-          <div className="flex flex-wrap items-center gap-3 rounded-2xl border border-brand-100 bg-brand-50/60 p-3.5 text-sm text-brand-800">
-            <span className="min-w-0 flex-1">
-              {!s.sheetKeyHash ? (
-                <>
-                  <b>ยังไม่เชื่อมต่อ</b>
-                  {sheet.n > 0 && <> · ใช้รหัสจากชีตที่บันทึกไว้ {sheet.n} รหัส</>}
-                </>
-              ) : !s.sheetSyncedAt ? (
-                <>
-                  <b>สร้างกุญแจแล้ว</b> · รอชีตส่งรหัสครั้งแรก
-                </>
-              ) : (
-                <>
-                  <b className={stale ? "text-red-600" : undefined}>{stale ? `ชีตไม่ได้ส่งมาเกิน ${SHEET_STALE_DAYS} วัน` : "เชื่อมต่ออยู่"}</b> · {sheet.n} รหัส · ล่าสุด {fmtDateTime(s.sheetSyncedAt)}
-                </>
-              )}
-            </span>
-            {s.sheetKeyHash && (
-              <form action={disconnectSheet}>
-                <SubmitButton variant="secondary" confirm="เลิกเชื่อมต่อ Google Sheet? ชีตจะส่งรหัสเข้ามาไม่ได้จนกว่าจะสร้างกุญแจใหม่">
-                  เลิกเชื่อมต่อ
-                </SubmitButton>
-              </form>
-            )}
-          </div>
-          {conflicts.length > 0 && (
-            <div className="mt-3 rounded-2xl border border-red-200 bg-red-50 p-3.5 text-sm text-red-700">
-              <b>เลขซ้ำกับในชีต {conflicts.length} รหัส</b> ในชีตเป็นชื่ออื่น ให้แก้เลขในชีต หรือแก้ชื่อให้ตรงกัน
-              <ul className="mt-1">
-                {conflicts.map((c) => (
-                  <li key={c.id}>
-                    <Link href={`/personnel/${c.id}`} className="underline underline-offset-4">
-                      <span className="font-mono">{c.code}</span> · {c.name}
-                    </Link>
-                  </li>
-                ))}
-              </ul>
-            </div>
-          )}
-          <SheetSync script={sheetScript(`https://${process.env.VERCEL_PROJECT_PRODUCTION_URL ?? "kin-hr-cloud.vercel.app"}`)} connected={!!s.sheetKeyHash} />
-        </Card>
+        {/* กุญแจเชื่อมต่อชีต: ผู้ดูแลระบบเท่านั้น HR ไม่เห็น (action ใน ../actions ตรวจสิทธิ์ซ้ำ) */}
+        {u.role === "admin" && <SheetCard keySet={!!s.sheetKeyHash} syncedAt={s.sheetSyncedAt} />}
 
         <Card title="การเข้าสู่ระบบ">
           <div className="rounded-2xl border border-brand-100 bg-brand-50/60 p-4 text-sm text-brand-800">

@@ -22,7 +22,7 @@ import { pendingWithStage } from "./approval";
 import { PUNCH_PHOTO_DAYS } from "./device";
 import { loadAttendance } from "./attendance-data";
 import { LICENSE_REMIND_DAYS } from "./license";
-import { hrUserIds, notify, userIdsOfEmployees } from "./notify";
+import { adminUserIds, hrUserIds, notify, userIdsOfEmployees } from "./notify";
 import { SHEET_STALE_DAYS } from "./sheet-codes";
 import { ssoInDue, ssoOutDue } from "./tax-docs";
 import { addDays, bkkDateStr, fmtDate } from "./time";
@@ -38,7 +38,7 @@ const STALE_DAYS = 2;
  *  2) เตือนใบอนุญาต/ใบรับรองใกล้หมดอายุ (60 / 30 / 7 / วันหมดอายุ)
  *  3) เตือนพนักงานที่เมื่อวานสแกนเข้าแต่ไม่ได้สแกนออก ให้ขอแก้เวลา
  *  4) เตือน HR แจ้งเข้า/ออกประกันสังคม (เหลือ 7 / 3 วัน และวันครบกำหนด)
- *  5) เตือน HR เมื่อ Google Sheet ไม่ส่งรหัสพนักงานมาเกิน 2 วัน
+ *  5) เตือนผู้ดูแลระบบเมื่อ Google Sheet ไม่ส่งรหัสพนักงานมาเกิน 2 วัน
  * กันรันซ้ำ: จองวันที่ใน company_settings แบบอะตอมมิก — ถ้าวันนี้รันไปแล้วจะไม่ทำซ้ำ
  */
 export async function runDailyJobs(opts: { force?: boolean } = {}) {
@@ -98,7 +98,7 @@ export async function maybeRunDailyJobs() {
 async function remindSheetSync() {
   const [s] = await db.select({ hash: companySettings.sheetKeyHash, at: companySettings.sheetSyncedAt }).from(companySettings).where(eq(companySettings.id, 1));
   if (!s?.hash || !s.at || Date.now() - s.at.getTime() < SHEET_STALE_DAYS * 86_400_000) return;
-  await notify(await hrUserIds(), {
+  await notify(await adminUserIds(), {
     kind: "system",
     title: `Google Sheet ไม่ได้ส่งรหัสพนักงานมาเกิน ${SHEET_STALE_DAYS} วัน`,
     body: "รหัสของคนสมัครใหม่อาจซ้ำกับในชีต · เปิดชีตแล้วกดเมนู KIN HR → ส่งรหัสตอนนี้",

@@ -1,5 +1,5 @@
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
-import { and, eq, inArray, isNotNull } from "drizzle-orm";
+import { and, asc, eq, inArray, isNotNull, isNull } from "drizzle-orm";
 import { db } from "@/db";
 import { auditLogs, companySettings, employees, sheetCodes } from "@/db/schema";
 import { audit } from "./audit";
@@ -12,8 +12,11 @@ import { hrUserIds, notify } from "./notify";
  */
 export const SHEET_CODE = /^(?:[A-Za-z]+-)*[A-Za-z]*\d{7}$/;
 const HASH = /^[0-9a-f]{16}$/;
-/** ชีตไม่ส่งมานานเกินนี้ (วัน) → เตือน HR */
+/** ชีตไม่ส่งมานานเกินนี้ (วัน) → เตือนผู้ดูแลระบบ */
 export const SHEET_STALE_DAYS = 2;
+
+/** รหัสที่หายจากชีตภายในเวลานี้หลังพิมพ์ = พิมพ์ผิดแล้วแก้ → คืนเลข · นานกว่านี้ = เคยใช้จริง (คนลาออก) → กันเลขไว้ถาวร */
+const TYPO_MS = 24 * 3_600_000;
 
 const sha256 = (s: string) => createHash("sha256").update(s, "utf8").digest("hex");
 export const newSheetKey = () => {
@@ -64,7 +67,7 @@ export async function sheetConflicts(employeeIds?: number[]) {
     .from(employees)
     .where(and(inArray(employees.id, signed), isNotNull(employees.code)));
   if (!emps.length) return [];
-  const rows = await db.select().from(sheetCodes).where(inArray(sheetCodes.code, emps.map((e) => e.code!.toUpperCase())));
+  const rows = await db.select().from(sheetCodes).where(and(isNull(sheetCodes.goneAt), inArray(sheetCodes.code, emps.map((e) => e.code!.toUpperCase()))));
   const byCode = new Map(rows.map((r) => [r.code, r.nameHashes]));
   return emps
     .filter((e) => {
@@ -74,41 +77,70 @@ export async function sheetConflicts(employeeIds?: number[]) {
     .map((e) => ({ id: e.id, code: e.code!, name: `${e.firstName} ${e.lastName}` }));
 }
 
+type Stored = { code: string; nameHashes: string[]; createdAt: Date; goneAt: Date | null };
+/** เทียบของเดิมกับที่ชีตส่งมา (ไม่แตะฐานข้อมูล) · keep = หายจากชีตแต่กันเลขไว้ · free = พิมพ์ผิดแล้วแก้ คืนเลขได้ */
+export function diffSheet(stored: Stored[], rows: SheetRow[], now = Date.now()) {
+  const old = new Map(stored.map((r) => [r.code, r]));
+  const live = stored.filter((r) => !r.goneAt);
+  const seen = new Set(rows.map((r) => r.code));
+  const gone = live.filter((r) => !seen.has(r.code));
+  return {
+    had: live.length,
+    refused: !rows.length || (live.length > 20 && rows.length < live.length * 0.7),
+    added: rows.filter((r) => !old.has(r.code)),
+    updated: rows.filter((r) => {
+      const o = old.get(r.code);
+      return !!o && (!!o.goneAt || o.nameHashes.join() !== r.hashes.join());
+    }),
+    keep: gone.filter((r) => now - r.createdAt.getTime() >= TYPO_MS).map((r) => r.code),
+    free: gone.filter((r) => now - r.createdAt.getTime() < TYPO_MS).map((r) => r.code),
+  };
+}
+
 /** บันทึกเฉพาะส่วนที่ต่างจากเดิม · refused = จำนวนรหัสหายไปผิดปกติ (แท็บถูกลบ/หัวตารางเปลี่ยน) จึงไม่บันทึก */
 export async function applySheetRows(rows: SheetRow[]) {
-  const old = new Map((await db.select().from(sheetCodes)).map((r) => [r.code, r.nameHashes.join()]));
-  if (!rows.length || (old.size > 20 && rows.length < old.size * 0.7)) return { refused: true as const, had: old.size, got: rows.length };
+  const d = diffSheet(await db.select().from(sheetCodes), rows);
+  if (d.refused) return { refused: true as const, had: d.had, got: rows.length };
+  const added = d.added.length;
+  const removed = d.keep.length + d.free.length;
 
-  const seen = new Set(rows.map((r) => r.code));
-  const changed = rows.filter((r) => old.get(r.code) !== r.hashes.join());
-  const added = changed.filter((r) => !old.has(r.code)).length;
-  const gone = [...old.keys()].filter((c) => !seen.has(c));
-  for (const r of chunk(changed.filter((r) => !old.has(r.code)), 500))
+  for (const r of chunk(d.added, 500))
     await db.insert(sheetCodes).values(r.map((x) => ({ code: x.code, nameHashes: x.hashes }))).onConflictDoNothing();
-  for (const r of changed.filter((x) => old.has(x.code))) await db.update(sheetCodes).set({ nameHashes: r.hashes }).where(eq(sheetCodes.code, r.code));
-  if (gone.length) await db.delete(sheetCodes).where(inArray(sheetCodes.code, gone));
+  for (const r of d.updated) await db.update(sheetCodes).set({ nameHashes: r.hashes, goneAt: null }).where(eq(sheetCodes.code, r.code));
+  if (d.keep.length) await db.update(sheetCodes).set({ goneAt: new Date() }).where(inArray(sheetCodes.code, d.keep));
+  if (d.free.length) await db.delete(sheetCodes).where(inArray(sheetCodes.code, d.free));
   await db.update(companySettings).set({ sheetSyncedAt: new Date() }).where(eq(companySettings.id, 1));
 
   const conflicts = await sheetConflicts();
-  if (added || gone.length) await audit(null, "sheet_sync", "settings", 1, { added, removed: gone.length, total: rows.length });
+  if (added || removed) await audit(null, "sheet_sync", "settings", 1, { added, kept: d.keep, freed: d.free, total: rows.length });
   // แจ้งเฉพาะรหัสที่เพิ่งเปลี่ยนในรอบนี้ ไม่แจ้งซ้ำทุกชั่วโมง
-  const touched = new Set(changed.map((r) => r.code));
+  const touched = new Set([...d.added, ...d.updated].map((r) => r.code));
   const fresh = conflicts.filter((c) => touched.has(c.code.toUpperCase()));
   if (fresh.length)
     await notify(await hrUserIds(), {
       kind: "system",
       title: `รหัสพนักงานซ้ำกับใน Google Sheet ${fresh.length} รหัส`,
       body: fresh.map((c) => `${c.code} ใน HR คือ ${c.name} แต่ในชีตเป็นชื่ออื่น`).join("\n") + "\nแก้เลขในชีต หรือแก้ชื่อให้ตรงกัน",
-      href: "/admin/settings",
+      href: `/personnel/${fresh[0].id}`,
     });
-  return { refused: false as const, added, removed: gone.length, total: rows.length, conflicts };
+  return { refused: false as const, added, removed, total: rows.length, conflicts };
+}
+
+/** เลขที่หายจากชีตแต่ยังกันไว้ และไม่มีใน HR — ผู้ดูแลระบบปล่อยเลขได้ถ้าเป็นการพิมพ์ผิด */
+export async function heldCodes() {
+  const [held, emps] = await Promise.all([
+    db.select({ code: sheetCodes.code, goneAt: sheetCodes.goneAt }).from(sheetCodes).where(isNotNull(sheetCodes.goneAt)).orderBy(asc(sheetCodes.code)),
+    db.select({ code: employees.code }).from(employees).where(isNotNull(employees.code)),
+  ]);
+  const inHr = new Set(emps.map((e) => e.code!.toUpperCase()));
+  return held.filter((h) => !inHr.has(h.code));
 }
 
 /** รหัสใน HR ที่ยังไม่มีในชีต (เช่น เพิ่งสมัครผ่านเว็บ) */
 export async function notInSheet() {
   const [emps, rows] = await Promise.all([
     db.select({ code: employees.code }).from(employees).where(and(isNotNull(employees.code), eq(employees.isTest, false))),
-    db.select({ code: sheetCodes.code }).from(sheetCodes),
+    db.select({ code: sheetCodes.code }).from(sheetCodes).where(isNull(sheetCodes.goneAt)),
   ]);
   const has = new Set(rows.map((r) => r.code));
   return emps.map((e) => e.code!).filter((c) => SHEET_CODE.test(c) && !has.has(c.toUpperCase())).sort();

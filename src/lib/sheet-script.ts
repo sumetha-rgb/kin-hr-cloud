@@ -1,4 +1,4 @@
-/** สคริปต์ที่ HR คัดลอกไปวางใน Google Sheet (ส่วนขยาย → Apps Script) · ไม่มีกุญแจอยู่ในสคริปต์ */
+/** สคริปต์ที่ HR คัดลอกไปวางใน Google Sheet (ส่วนขยาย → Apps Script) · ไม่มีกุญแจอยู่ในสคริปต์ · ห้ามใช้หมายเหตุแบบ // เพราะบางเครื่องวางแล้วรวมเป็นบรรทัดเดียว โค้ดที่เหลือจะไม่ทำงาน */
 export const sheetScript = (origin: string) => String.raw`/**
  * KIN HR: ส่งรหัสพนักงานที่มีในชีตนี้ไปให้ระบบ HR เพื่อไม่ให้ออกรหัสซ้ำ
  * ส่งเฉพาะรหัสพนักงาน กับรหัสย่อของชื่อไว้ตรวจว่าเป็นคนเดียวกัน ไม่ส่งชื่อ เลขบัตร เบอร์โทร หรือเลขบัญชี
@@ -36,7 +36,7 @@ function syncNow() {
 
 function syncHourly() { sync_(); }
 
-// แก้ช่องรหัสหรือชื่อ = ส่งทันที · แก้ช่องอื่นไม่ทำอะไร
+/* แก้ช่องรหัสหรือชื่อ = ส่งทันที · แก้ช่องอื่นไม่ทำอะไร */
 function syncOnEdit(e) {
   if (!e || !e.range) return;
   var sh = e.range.getSheet();
@@ -47,7 +47,7 @@ function syncOnEdit(e) {
   if ((a <= h.code && h.code <= b) || (a <= h.name && h.name <= b)) sync_();
 }
 
-// หาหัวคอลัมน์ "รหัสพนักงาน" ใน 30 แถวแรกของแท็บ
+/* หาหัวคอลัมน์ "รหัสพนักงาน" ใน 30 แถวแรกของแท็บ */
 function header_(sh) {
   var rows = Math.min(30, sh.getLastRow()), cols = Math.min(30, sh.getLastColumn());
   if (!rows || !cols) return null;
@@ -114,7 +114,7 @@ function sync_() {
   return r;
 }
 
-// เขียนแท็บ "รหัสถัดไป (KIN HR)" ใหม่ทั้งแท็บ ไม่แตะแท็บอื่น
+/* เขียนแท็บ "รหัสถัดไป (KIN HR)" ใหม่ทั้งแท็บ ไม่แตะแท็บอื่น */
 function show_(r) {
   var ss = SpreadsheetApp.getActive();
   var sh = ss.getSheetByName(OUT) || ss.insertSheet(OUT, ss.getSheets().length);
