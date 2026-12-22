@@ -1,6 +1,7 @@
 "use client";
 
-import { useActionState, useState } from "react";
+import { useRouter } from "next/navigation";
+import { useActionState, useEffect, useState } from "react";
 import { useFormStatus } from "react-dom";
 import { DateInput } from "@/components/date-time-input";
 import { Icon } from "@/components/icons";
@@ -19,6 +20,18 @@ export function SignupForm({ depts, branches }: { depts: Dept[]; branches: Array
   const [posId, setPosId] = useState(v.positionId ?? "");
   const dept = depts.find((d) => String(d.id) === deptId);
   const code = dept?.positions.find((p) => String(p.id) === posId)?.code;
+
+  // HR เพิ่มคนในชีตหรือมีคนอื่นสมัครไปก่อนระหว่างกรอก → เลขบนหน้าจอเลื่อนเป็นเลขถัดไปเอง (ข้อมูลที่กรอกไว้ไม่หาย) · ปิดหน้าจอไว้ไม่ดึง
+  const router = useRouter();
+  useEffect(() => {
+    const refresh = () => document.visibilityState === "visible" && router.refresh();
+    const t = setInterval(refresh, 30_000);
+    document.addEventListener("visibilitychange", refresh);
+    return () => {
+      clearInterval(t);
+      document.removeEventListener("visibilitychange", refresh);
+    };
+  }, [router]);
 
   return (
     // key ใหม่ทุกครั้งที่ส่ง: ช่องที่กรอกไว้กลับมาครบ (ค่าจากเซิร์ฟเวอร์) เมื่อมีข้อผิดพลาด
@@ -87,7 +100,7 @@ export function SignupForm({ depts, branches }: { depts: Dept[]; branches: Array
             {code ? <span className="font-mono text-[17px] font-semibold tracking-wide text-brand-900">{code}</span> : <span className="text-sm text-stone-400">เลือกแผนกและตำแหน่งก่อน</span>}
             <span className="ml-auto shrink-0 rounded-full bg-white px-2 py-0.5 text-xs text-stone-500 ring-1 ring-brand-100">ระบบออกให้</span>
           </div>
-          <p className="mt-1 text-xs text-stone-500">รันต่อจากรหัสล่าสุดของตำแหน่งนี้ · แก้เองไม่ได้ · ใช้รหัสนี้เข้าสู่ระบบ KIN HR</p>
+          <p className="mt-1 text-xs text-stone-500">รันต่อจากรหัสล่าสุดของตำแหน่งนี้ · ถ้ามีคนได้เลขนี้ไปก่อน ระบบจะเลื่อนเป็นเลขถัดไปให้ · แก้เองไม่ได้</p>
         </div>
 
         <Field label="สาขาที่ทำงาน" className="mt-4">

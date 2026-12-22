@@ -12,6 +12,7 @@ import { requireRole } from "@/lib/auth";
 import { parseForm } from "@/lib/form";
 import { notify } from "@/lib/notify";
 import { getSettings } from "@/lib/payroll-run";
+import { newSheetKey } from "@/lib/sheet-codes";
 import { withMsg } from "@/lib/util";
 
 const back = (fd: FormData, fallback: string) => {
@@ -101,6 +102,25 @@ export async function saveSignupCode(fd: FormData) {
   revalidatePath("/login");
   revalidatePath("/signup");
   redirect(withMsg(P, { ok: open ? "เปิดรับสมัครใช้งานแล้ว พนักงานกดปุ่ม สมัครใช้งาน ที่หน้าเข้าสู่ระบบได้เลย" : "ปิดรับสมัครใช้งานแล้ว" }));
+}
+
+/** สร้างกุญแจให้ Google Sheet ส่งรหัสพนักงานเข้ามา — ตอบกุญแจกลับไปแสดงครั้งเดียว ในฐานข้อมูลเก็บเฉพาะ hash */
+export async function createSheetKey(): Promise<{ key?: string; error?: string }> {
+  const u = await requireRole("admin", "hr");
+  await getSettings(); // ให้มีแถว id=1 ก่อน
+  const { key, hash } = newSheetKey();
+  await db.update(companySettings).set({ sheetKeyHash: hash, updatedAt: new Date() }).where(eq(companySettings.id, 1));
+  await audit(u.id, "sheet_key", "settings", 1);
+  return { key };
+}
+
+/** เลิกเชื่อมต่อ Google Sheet — กุญแจใช้ไม่ได้ทันที · รหัสที่เคยส่งมาแล้วยังเก็บไว้ข้ามเลขต่อ */
+export async function disconnectSheet() {
+  const u = await requireRole("admin", "hr");
+  await db.update(companySettings).set({ sheetKeyHash: null, updatedAt: new Date() }).where(eq(companySettings.id, 1));
+  await audit(u.id, "sheet_disconnect", "settings", 1);
+  revalidatePath("/admin/settings");
+  redirect(withMsg("/admin/settings", { ok: "เลิกเชื่อมต่อ Google Sheet แล้ว" }));
 }
 
 export async function saveLoginSettings(fd: FormData) {

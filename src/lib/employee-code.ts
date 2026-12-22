@@ -1,11 +1,12 @@
-import { and, eq, isNotNull } from "drizzle-orm";
+import { isNotNull } from "drizzle-orm";
 import { db } from "@/db";
-import { employees, users } from "@/db/schema";
+import { departments, employees, sheetCodes, users } from "@/db/schema";
 
 /**
  * รหัสพนักงานรันต่อตามระบบเดิม: [คำนำหน้า-]ปป แผนก ลำดับ เช่น PT-6901050 = Part Time · ปี 69 · แผนก 01 · คนที่ 50
  *  แบบรหัสของตำแหน่ง = แบบที่คนตำแหน่งเดียวกันใช้มากที่สุด (คำนำหน้า + เลขแผนก) · ไม่มีใคร = ของแผนก
  *  ปี = พ.ศ. ปัจจุบัน 2 หลักท้าย · ลำดับ = ลำดับสูงสุดของแบบเดียวกันในปีนี้ + 1 (ปีใหม่เริ่ม 001)
+ *  นับทั้งรหัสใน HR และรหัสใน Google Sheet ทะเบียนพนักงาน (sheet_codes) — เลขที่ใช้แล้วที่ใดที่หนึ่งจะถูกข้าม
  */
 const PARTS = /^([A-Za-z]*-?)(\d{2})(\d{2})(\d{3})$/;
 type Row = { code: string; positionId: number | null; departmentId: number | null };
@@ -25,23 +26,31 @@ function commonPattern(rows: Row[]): Pattern | null {
   return { prefix, dept };
 }
 
+/** RE-6901005 ในชีต = เลขเดิม 6901005 ที่เคยใช้แล้ว */
+const baseCode = (code: string) => code.replace(/^RE-/i, "");
+
 /** รหัสถัดไปของแต่ละตำแหน่ง (ใช้แสดงในหน้าสมัคร และตอนบันทึกจริง) · taken = รหัสที่มีอยู่แล้วทั้งหมด (ตัวเล็ก) */
 export async function loadCodeBook() {
-  const all = (await db
-    .select({ code: employees.code, positionId: employees.positionId, departmentId: employees.departmentId, isTest: employees.isTest })
-    .from(employees)
-    .where(isNotNull(employees.code))) as (Row & { isTest: boolean })[];
+  const [rows, usernames, sheet, depts] = await Promise.all([
+    db
+      .select({ code: employees.code, positionId: employees.positionId, departmentId: employees.departmentId, isTest: employees.isTest })
+      .from(employees)
+      .where(isNotNull(employees.code)),
+    db.select({ u: users.username }).from(users),
+    db.select({ code: sheetCodes.code }).from(sheetCodes),
+    db.select({ id: departments.id, name: departments.name }).from(departments),
+  ]);
+  const all = rows as (Row & { isTest: boolean })[];
   const real = all.filter((r) => !r.isTest);
-  const usernames = await db.select({ u: users.username }).from(users);
-  const taken = new Set([...all.map((r) => r.code.toLowerCase()), ...usernames.map((x) => x.u.toLowerCase())]);
+  const used = [...all.map((r) => r.code), ...sheet.flatMap((r) => [r.code, baseCode(r.code)])];
+  const taken = new Set([...used, ...usernames.map((x) => x.u)].map((c) => c.toLowerCase()));
   const yy = yearBE();
 
-  const next = (positionId: number, departmentId: number): string => {
-    const pat = commonPattern(real.filter((r) => r.positionId === positionId)) ?? commonPattern(real.filter((r) => r.departmentId === departmentId)) ?? { prefix: "", dept: "00" };
+  const nextOf = (pat: Pattern): string => {
     let max = 0;
-    for (const r of all) {
-      const m = PARTS.exec(r.code);
-      if (m && m[1] === pat.prefix && m[2] === yy && m[3] === pat.dept) max = Math.max(max, Number(m[4]));
+    for (const code of used) {
+      const m = PARTS.exec(code);
+      if (m && m[1].toUpperCase() === pat.prefix.toUpperCase() && m[2] === yy && m[3] === pat.dept) max = Math.max(max, Number(m[4]));
     }
     for (let n = max + 1; n < 1000; n++) {
       const code = `${pat.prefix}${yy}${pat.dept}${String(n).padStart(3, "0")}`;
@@ -49,17 +58,34 @@ export async function loadCodeBook() {
     }
     throw new Error("cannot allocate employee code");
   };
-  return { next };
+
+  const next = (positionId: number, departmentId: number) =>
+    nextOf(commonPattern(real.filter((r) => r.positionId === positionId)) ?? commonPattern(real.filter((r) => r.departmentId === departmentId)) ?? { prefix: "", dept: "00" });
+
+  /** รหัสถัดไปของทุกแบบที่พนักงานใน HR ใช้อยู่ พร้อมชื่อแผนก (ส่งกลับไปแสดงในชีต) */
+  const nextAll = () => {
+    const pats = new Map<string, Pattern & { rows: Row[] }>();
+    for (const r of real) {
+      const m = PARTS.exec(r.code);
+      if (!m) continue;
+      const k = `${m[1]}|${m[3]}`;
+      if (!pats.has(k)) pats.set(k, { prefix: m[1], dept: m[3], rows: [] });
+      pats.get(k)!.rows.push(r);
+    }
+    const deptName = new Map(depts.map((d) => [d.id, d.name]));
+    return [...pats.values()]
+      .map((p) => {
+        const count = new Map<number, number>();
+        for (const r of p.rows) if (r.departmentId) count.set(r.departmentId, (count.get(r.departmentId) ?? 0) + 1);
+        const top = [...count.entries()].sort((a, b) => b[1] - a[1])[0]?.[0];
+        return { code: nextOf(p), pattern: `${p.prefix}${yy}${p.dept}`, department: (top && deptName.get(top)) || "" };
+      })
+      .sort((a, b) => a.pattern.localeCompare(b.pattern));
+  };
+  return { next, nextAll };
 }
 
 /** รหัสถัดไปของตำแหน่งนี้ (ตรวจซ้ำกับรหัสพนักงานและชื่อผู้ใช้ทั้งหมดแล้ว) */
 export async function nextEmployeeCode(positionId: number, departmentId: number) {
   return (await loadCodeBook()).next(positionId, departmentId);
-}
-
-/** ยังไม่มีใครใช้รหัสนี้ (กันชนกันตอนสมัครพร้อมกัน) */
-export async function codeFree(code: string) {
-  const [e] = await db.select({ id: employees.id }).from(employees).where(eq(employees.code, code));
-  const [u] = await db.select({ id: users.id }).from(users).where(and(eq(users.username, code.toLowerCase())));
-  return !e && !u;
 }

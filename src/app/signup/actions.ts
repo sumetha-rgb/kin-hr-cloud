@@ -6,7 +6,7 @@ import { redirect } from "next/navigation";
 import { db } from "@/db";
 import { auditLogs, branches, companySettings, departments, employees, positions, users } from "@/db/schema";
 import { audit } from "@/lib/audit";
-import { codeFree, nextEmployeeCode } from "@/lib/employee-code";
+import { nextEmployeeCode } from "@/lib/employee-code";
 import { hrUserIds, notify } from "@/lib/notify";
 import { createSession } from "@/lib/session";
 import { bkkDateStr } from "@/lib/time";
@@ -104,46 +104,55 @@ export async function signup(prev: SignupState, fd: FormData): Promise<SignupSta
   if (dup) return bad("เลขบัตรประชาชนนี้มีในระบบแล้ว — ถ้าลืมรหัสผ่าน ติดต่อฝ่ายบุคคล");
 
   const d = await defaultsFor(positionId, departmentId);
-  // รหัสพนักงานรันต่อตามระบบ (lib/employee-code) · ตรวจซ้ำอีกครั้งกันสมัครพร้อมกัน
-  let code = await nextEmployeeCode(positionId, departmentId);
-  if (!(await codeFree(code))) code = await nextEmployeeCode(positionId, departmentId);
   const opt = (x: string) => x || null;
-  const [emp] = await db
-    .insert(employees)
-    .values({
-      code,
-      prefix: opt(v.prefix),
-      firstName: v.firstName,
-      lastName: v.lastName,
-      nickname: v.nickname,
-      nationalId: nid,
-      phone,
-      email: v.email.toLowerCase(),
-      birthDate: opt(v.birthDate),
-      startDate: bkkDateStr(),
-      status: "probation",
-      branchId,
-      departmentId,
-      positionId,
-      shiftId: d.shiftId,
-      payType: d.payType,
-      attendanceMode: d.mode,
-      lineId: opt(v.lineId),
-      emergencyName: v.emergencyName,
-      emergencyPhone: v.emergencyPhone,
-      address: opt(v.address),
-      addrNo: opt(v.addrNo),
-      addrMoo: opt(v.addrMoo),
-      addrVillage: opt(v.addrVillage),
-      addrSoi: opt(v.addrSoi),
-      addrRoad: opt(v.addrRoad),
-      addrSubdistrict: opt(v.addrSubdistrict),
-      addrDistrict: opt(v.addrDistrict),
-      addrProvince: opt(v.addrProvince),
-      addrZip: opt(v.addrZip),
-      bio: opt(v.bio),
-    })
-    .returning({ id: employees.id });
+  const insertWith = async (code: string) => {
+    const [row] = await db
+      .insert(employees)
+      .values({
+        code,
+        prefix: opt(v.prefix),
+        firstName: v.firstName,
+        lastName: v.lastName,
+        nickname: v.nickname,
+        nationalId: nid,
+        phone,
+        email: v.email.toLowerCase(),
+        birthDate: opt(v.birthDate),
+        startDate: bkkDateStr(),
+        status: "probation",
+        branchId,
+        departmentId,
+        positionId,
+        shiftId: d.shiftId,
+        payType: d.payType,
+        attendanceMode: d.mode,
+        lineId: opt(v.lineId),
+        emergencyName: v.emergencyName,
+        emergencyPhone: v.emergencyPhone,
+        address: opt(v.address),
+        addrNo: opt(v.addrNo),
+        addrMoo: opt(v.addrMoo),
+        addrVillage: opt(v.addrVillage),
+        addrSoi: opt(v.addrSoi),
+        addrRoad: opt(v.addrRoad),
+        addrSubdistrict: opt(v.addrSubdistrict),
+        addrDistrict: opt(v.addrDistrict),
+        addrProvince: opt(v.addrProvince),
+        addrZip: opt(v.addrZip),
+        bio: opt(v.bio),
+      })
+      .onConflictDoNothing({ target: employees.code })
+      .returning({ id: employees.id });
+    return row;
+  };
+  // รหัสพนักงานรันต่อจากเลขล่าสุดของ HR และ Google Sheet (lib/employee-code) · มีคนได้เลขนี้ไปก่อน (สมัครพร้อมกัน) → ใช้เลขถัดไป
+  let code = "";
+  let emp: { id: number } | undefined;
+  for (let i = 0; i < 5 && !emp; i++) {
+    code = await nextEmployeeCode(positionId, departmentId);
+    emp = await insertWith(code);
+  }
+  if (!emp) return bad("มีคนสมัครพร้อมกันหลายคน กรุณากดสมัครอีกครั้ง");
   const [user] = await db
     .insert(users)
     .values({ username: code.toLowerCase(), passwordHash: await bcrypt.hash(password, 12), role: "employee", employeeId: emp.id, active: true, mustChangePassword: false })

@@ -44,7 +44,7 @@ export default async function MyRoster({
     tv?: string;
     wk?: string;
     who?: string;
-    /** "1" = แสดงทุกคนตามเวร · ไม่มี = เฉพาะเวรของฉัน (ค่าเริ่มต้น) */
+    /** "1" = แสดงทั้งหมด (ทุกคนในแผนก) · ไม่มี = เฉพาะเวรของฉัน (ค่าเริ่มต้น) */
     all?: string;
     /** วันที่เวรเปลี่ยน (จากลิงก์ในแจ้งเตือน): "YYYY-MM-DD~เดิม D · ทำแทน นภา|…" */
     chg?: string;
@@ -133,10 +133,12 @@ export default async function MyRoster({
   }));
   // แสดงเฉพาะคนที่มีเวรจัดไว้ (หรือขอหยุดดำ/เทา) ในรอบ/สัปดาห์นี้ — ใครยังไม่ได้จัดเวรไม่แสดง (ไฟล์ CSV ใช้กติกาเดียวกัน)
   const planned = new Set([...allRows, ...allWeekRows].filter((r) => r.cells.some((c) => c.assigned || c.off)).map((r) => r.id));
-  const gridRows = allRows.filter((r) => planned.has(r.id));
-  const weekRows = allWeekRows.filter((r) => planned.has(r.id));
+  // ชื่อตัวเองอยู่แถวบนสุดเสมอ ที่เหลือเรียงตามเดิม
+  const meFirst = <T extends { id: number }>(rows: T[]) => [...rows.filter((r) => r.id === me.id), ...rows.filter((r) => r.id !== me.id)];
+  const gridRows = meFirst(allRows.filter((r) => planned.has(r.id)));
+  const weekRows = meFirst(allWeekRows.filter((r) => planned.has(r.id)));
 
-  // เปิดมาเห็นเฉพาะเวรของตัวเองก่อน · กดปุ่ม "แสดงทุกคนตามเวร" จึงเห็นทั้งแผนก
+  // เปิดมาเห็นเฉพาะเวรของตัวเองก่อน · กดปุ่ม "แสดงทั้งหมด" จึงเห็นทั้งแผนก
   const all = sp.all === "1";
   const viewRows = all ? gridRows : gridRows.filter((r) => r.id === me.id);
   const viewWeek = all ? weekRows : weekRows.filter((r) => r.id === me.id);
@@ -180,6 +182,28 @@ export default async function MyRoster({
   const whoHref = (d: string) => `${q({ day: d, tv: "day", who: null, all: "1" })}#team`;
   const nameHref = (id: number) => `${q({ who: String(id) })}#team`;
   const perDay = dates.map((_, i) => gridRows.filter((r) => r.cells[i]?.shift).length);
+  // ปุ่มสลับ: แค่ของตัวเอง / ทั้งหมด (ใช้ทั้งด้านบนและหัวตารางสัปดาห์)
+  const scopeToggle = (
+    <div className="inline-grid w-full grid-cols-2 gap-1 rounded-2xl border border-brand-200 bg-white p-1 sm:w-auto" role="group" aria-label="เลือกว่าจะแสดงเวรของใคร">
+      {(
+        [
+          [false, "calendar", "แสดงแค่ของฉัน"],
+          [true, "people", `แสดงทั้งหมด (${gridRows.length} คน)`],
+        ] as const
+      ).map(([on, icon, label]) => (
+        <Link
+          key={label}
+          href={`${q({ all: on ? "1" : null, who: null })}#team`}
+          scroll={false}
+          aria-current={all === on ? "true" : undefined}
+          className={cn("inline-flex items-center justify-center gap-1.5 rounded-xl px-3 py-2 text-[13px] font-medium whitespace-nowrap transition", all === on ? "bg-brand-700 text-white" : "text-brand-800 hover:bg-brand-50")}
+        >
+          <Icon name={icon} className="size-4 shrink-0" />
+          {label}
+        </Link>
+      ))}
+    </div>
+  );
   const who = viewRows.find((r) => String(r.id) === sp.who && r.id !== me.id);
   const usedShifts = allShifts.filter((s) => viewRows.some((r) => r.cells.some((c) => c.shift?.id === s.id || c.other?.id === s.id)));
 
@@ -308,7 +332,7 @@ export default async function MyRoster({
         <section id="team" className="min-w-0 scroll-mt-20 lg:col-start-2 lg:row-span-2 lg:row-start-1 lg:rounded-3xl lg:border lg:border-brand-200/70 lg:bg-white/60 lg:p-5">
           <SectionHeader
             title={all ? (deptName ? `เวรของแผนก${deptName}` : "เวรของทั้งแผนก") : `ตารางเวรของฉัน${myDepts.length > 1 && deptName ? ` · ${deptName}` : ""}`}
-            subtitle={all ? "แสดงเฉพาะคนที่จัดเวรแล้ว · เลือกดูเป็นวัน สัปดาห์ หรือทั้งเดือน" : "แสดงเฉพาะเวรของคุณ · กดปุ่มด้านล่างเพื่อดูเวรของทุกคนในแผนก"}
+            subtitle={all ? "แสดงเฉพาะคนที่จัดเวรแล้ว · เลือกดูเป็นวัน สัปดาห์ หรือทั้งเดือน" : "แสดงเฉพาะเวรของคุณ · กด “แสดงทั้งหมด” เพื่อดูเวรของทุกคนในแผนก"}
             actions={
               <a
                 href={`/roster/me/csv?ym=${cyc.ym}${deptId ? `&dept=${deptId}` : ""}`}
@@ -342,19 +366,7 @@ export default async function MyRoster({
             ))}
           </div>
 
-          {gridRows.length > 0 && (
-            <Link
-              href={`${q({ all: all ? null : "1", who: null })}#team`}
-              scroll={false}
-              className={cn(
-                "mb-3 flex w-full items-center justify-center gap-2 rounded-2xl px-4 py-2.5 text-sm font-medium transition",
-                all ? "border border-brand-200 bg-white text-brand-800 hover:bg-brand-50" : "bg-brand-700 text-white hover:bg-brand-800",
-              )}
-            >
-              <Icon name={all ? "calendar" : "people"} className="size-4" />
-              {all ? "กลับไปดูเฉพาะเวรของฉัน" : `แสดงทุกคนตามเวร (${gridRows.length} คน)`}
-            </Link>
-          )}
+          {gridRows.length > 0 && <div className="mb-3">{scopeToggle}</div>}
           {gridRows.length > 0 && !viewRows.length && (
             <p className="mb-3 rounded-2xl border border-brand-200/80 bg-white p-4 text-center text-sm text-stone-500">รอบนี้คุณยังไม่มีเวรในตารางนี้</p>
           )}
@@ -400,12 +412,15 @@ export default async function MyRoster({
               {all && <DayList rows={gridRows} dates={dates} date={day} holiday={holiday} meId={me.id} />}
               {/* จอใหญ่: แสดงทั้งสัปดาห์ของวันที่เลือกต่อท้าย ไม่ให้พื้นที่โล่ง */}
               <div className={cn(all ? "mt-6 hidden lg:block" : "mt-3", !viewRows.length && "hidden")}>
-                <p className="mb-2 text-sm font-semibold text-brand-900">
+                <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+                <p className="text-sm font-semibold text-brand-900">
                   {dates.includes(today) && today >= weekStart && today <= weekDates[6] ? "สัปดาห์นี้" : "สัปดาห์ของวันที่เลือก"}{" "}
                   <span className="font-normal text-stone-500">
                     {fmtDate(weekStart)} – {fmtDate(weekDates[6])}
                   </span>
                 </p>
+                {all && scopeToggle}
+                </div>
                 <WeekGrid rows={viewWeek} dates={weekDates} today={today} holiday={holiday} meId={me.id} nameHref={nameHref} />
               </div>
             </>

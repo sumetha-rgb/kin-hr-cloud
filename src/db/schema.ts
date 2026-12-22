@@ -47,6 +47,9 @@ export const companySettings = pgTable("company_settings", {
   loginLock: boolean("login_lock").notNull().default(false), // ล็อกบัญชีชั่วคราวเมื่อใส่รหัสผิดหลายครั้ง (ปิดไว้ช่วงเริ่มใช้งาน)
   // รหัสสมัครใช้งาน — พนักงานใหม่กรอกในหน้า /signup (HR แจกในกลุ่ม) · null = ปิดรับสมัคร
   signupCode: text("signup_code"),
+  // ซิงก์รหัสพนักงานจาก Google Sheet ทะเบียนพนักงาน (lib/sheet-codes) · เก็บเฉพาะ SHA-256 ของกุญแจ · null = ยังไม่เชื่อมต่อ
+  sheetKeyHash: text("sheet_key_hash"),
+  sheetSyncedAt: timestamp("sheet_synced_at", { withTimezone: true }), // ชีตส่งรหัสมาล่าสุดเมื่อ
   // ลิงก์ YouTube ของคลิปสอนแต่ละตัว (checkin / roster-nurse / roster-pt / roster-head) — ฝังในหน้า /help/video
   tutorialVideos: jsonb("tutorial_videos").$type<Record<string, string>>(),
   tutorialVideoUrl: text("tutorial_video_url"), // ลิงก์วิดีโอสอนใช้งาน (เช่น YouTube ไม่เป็นสาธารณะ) — แสดงปุ่มที่หน้า login
@@ -538,6 +541,14 @@ export const rosterEditors = pgTable(
   },
   (t) => [uniqueIndex("roster_editor_uq").on(t.employeeId, t.branchId, t.departmentId)],
 );
+
+/** รหัสพนักงานที่มีอยู่ใน Google Sheet ทะเบียนพนักงาน (ชีตส่งมาเอง) — ใช้ข้ามเลขตอนออกรหัสให้คนสมัครใหม่ · ไม่เก็บชื่อหรือข้อมูลส่วนตัว */
+export const sheetCodes = pgTable("sheet_codes", {
+  code: text("code").primaryKey(),
+  // ลายนิ้วมือของชื่อเจ้าของรหัสในชีต (หลายค่าได้ถ้าหลายแท็บสะกดต่างกัน) ใช้ตรวจว่ารหัสเดียวกันเป็นคนละคนหรือไม่
+  nameHashes: text("name_hashes").array().notNull().default([]),
+  createdAt: createdAt(),
+});
 
 export const auditLogs = pgTable("audit_logs", {
   id: serial("id").primaryKey(),
