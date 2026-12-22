@@ -4,7 +4,7 @@ import type { Shift } from "@/db/schema";
 import { offBarTone, offChipTone, offTitle, offTone, shiftShort, shiftTone } from "@/lib/roster";
 import { fmtDate, isoWeekday, WEEKDAY_TH } from "@/lib/time";
 import { cn } from "@/lib/util";
-import type { RosterRow } from "./roster-grid";
+import { OtherShift, OwnShifts, type RosterRow } from "./roster-grid";
 import { ScrollSelected } from "./scroll-selected";
 import { ShownLi } from "./roster-people";
 
@@ -15,6 +15,7 @@ const timeOf = (s: Shift) => `${s.startTime}–${s.endTime}`;
 export function MyCalendar({
   dates,
   shifts,
+  extra,
   today,
   selected,
   holiday,
@@ -24,6 +25,8 @@ export function MyCalendar({
 }: {
   dates: string[];
   shifts: Array<Shift | null>;
+  /** คนทำ 2 ฝ่าย: เวรของอีกฝ่ายในวันเดียวกัน — แสดงต่อกันตามเวลาเริ่ม */
+  extra?: Array<Shift | null | undefined>;
   today: string;
   selected: string;
   holiday: Map<string, string>;
@@ -34,7 +37,7 @@ export function MyCalendar({
   changed?: Map<string, string>;
 }) {
   const lead = dates.length ? isoWeekday(dates[0]) - 1 : 0;
-  const used = [...new Map(shifts.filter((s): s is Shift => !!s).map((s) => [s.id, s])).values()].sort((a, b) => a.startTime.localeCompare(b.startTime));
+  const used = [...new Map([...shifts, ...(extra ?? [])].filter((s): s is Shift => !!s).map((s) => [s.id, s])).values()].sort((a, b) => a.startTime.localeCompare(b.startTime));
   return (
     <div className="rounded-3xl border border-brand-200/80 bg-white p-2.5 shadow-card sm:p-4">
       <div className="grid grid-cols-7 gap-1 text-center text-[11px] font-medium text-stone-500">
@@ -47,7 +50,7 @@ export function MyCalendar({
           <span key={`b${i}`} />
         ))}
         {dates.map((d, i) => {
-          const s = shifts[i];
+          const day = [shifts[i], extra?.[i]].filter((s): s is Shift => !!s).sort((a, b) => a.startTime.localeCompare(b.startTime));
           const first = i === 0 || d.slice(8) === "01";
           const chg = changed?.get(d);
           return (
@@ -71,11 +74,12 @@ export function MyCalendar({
               >
                 {first ? `${Number(d.slice(8))}/${Number(d.slice(5, 7))}` : Number(d.slice(8))}
               </span>
-              {s ? (
-                <span className={cn("w-full truncate rounded-md py-0.5 text-[11px] font-semibold", shiftTone(s))}>{shiftShort(s)}</span>
-              ) : (
-                <span className="text-[11px] text-stone-300">หยุด</span>
-              )}
+              {day.map((s) => (
+                <span key={s.id} className={cn("w-full truncate rounded-md py-0.5 text-center text-[11px] font-semibold", shiftTone(s))}>
+                  {shiftShort(s)}
+                </span>
+              ))}
+              {!day.length && <span className="text-[11px] text-stone-300">หยุด</span>}
               {chg !== undefined && <span className="w-full truncate text-[9.5px] leading-tight text-amber-700">{chg.split(" · ")[0] || "เปลี่ยน"}</span>}
             </Link>
           );
@@ -151,9 +155,16 @@ function NameGrid({ people, i, meId }: { people: RosterRow[]; i: number; meId?: 
     <ul className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,13rem),1fr))] gap-x-4">
       {people.map((p) => {
         const o = p.cells[i]?.off;
+        const other = p.cells[i]?.other;
         return (
           <li key={p.id} className={cn("flex items-baseline gap-2 py-1 text-[13px] leading-snug", p.id === meId ? "font-semibold text-brand-900" : "text-stone-700")}>
             <span className="min-w-0 break-words">{p.id === meId ? `${p.name} · คุณ` : p.name}</span>
+            {other &&
+              (p.id === meId ? (
+                <span className={cn("shrink-0 rounded-md px-1.5 text-[11px] font-semibold", shiftTone(other))}>{shiftShort(other)}</span>
+              ) : (
+                <OtherShift s={other} className="shrink-0 px-1.5 text-[11px]" />
+              ))}
             {o && (
               <span className={cn("ml-auto shrink-0 rounded-md px-1.5 text-[11px] font-medium", offChipTone(o))} title={offTitle(o)}>
                 ขอหยุด
@@ -252,10 +263,11 @@ export function DayEditor({ rows, dates, date, shifts }: { rows: RosterRow[]; da
         const c = r.cells[i];
         return (
           <ShownLi key={r.id} id={r.id} className="flex items-center gap-3 px-3 py-2">
-            <input type="hidden" name="emp" value={r.id} />
+            <input type="hidden" name={r.pair ? "pemp" : "emp"} value={r.id} />
             <span className="min-w-0 flex-1">
               <span className="block text-[15px] leading-snug font-medium break-words text-brand-900">{r.name}</span>
               <span className="block text-xs text-stone-500">{r.sub}</span>
+              {c.other && <span className="block text-xs text-stone-500">อีกแผนก: {shiftShort(c.other)} {timeOf(c.other)}</span>}
               {c.off && (
                 <span className={cn("mt-0.5 inline-block rounded-md px-1.5 text-[11px] font-medium", offChipTone(c.off))}>
                   {c.off === "must" ? "ขอหยุด · ดำ" : "ขอหยุด · เทา (สลับได้)"}
@@ -263,7 +275,7 @@ export function DayEditor({ rows, dates, date, shifts }: { rows: RosterRow[]; da
               )}
             </span>
             <select
-              name={`c_${r.id}_${date}`}
+              name={`${r.pair ? "pc" : "c"}_${r.id}_${date}`}
               defaultValue={c.value}
               aria-label={`เวรของ ${r.name}`}
               className={cn(
@@ -278,7 +290,7 @@ export function DayEditor({ rows, dates, date, shifts }: { rows: RosterRow[]; da
                   {shiftShort(s)} {timeOf(s)}
                 </option>
               ))}
-              <option value="off">หยุด</option>
+              {!r.pair && <option value="off">หยุด</option>}
             </select>
           </ShownLi>
         );
@@ -334,7 +346,9 @@ export function WeekGrid({
               </td>
               {r.cells.map((c, i) => (
                 <td key={dates[i]} className={cn("px-[1px] py-1", dates[i] === today && "bg-brand-50")}>
-                  {c.shift || c.off ? (
+                  {r.id === meId && c.other && !c.off ? (
+                    <OwnShifts c={c} className="text-[10px]" />
+                  ) : c.shift || c.off ? (
                     <span
                       className={cn("block truncate rounded-md py-1 text-center text-[10px] font-semibold", c.off ? offTone(c.off) : shiftTone(c.shift))}
                       title={[c.off && offTitle(c.off), c.shift && `${c.shift.startTime}–${c.shift.endTime}`].filter(Boolean).join(" · ")}
@@ -342,8 +356,9 @@ export function WeekGrid({
                       {c.shift ? shiftShort(c.shift) : "หยุด"}
                     </span>
                   ) : (
-                    <span className="block py-1 text-center text-[10px] text-stone-300">-</span>
+                    !c.other && <span className="block py-1 text-center text-[10px] text-stone-300">-</span>
                   )}
+                  {c.other && (r.id !== meId || c.off) && <OtherShift s={c.other} className="mt-0.5 py-0.5 text-[10px]" />}
                 </td>
               ))}
             </tr>
@@ -412,14 +427,25 @@ export function MonthHeat({
               </td>
               {r.cells.map((c, i) => (
                 <td key={dates[i]} className={cn("px-[1px] py-[3px]", isRedDay(dates[i], holiday) && "bg-rose-50/40")}>
+                  {r.id === meId && c.other && !c.off ? (
+                    [c.shift, c.other]
+                      .filter((s): s is Shift => !!s)
+                      .sort((a, b) => a.startTime.localeCompare(b.startTime))
+                      .map((s) => (
+                        <span key={s.id} className={cn("mb-px block rounded-[3px]", c.shift ? "h-2.5" : "h-5", heatTone(s))} title={`${fmtDate(dates[i])} · ${shiftShort(s)} ${timeOf(s)}`} />
+                      ))
+                  ) : (
                   <span
                     className={cn(
-                      "block h-5 rounded-[3px]",
+                      "block rounded-[3px]",
+                      c.other ? "h-2.5" : "h-5",
                       c.off ? offBarTone(c.off) : c.shift ? heatTone(c.shift) : "bg-stone-100",
                       dates[i] === today && "ring-1 ring-brand-700",
                     )}
-                    title={`${fmtDate(dates[i])} · ${c.shift ? `${shiftShort(c.shift)} ${c.shift.startTime}–${c.shift.endTime}` : "หยุด"}${c.off ? ` · ${offTitle(c.off)}` : ""}`}
+                    title={`${fmtDate(dates[i])} · ${c.shift ? `${shiftShort(c.shift)} ${c.shift.startTime}–${c.shift.endTime}` : c.other ? "ไม่มีเวรของแผนกนี้" : "หยุด"}${c.other ? ` · อีกแผนก ${shiftShort(c.other)}` : ""}${c.off ? ` · ${offTitle(c.off)}` : ""}`}
                   />
+                  )}
+                  {c.other && (r.id !== meId || c.off) && <span className={cn("mt-px block h-2 rounded-[3px] opacity-60", heatTone(c.other))} title={`อีกแผนก ${shiftShort(c.other)} ${timeOf(c.other)}`} />}
                 </td>
               ))}
             </tr>

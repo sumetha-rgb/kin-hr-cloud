@@ -3,13 +3,13 @@
 import { and, eq, gte, inArray, lte, sql } from "drizzle-orm";
 import { redirect } from "next/navigation";
 import { db } from "@/db";
-import { dayOffRequests, departments, employees, shiftAssignments, shiftSwaps } from "@/db/schema";
+import { dayOffRequests, departments, employees, pairShiftAssignments, shiftAssignments, shiftSwaps } from "@/db/schema";
 import { dayOffDeadline, dayOffDeadlineInfo, dayOffQuota, dayOffTeam, loadDayOffs, maxOffPerDay, type DayOffKind } from "@/lib/dayoff";
 import { approversOf, rosterTeamOf } from "@/lib/approval";
 import { audit } from "@/lib/audit";
 import { isHR, requireUser, type CurrentUser } from "@/lib/auth";
 import { hrUserIds, notify, userIdsOfEmployees, type Notice } from "@/lib/notify";
-import { effectiveShiftId, loadRoster, rosterCycle, shiftsById, shiftShort, type RosterMap } from "@/lib/roster";
+import { effectiveShiftId, loadPairRoster, loadRoster, rosterCycle, shiftsById, shiftShort, type RosterMap } from "@/lib/roster";
 import { bkkDateStr, eachDate, fmtDate, fmtMonth } from "@/lib/time";
 import type { Shift } from "@/db/schema";
 import { fullName, withMsg } from "@/lib/util";
@@ -25,6 +25,13 @@ async function canManage(u: CurrentUser, employeeIds: number[]) {
   return employeeIds.every((id) => team.has(id));
 }
 
+/** เวรที่ทำให้อีกฝ่าย จัดได้เฉพาะคนที่ติ๊ก "ทำงานได้ทั้ง 2 ฝ่าย" */
+async function allDual(ids: number[]) {
+  if (!ids.length) return true;
+  const rows = await db.select({ id: employees.id }).from(employees).where(and(inArray(employees.id, ids), eq(employees.dualTeam, true)));
+  return rows.length === new Set(ids).size;
+}
+
 /* ------------------------------ จัดตารางเวร ------------------------------ */
 export async function saveRoster(fd: FormData) {
   if (fd.get("mode") === "delta") return saveRosterDelta(fd);
@@ -33,11 +40,20 @@ export async function saveRoster(fd: FormData) {
   const start = String(fd.get("start"));
   const end = String(fd.get("end"));
   const empIds = fd.getAll("emp").map(Number).filter(Boolean);
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(start) || !/^\d{4}-\d{2}-\d{2}$/.test(end) || !empIds.length) return fail(P, "ข้อมูลไม่ครบ");
-  if (!(await canManage(u, empIds))) return fail(P, "จัดเวรได้เฉพาะลูกทีมของคุณ");
+  // คนทำ 2 ฝ่ายจากแผนกคู่: ช่อง pc_ = เวรที่ทำให้แผนกนี้ (เก็บแยก ไม่ทับเวรแผนกตัวเอง)
+  const pairIds = fd.getAll("pemp").map(Number).filter((id) => id && !empIds.includes(id));
+  const allIds = [...empIds, ...pairIds];
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(start) || !/^\d{4}-\d{2}-\d{2}$/.test(end) || !allIds.length) return fail(P, "ข้อมูลไม่ครบ");
+  if (!(await canManage(u, allIds)) || !(await allDual(pairIds))) return fail(P, "จัดเวรได้เฉพาะลูกทีมของคุณ");
 
   const rows: Array<typeof shiftAssignments.$inferInsert> = [];
+  const pairRows: Array<typeof pairShiftAssignments.$inferInsert> = [];
   for (const [k, v] of fd.entries()) {
+    const pm = /^pc_(\d+)_(\d{4}-\d{2}-\d{2})$/.exec(k);
+    if (pm) {
+      if (pairIds.includes(Number(pm[1])) && pm[2] >= start && pm[2] <= end && /^\d+$/.test(String(v))) pairRows.push({ employeeId: Number(pm[1]), date: pm[2], shiftId: Number(v), updatedBy: u.id, updatedAt: new Date() });
+      continue;
+    }
     const m = /^c_(\d+)_(\d{4}-\d{2}-\d{2})$/.exec(k);
     if (!m || v === "") continue; // ว่าง = ตามกะประจำ
     const employeeId = Number(m[1]);
@@ -45,26 +61,39 @@ export async function saveRoster(fd: FormData) {
     rows.push({ employeeId, date: m[2], shiftId: v === "off" ? null : Number(v), updatedBy: u.id, updatedAt: new Date() });
   }
   // เวรก่อนแก้ (เทียบหาคนที่เวรเปลี่ยน เพื่อแจ้งเตือน)
-  const [emps, before, byId] = await Promise.all([
-    db
-      .select({ id: employees.id, shiftId: employees.shiftId, attendanceMode: employees.attendanceMode, workDays: employees.workDays, firstName: employees.firstName, nickname: employees.nickname })
-      .from(employees)
-      .where(inArray(employees.id, empIds)),
-    loadRoster(start, end, empIds),
-    shiftsById(),
-  ]);
+  const { emps, before, byId } = await loadBefore(start, end, empIds, pairIds);
 
-  await db.delete(shiftAssignments).where(and(inArray(shiftAssignments.employeeId, empIds), gte(shiftAssignments.date, start), lte(shiftAssignments.date, end)));
+  if (empIds.length) await db.delete(shiftAssignments).where(and(inArray(shiftAssignments.employeeId, empIds), gte(shiftAssignments.date, start), lte(shiftAssignments.date, end)));
+  if (pairIds.length) await db.delete(pairShiftAssignments).where(and(inArray(pairShiftAssignments.employeeId, pairIds), gte(pairShiftAssignments.date, start), lte(pairShiftAssignments.date, end)));
+  if (pairRows.length) await db.insert(pairShiftAssignments).values(pairRows);
   for (let i = 0; i < rows.length; i += 200) await db.insert(shiftAssignments).values(rows.slice(i, i + 200));
-  await audit(u.id, "update", "roster", undefined, { start, end, employees: empIds.length, cells: rows.length });
+  await audit(u.id, "update", "roster", undefined, { start, end, employees: allIds.length, cells: rows.length + pairRows.length });
 
   const after: RosterMap = new Map();
-  for (const r of rows) {
+  for (const r of [...rows, ...pairRows]) {
     if (!after.has(r.employeeId)) after.set(r.employeeId, new Map());
     after.get(r.employeeId)!.set(r.date, r.shiftId ?? null);
   }
   const notified = await notifyRosterChanges(u, emps, before, after, byId, start, end);
-  redirect(withMsg(P, { ok: `บันทึกตารางเวรแล้ว (${rows.length} ช่องที่จัดไว้)${notified ? ` · แจ้งพนักงานที่เวรเปลี่ยน ${notified} คน` : ""}` }));
+  redirect(withMsg(P, { ok: `บันทึกตารางเวรแล้ว (${rows.length + pairRows.length} ช่องที่จัดไว้)${notified ? ` · แจ้งพนักงานที่เวรเปลี่ยน ${notified} คน` : ""}` }));
+}
+
+/**
+ * พนักงาน + เวรก่อนแก้ — pairIds = คนที่กำลังแก้ "เวรที่ทำให้อีกฝ่าย" (ใช้เวรชุดนั้นเทียบ และไม่มีกะประจำ ไม่จัด = ไม่มีเวร)
+ * คนหนึ่งคนแก้ได้ทีละชุดต่อการบันทึกหนึ่งครั้ง จึงรวมเป็นแผนที่เดียวได้
+ */
+async function loadBefore(start: string, end: string, ids: number[], pairIds: number[]) {
+  const [rows, own, pair, byId] = await Promise.all([
+    db
+      .select({ id: employees.id, shiftId: employees.shiftId, attendanceMode: employees.attendanceMode, workDays: employees.workDays, firstName: employees.firstName, nickname: employees.nickname })
+      .from(employees)
+      .where(inArray(employees.id, [...ids, ...pairIds])),
+    loadRoster(start, end, ids),
+    loadPairRoster(start, end, pairIds),
+    shiftsById(),
+  ]);
+  const emps = rows.map((e) => (pairIds.includes(e.id) ? { ...e, attendanceMode: "roster" as const } : e));
+  return { emps, before: new Map([...own, ...pair]) as RosterMap, byId };
 }
 
 /** ลิงก์หน้าเวรของฉันที่ไฮไลต์วันที่เปลี่ยน (รอบของวันแรกที่เปลี่ยน · ไม่เกิน 20 วัน) */
@@ -145,15 +174,16 @@ async function notifyRosterChanges(
   return notices.size;
 }
 
-/** บันทึกเฉพาะช่องที่แก้ (ตารางทั้งรอบบนคอม) — x_<employeeId>_<date> = "" (ตามกะประจำ/หยุด) · "off" · id กะ */
+/** บันทึกเฉพาะช่องที่แก้ (ตารางทั้งรอบบนคอม) — x_<employeeId>_<date> = "" (ตามกะประจำ/หยุด) · "off" · id กะ · px_ = เวรที่ทำให้อีกฝ่าย (คนทำ 2 ฝ่าย) */
 async function saveRosterDelta(fd: FormData) {
   const u = await requireUser();
   const P = back(fd, "/roster");
-  const cells: Array<{ employeeId: number; date: string; v: string }> = [];
+  const cells: Array<{ employeeId: number; date: string; v: string; pair: boolean }> = [];
   for (const [k, v] of fd.entries()) {
-    const m = /^x_(\d+)_(\d{4}-\d{2}-\d{2})$/.exec(k);
+    const m = /^p?x_(\d+)_(\d{4}-\d{2}-\d{2})$/.exec(k);
     if (!m || typeof v !== "string" || (v !== "" && v !== "off" && !/^\d+$/.test(v))) continue;
-    cells.push({ employeeId: Number(m[1]), date: m[2], v });
+    const pair = k.startsWith("p");
+    cells.push({ employeeId: Number(m[1]), date: m[2], v: pair && v === "off" ? "" : v, pair });
   }
   // วันหยุดที่หัวหน้าใส่ให้ (ดำ/เทา/ล้าง): o_<employeeId>_<date> = must | prefer | none
   const offs: Array<{ employeeId: number; date: string; kind: DayOffKind | "none" }> = [];
@@ -168,26 +198,31 @@ async function saveRosterDelta(fd: FormData) {
     redirect(withMsg(P, { ok: `บันทึกวันหยุดดำ/เทาแล้ว ${offs.length} ช่อง${n ? ` · แจ้งพนักงาน ${n} คน` : ""}` }));
   }
   const empIds = [...new Set([...cells.map((c) => c.employeeId), ...offs.map((o) => o.employeeId)])];
-  if (!(await canManage(u, empIds))) return fail(P, "จัดเวรได้เฉพาะลูกทีมของคุณ");
+  const pairIds = [...new Set(cells.filter((c) => c.pair).map((c) => c.employeeId))];
+  if (cells.some((c) => !c.pair && pairIds.includes(c.employeeId))) return fail(P, "ข้อมูลไม่ถูกต้อง ลองโหลดหน้าใหม่");
+  if (!(await canManage(u, empIds)) || !(await allDual(pairIds))) return fail(P, "จัดเวรได้เฉพาะลูกทีมของคุณ");
   const dates = cells.map((c) => c.date).sort();
   const start = dates[0];
   const end = dates.at(-1)!;
 
-  const [emps, before, byId] = await Promise.all([
-    db
-      .select({ id: employees.id, shiftId: employees.shiftId, attendanceMode: employees.attendanceMode, workDays: employees.workDays, firstName: employees.firstName, nickname: employees.nickname })
-      .from(employees)
-      .where(inArray(employees.id, empIds)),
-    loadRoster(start, end, empIds),
-    shiftsById(),
-  ]);
+  const { emps, before, byId } = await loadBefore(start, end, empIds.filter((id) => !pairIds.includes(id)), pairIds);
   const clear = cells.filter((c) => c.v === "");
   const set = cells.filter((c) => c.v === "off" || (c.v !== "" && byId.has(Number(c.v))));
-  for (const c of clear) await db.delete(shiftAssignments).where(and(eq(shiftAssignments.employeeId, c.employeeId), eq(shiftAssignments.date, c.date)));
-  if (set.length)
+  for (const c of clear) {
+    const t = c.pair ? pairShiftAssignments : shiftAssignments;
+    await db.delete(t).where(and(eq(t.employeeId, c.employeeId), eq(t.date, c.date)));
+  }
+  const setPair = set.filter((c) => c.pair);
+  const setOwn = set.filter((c) => !c.pair);
+  if (setPair.length)
+    await db
+      .insert(pairShiftAssignments)
+      .values(setPair.map((c) => ({ employeeId: c.employeeId, date: c.date, shiftId: Number(c.v), updatedBy: u.id })))
+      .onConflictDoUpdate({ target: [pairShiftAssignments.employeeId, pairShiftAssignments.date], set: { shiftId: sql`excluded.shift_id`, updatedBy: u.id, updatedAt: new Date() } });
+  if (setOwn.length)
     await db
       .insert(shiftAssignments)
-      .values(set.map((c) => ({ employeeId: c.employeeId, date: c.date, shiftId: c.v === "off" ? null : Number(c.v), updatedBy: u.id })))
+      .values(setOwn.map((c) => ({ employeeId: c.employeeId, date: c.date, shiftId: c.v === "off" ? null : Number(c.v), updatedBy: u.id })))
       .onConflictDoUpdate({ target: [shiftAssignments.employeeId, shiftAssignments.date], set: { shiftId: sql`excluded.shift_id`, updatedBy: u.id, updatedAt: new Date() } });
   await audit(u.id, "update", "roster", undefined, { start, end, employees: empIds.length, changed: cells.length });
 

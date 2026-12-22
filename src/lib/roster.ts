@@ -1,6 +1,6 @@
 import { and, gte, inArray, lte } from "drizzle-orm";
 import { db } from "@/db";
-import { shiftAssignments, shifts, type Shift } from "@/db/schema";
+import { pairShiftAssignments, shiftAssignments, shifts, type Shift } from "@/db/schema";
 import { isWorkDay } from "./attendance";
 import { addDays } from "./time";
 
@@ -13,6 +13,21 @@ export async function loadRoster(start: string, end: string, employeeIds?: numbe
     .select({ employeeId: shiftAssignments.employeeId, date: shiftAssignments.date, shiftId: shiftAssignments.shiftId })
     .from(shiftAssignments)
     .where(and(gte(shiftAssignments.date, start), lte(shiftAssignments.date, end), employeeIds ? inArray(shiftAssignments.employeeId, employeeIds) : undefined));
+  const out: RosterMap = new Map();
+  for (const r of rows) {
+    if (!out.has(r.employeeId)) out.set(r.employeeId, new Map());
+    out.get(r.employeeId)!.set(r.date, r.shiftId);
+  }
+  return out;
+}
+
+/** เวรที่ทำให้อีกฝ่าย (คนที่ติ๊ก "ทำงานได้ทั้ง 2 ฝ่าย") — รูปแบบเดียวกับ loadRoster · ไม่มีวันนั้น = ไม่มีเวรของอีกฝ่าย */
+export async function loadPairRoster(start: string, end: string, employeeIds: number[]): Promise<RosterMap> {
+  if (!employeeIds.length) return new Map();
+  const rows = await db
+    .select({ employeeId: pairShiftAssignments.employeeId, date: pairShiftAssignments.date, shiftId: pairShiftAssignments.shiftId })
+    .from(pairShiftAssignments)
+    .where(and(gte(pairShiftAssignments.date, start), lte(pairShiftAssignments.date, end), inArray(pairShiftAssignments.employeeId, employeeIds)));
   const out: RosterMap = new Map();
   for (const r of rows) {
     if (!out.has(r.employeeId)) out.set(r.employeeId, new Map());
@@ -113,5 +128,20 @@ export function rosterCells(
       shift: sid ? (byId.get(sid) ?? null) : null,
       regular,
     };
+  });
+}
+
+/**
+ * ช่องตารางเวรตามแผนกที่เปิดดู — คนทำ 2 ฝ่ายมีเวรได้ 2 ชุด
+ *  asPair = false: shift = เวรแผนกตัวเอง · other = เวรที่ทำให้อีกฝ่าย
+ *  asPair = true (ดูในตารางของแผนกคู่): shift = เวรที่ทำให้แผนกนี้ · other = เวรแผนกตัวเอง
+ */
+export function deptCells(emp: Parameters<typeof rosterCells>[0], dates: string[], roster: RosterMap, pair: RosterMap, byId: Map<number, Shift>, asPair: boolean) {
+  const own = rosterCells(emp, dates, roster, byId);
+  const p = pair.get(emp.id);
+  return own.map((c, i) => {
+    const sid = p?.get(dates[i]) ?? null;
+    const ps = sid ? (byId.get(sid) ?? null) : null;
+    return asPair ? { assigned: !!ps, value: ps ? String(ps.id) : "", shift: ps, regular: null, other: c.shift } : { ...c, other: ps };
   });
 }

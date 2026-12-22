@@ -13,9 +13,9 @@ export type EdShift = { id: number; label: string; time: string; tone: string };
  * ช่องของแต่ละวัน: v = ค่าที่จัดไว้ ("" ไม่ได้จัด · "off" หยุด · id กะ) · r = id กะประจำวันนั้น · o = ขอหยุด ดำ/เทา
  * p = ค่าที่จะคัดลอกมาจากรอบที่แล้ว (วันเดียวกันของสัปดาห์ เมื่อ 4 สัปดาห์ก่อน)
  */
-export type EdCell = { v: string; r: number | null; o?: "must" | "prefer"; p?: string };
+export type EdCell = { v: string; r: number | null; o?: "must" | "prefer"; p?: string; /** ป้ายเวรของอีกแผนกวันนั้น (คนทำ 2 ฝ่าย) */ x?: string };
 /** dk = แผนกนี้ใช้ขอวันหยุดล่วงหน้า: "full" ดำ/เทา · "simple" ขอหยุดอย่างเดียว (พยาบาล) · ไม่มี = ไม่ใช้ */
-export type EdRow = { id: number; name: string; sub: string; cells: EdCell[]; dk?: "full" | "simple" };
+export type EdRow = { id: number; name: string; sub: string; cells: EdCell[]; dk?: "full" | "simple"; /** คนของแผนกคู่ (ทำ 2 ฝ่าย): ช่องที่แก้ = เวรที่ทำให้แผนกนี้ */ pair?: boolean };
 type OffPick = "must" | "prefer" | "none";
 
 const WD = ["", "จ.", "อ.", "พ.", "พฤ.", "ศ.", "ส.", "อา."];
@@ -147,6 +147,7 @@ export function RosterEditor({
   };
   const perDay = dates.map((_, i) => rows.filter((__, r) => vis(r) && shiftOf(r, i)).length);
   const offDay = dates.map((_, i) => rows.filter((_row, r) => vis(r) && offOf(r, i)).length);
+  const pairIds = new Set(rows.filter((r) => r.pair).map((r) => String(r.id)));
   const nVisible = rows.filter((_, r) => vis(r)).length;
   const nChanged = new Set([...Object.keys(changes), ...Object.keys(offChanges)]).size;
   // ช่องที่คัดลอกจากรอบที่แล้วได้: ยังว่าง ไม่ใช่วันที่ผ่านมาแล้ว และไม่ทับวันที่พนักงานขอหยุด (ดำ)
@@ -165,7 +166,7 @@ export function RosterEditor({
       <input type="hidden" name="mode" value="delta" />
       <input type="hidden" name="back" value={back} />
       {Object.entries(changes).map(([k, v]) => (
-        <input key={k} type="hidden" name={`x_${k}`} value={v} />
+        <input key={k} type="hidden" name={`${pairIds.has(k.split("_")[0]) ? "px" : "x"}_${k}`} value={v} />
       ))}
       {Object.entries(offChanges).map(([k, v]) => (
         <input key={`o${k}`} type="hidden" name={`o_${k}`} value={v} />
@@ -245,6 +246,11 @@ export function RosterEditor({
                       >
                         {s ? s.label : valueOf(r, i) === "off" || o ? "หยุด" : " "}
                       </button>
+                      {c.x && (
+                        <span className="mt-0.5 block truncate rounded-md border border-dashed border-stone-400 bg-white text-center text-[10px] text-stone-600" title={`เวรของอีกแผนก ${c.x}`}>
+                          {c.x}
+                        </span>
+                      )}
                     </td>
                   );
                 })}
@@ -307,9 +313,11 @@ export function RosterEditor({
                   <span className="ml-auto text-[11px] text-stone-500 tabular-nums">{s.time}</span>
                 </MenuItem>
               ))}
-              <MenuItem big={mobile} onClick={() => pick("off")} active={valueOf(open.r, open.i) === "off"}>
-                <span className={cn("rounded px-1.5 py-0.5 text-[11px] font-semibold", OFF_TONE)}>หยุด</span>
-              </MenuItem>
+              {!rows[open.r].pair && (
+                <MenuItem big={mobile} onClick={() => pick("off")} active={valueOf(open.r, open.i) === "off"}>
+                  <span className={cn("rounded px-1.5 py-0.5 text-[11px] font-semibold", OFF_TONE)}>หยุด</span>
+                </MenuItem>
+              )}
               {!rows[open.r].cells[open.i].r && (
                 <MenuItem big={mobile} onClick={() => pick("")} active={valueOf(open.r, open.i) === ""}>
                   <span className="rounded border border-dashed border-stone-300 px-1.5 py-0.5 text-[11px] text-stone-500">ว่าง</span>
@@ -346,7 +354,7 @@ export function RosterEditor({
 
       <div className="sticky bottom-3 z-20 mt-3 flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-white/90 p-2 backdrop-blur">
         <p className="px-2 text-xs text-stone-500">
-          กดที่ช่องเพื่อเลือกเวร · ช่องว่าง = ไม่มีเวร · กรอบส้ม = แก้แล้วยังไม่บันทึก · กรอบน้ำตาล = จัดไว้แล้ว · ช่องดำ/เทา = พนักงานขอหยุด (ยังแสดงเวรเดิม)
+          กดที่ช่องเพื่อเลือกเวร · ช่องว่าง = ไม่มีเวร · กรอบส้ม = แก้แล้วยังไม่บันทึก · กรอบน้ำตาล = จัดไว้แล้ว · ช่องดำ/เทา = พนักงานขอหยุด (ยังแสดงเวรเดิม){rows.some((r) => r.cells.some((c) => c.x)) && " · กรอบเส้นประ = เวรของอีกแผนก (คนทำ 2 ฝ่าย)"}
           {nChanged > 0 && <b className="ml-2 text-amber-700">แก้ไว้ {nChanged} ช่อง</b>}
         </p>
         <div className="flex gap-2">

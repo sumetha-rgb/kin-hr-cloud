@@ -792,6 +792,27 @@ export const shiftAssignments = pgTable(
 );
 
 /**
+ * เวรที่ทำให้ "อีกฝ่าย" ของคนที่ติ๊ก "ทำงานได้ทั้ง 2 ฝ่าย" — วันเดียวกันมีได้ 2 เวร เช่น Kn3 ของวิชาชีพ แล้วต่อ N ของการพยาบาล
+ * เวรของแผนกตัวเองอยู่ใน shift_assignments ตามเดิม · ไม่มีแถว = ไม่มีเวรของอีกฝ่ายวันนั้น
+ */
+export const pairShiftAssignments = pgTable(
+  "pair_shift_assignments",
+  {
+    id: serial("id").primaryKey(),
+    employeeId: integer("employee_id")
+      .notNull()
+      .references(() => employees.id, { onDelete: "cascade" }),
+    date: date("date").notNull(),
+    shiftId: integer("shift_id")
+      .notNull()
+      .references(() => shifts.id, { onDelete: "cascade" }),
+    updatedBy: integer("updated_by").references(() => users.id, { onDelete: "set null" }),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("pair_shift_assign_uq").on(t.employeeId, t.date), index("pair_shift_assign_date_idx").on(t.date)],
+);
+
+/**
  * ขอวันหยุดล่วงหน้าต่อรอบเวร (พนักงานเลือก → หัวหน้าอนุมัติ)
  * must = "ดำ" ต้องการหยุดจริง (ได้หยุดแน่นอน) · prefer = "เทา" อยากหยุด แต่หัวหน้าสลับได้
  */

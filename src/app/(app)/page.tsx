@@ -2,7 +2,7 @@ import { and, asc, count, countDistinct, desc, eq, gte, inArray, lt, ne } from "
 import Link from "next/link";
 import { db } from "@/db";
 import { attendanceLogs, branches, employeePhotos, employees, holidays, leaveTypes, payrollItems, payrollRuns, positions, requests } from "@/db/schema";
-import { effectiveMode, effectiveShiftId, loadRoster, shiftShort, shiftsById, shiftTone } from "@/lib/roster";
+import { effectiveMode, effectiveShiftId, loadPairRoster, loadRoster, shiftShort, shiftsById, shiftTone } from "@/lib/roster";
 import { DayStatusBadge } from "./attendance/status-badge";
 import { Avatar } from "@/components/avatar";
 import { BarChart, type BarDatum } from "@/components/bar-chart";
@@ -43,13 +43,14 @@ async function findMissedScanOut(employeeId: number, today: string): Promise<str
 
 /** เวรวันนี้และพรุ่งนี้ของพนักงาน (ตามตารางเวร/กะประจำ) — แสดงในการ์ดลงเวลาหน้าหลัก */
 async function myShifts(employeeId: number, today: string) {
-  const [[me], roster, byId, hol] = await Promise.all([
+  const [[me], roster, pair, byId, hol] = await Promise.all([
     db
       .select({ id: employees.id, shiftId: employees.shiftId, attendanceMode: employees.attendanceMode, workDays: employees.workDays, noClock: positions.noClock })
       .from(employees)
       .leftJoin(positions, eq(employees.positionId, positions.id))
       .where(eq(employees.id, employeeId)),
     loadRoster(today, addDays(today, 1), [employeeId]),
+    loadPairRoster(today, addDays(today, 1), [employeeId]),
     shiftsById(),
     db
       .select({ date: holidays.date, name: holidays.name })
@@ -64,9 +65,12 @@ async function myShifts(employeeId: number, today: string) {
   const label = (d: string) => {
     // คนทำงานตามกะประจำ: วันนักขัตฤกษ์ = หยุด (คนทำงานตามตารางเวร ถ้าจัดเวรไว้ต้องมาทำงาน)
     if (mode !== "roster" && holName.has(d) && !roster.get(me.id)?.has(d)) return `หยุด (${holName.get(d)})`;
-    const id = effectiveShiftId(me, d, roster, byId);
-    const s = id ? byId.get(id) : null;
-    return s ? `${s.code ? `${s.code} ` : ""}${s.startTime}–${s.endTime}` : "หยุด";
+    // คนทำ 2 ฝ่าย: เวรของอีกฝ่ายต่อท้ายเวรแผนกตัวเอง
+    const day = [effectiveShiftId(me, d, roster, byId), pair.get(me.id)?.get(d)]
+      .map((id) => (id ? byId.get(id) : null))
+      .filter((s) => !!s)
+      .sort((a, b) => a.startTime.localeCompare(b.startTime));
+    return day.map((s) => `${s.code ? `${s.code} ` : ""}${s.startTime}–${s.endTime}`).join(" + ") || "หยุด";
   };
   return `${word}วันนี้ ${label(today)} · พรุ่งนี้ ${label(addDays(today, 1))}`;
 }

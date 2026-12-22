@@ -8,7 +8,7 @@ import { SubmitButton } from "@/components/submit-button";
 import { Badge, Flash, Input, PageHeader, SectionHeader, Tabs } from "@/components/ui";
 import { approversOf, deptSide, inRosterDept, rosterGrantDepts, rosterTeamOf } from "@/lib/approval";
 import { isHR, requireUser } from "@/lib/auth";
-import { effectiveMode, loadRoster, MODE_LABEL, rosterCells, rosterCycle, shiftShort, shiftTone } from "@/lib/roster";
+import { deptCells, effectiveMode, loadPairRoster, loadRoster, MODE_LABEL, rosterCycle, shiftShort, shiftTone } from "@/lib/roster";
 import { addDays, bkkDateStr, eachDate, fmtDate, fmtMonth, isoWeekday, WEEKDAY_TH } from "@/lib/time";
 import { cn, fullName, rosterName } from "@/lib/util";
 import { decideDayOff, decideSwap, saveDayOffCutoff, saveRoster } from "./actions";
@@ -64,6 +64,11 @@ export default async function RosterPage({
   const nonExempt = empRows.filter((x) => effectiveMode(x.e, x.noClock) !== "exempt");
   // ส่งทุกคนไปหน้าเว็บ แล้วให้หัวหน้าติ๊กเลือกคนที่จะแสดง (ค่าเริ่มต้น = คนทำงานตามตารางเวร + คนที่มีเวรจัดไว้ในรอบนี้)
   const emps = nonExempt;
+  // คนทำ 2 ฝ่ายที่มาจากแผนกคู่: ในตารางนี้จัด "เวรที่ทำให้แผนกนี้" (ไม่ทับเวรแผนกตัวเอง) · ทุกแผนกของ HR = จัดเวรแผนกตัวเอง
+  const homeDepts = new Set(emps.filter((x) => !x.e.dualTeam || x.e.id === u.employeeId).map((x) => x.e.departmentId));
+  const asPair = (e: (typeof emps)[number]["e"]) => e.dualTeam && (deptId ? e.departmentId !== deptId : !hr && !homeDepts.has(e.departmentId));
+  const dualIds = emps.filter((x) => x.e.dualTeam).map((x) => x.e.id);
+  const [pairRoster, prevPair] = await Promise.all([loadPairRoster(start, end, dualIds), showTable ? loadPairRoster(addDays(start, -28), addDays(start, -1), dualIds) : Promise.resolve(new Map() as Awaited<ReturnType<typeof loadPairRoster>>)]);
   const [roster, prevRoster, offRows] = await Promise.all([
     loadRoster(
       start,
@@ -91,7 +96,8 @@ export default async function RosterPage({
     id: e.id,
     name: rosterName(e),
     sub: [pos ?? dept ?? "-", e.attendanceMode === "roster" ? MODE_LABEL.roster : null, e.dualTeam ? "2 ฝ่าย" : null].filter(Boolean).join(" · "),
-    cells: rosterCells(e, dates, roster, byId).map((c, i) => ({ ...c, off: offs.get(e.id)?.get(dates[i]) })),
+    pair: asPair(e),
+    cells: deptCells(e, dates, roster, pairRoster, byId, asPair(e)).map((c, i) => ({ ...c, off: offs.get(e.id)?.get(dates[i]) })),
   }));
   // วันหยุดที่พนักงานขอมาในรอบนี้ (รายคน)
   const offPeople = emps
@@ -141,8 +147,8 @@ export default async function RosterPage({
   const dayHref = (d: string) => q(cyc.ym, `&day=${d}${showTable ? "&view=table" : ""}`);
   const perDay = dates.map((_, i) => rows.filter((r) => r.cells[i]?.shift).length);
   /** เวรที่จะคัดลอกจากรอบที่แล้ว: วันเดียวกันของสัปดาห์เมื่อ 4 สัปดาห์ก่อน (เกิน 28 วันใช้รูปแบบเดิมซ้ำ) */
-  const copyOf = (empId: number) => {
-    const prev = prevRoster.get(empId);
+  const copyOf = (empId: number, pair: boolean) => {
+    const prev = (pair ? prevPair : prevRoster).get(empId);
     if (!prev?.size) return undefined;
     const p: (string | undefined)[] = [];
     dates.forEach((d, i) => {
@@ -358,14 +364,15 @@ export default async function RosterPage({
           <RosterEditor
             key={`${start}-${Date.now()}`}
             rows={rows.map((r, k) => {
-              const p = copyOf(r.id);
+              const p = copyOf(r.id, r.pair);
               const x = emps[k];
               return {
                 id: r.id,
                 name: r.name,
                 sub: r.sub,
-                ...(x.planning && x.e.attendanceMode === "roster" ? { dk: x.simple ? ("simple" as const) : ("full" as const) } : {}),
-                cells: r.cells.map((c, i) => ({ v: c.value, r: c.regular?.id ?? null, ...(c.off ? { o: c.off } : {}), ...(p?.[i] ? { p: p[i] } : {}) })),
+                ...(r.pair ? { pair: true } : {}),
+                ...(x.planning && !r.pair && x.e.attendanceMode === "roster" ? { dk: x.simple ? ("simple" as const) : ("full" as const) } : {}),
+                cells: r.cells.map((c, i) => ({ v: c.value, r: c.regular?.id ?? null, ...(c.off ? { o: c.off } : {}), ...(p?.[i] ? { p: p[i] } : {}), ...(c.other ? { x: shiftShort(c.other) } : {}) })),
               };
             })}
             dates={dates}

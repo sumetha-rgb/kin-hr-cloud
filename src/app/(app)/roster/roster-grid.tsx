@@ -14,9 +14,35 @@ export type RosterCell = {
   regular: Shift | null;
   /** พนักงานขอหยุดวันนี้: must = ดำ (ต้องหยุดจริง) · prefer = เทา (สลับได้) */
   off?: "must" | "prefer";
+  /** คนทำ 2 ฝ่าย: เวรของอีกแผนกในวันเดียวกัน (แสดงต่อท้าย ไม่นับรวมในจำนวนคนของแผนกนี้) */
+  other?: Shift | null;
 };
 
-export type RosterRow = { id: number; name: string; sub: string; highlight?: boolean; cells: RosterCell[] };
+/** ป้ายเวรของอีกแผนก: กรอบเส้นประ แยกจากเวรของแผนกที่กำลังดู */
+export function OtherShift({ s, className }: { s: Shift; className?: string }) {
+  return (
+    <span className={cn("block truncate rounded-md border border-dashed border-stone-400 bg-white text-center font-medium text-stone-600", className)} title={`เวรของอีกแผนก · ${s.name}`}>
+      {shiftShort(s)}
+    </span>
+  );
+}
+
+/** pair = คนของแผนกคู่ (ทำ 2 ฝ่าย) ที่กำลังดูในตารางของแผนกนี้ — ช่องที่แก้ = เวรที่ทำให้แผนกนี้ ไม่ใช่เวรแผนกตัวเอง */
+/** แถวของตัวเอง (คนทำ 2 ฝ่าย): เวรของทั้งสองแผนกเป็นเวรที่ต้องไปทำเหมือนกัน → สีปกติทั้งคู่ เรียงตามเวลาเริ่ม */
+export function OwnShifts({ c, className }: { c: RosterCell; className?: string }) {
+  const day = [c.shift, c.other].filter((s): s is Shift => !!s).sort((a, b) => a.startTime.localeCompare(b.startTime));
+  return (
+    <span className="flex flex-col gap-0.5">
+      {day.map((s) => (
+        <span key={s.id} className={cn("block truncate rounded-md py-1 text-center font-semibold", shiftTone(s), className)} title={`${s.name} ${s.startTime}-${s.endTime}`}>
+          {shiftShort(s)}
+        </span>
+      ))}
+    </span>
+  );
+}
+
+export type RosterRow = { id: number; name: string; sub: string; highlight?: boolean; pair?: boolean; cells: RosterCell[] };
 
 /**
  * ตารางเวรแบบตาราง (คน × วัน) — ใช้ทั้งหน้าจัดเวร (แก้ได้) และหน้าดูตารางของแผนก (ดูอย่างเดียว)
@@ -110,6 +136,8 @@ export function RosterGrid({
                         ))}
                         <option value="off">หยุด</option>
                       </select>
+                    ) : r.highlight && c.other && !c.off ? (
+                      <OwnShifts c={c} className="text-[11px]" />
                     ) : (
                       <span
                         className={cn("block truncate rounded-md py-1 text-center text-[11px] font-medium", c.off ? offTone(c.off) : c.shift ? shiftTone(c.shift) : "text-stone-400")}
@@ -118,6 +146,7 @@ export function RosterGrid({
                         {c.shift ? shiftShort(c.shift) : c.value === "off" || c.off ? "หยุด" : " "}
                       </span>
                     )}
+                    {c.other && !(r.highlight && !editable && !c.off) && <OtherShift s={c.other} className="mt-0.5 py-0.5 text-[10px]" />}
                   </td>
                 );
               })}

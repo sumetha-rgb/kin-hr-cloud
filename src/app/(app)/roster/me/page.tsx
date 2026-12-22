@@ -12,7 +12,7 @@ import { Badge, Card, Field, Flash, Input, PageHeader, SectionHeader, Tabs } fro
 import { inRosterDept, myRosterDept } from "@/lib/approval";
 import { requireUser } from "@/lib/auth";
 import { dayOffDeadlineInfo, dayOffMap, dayOffQuota, loadDayOffs } from "@/lib/dayoff";
-import { effectiveMode, effectiveShiftId, loadRoster, rosterCells, rosterCycle, shiftShort, shiftTone } from "@/lib/roster";
+import { deptCells, effectiveMode, effectiveShiftId, loadPairRoster, loadRoster, type rosterCells, rosterCycle, shiftShort, shiftTone } from "@/lib/roster";
 import { activeStaff } from "@/lib/scope";
 import { addDays, bkkDateStr, eachDate, fmtDate, fmtMonth, isoWeekday, WEEKDAY_TH } from "@/lib/time";
 import { cn, fullName, rosterName } from "@/lib/util";
@@ -44,6 +44,8 @@ export default async function MyRoster({
     tv?: string;
     wk?: string;
     who?: string;
+    /** "1" = แสดงทุกคนตามเวร · ไม่มี = เฉพาะเวรของฉัน (ค่าเริ่มต้น) */
+    all?: string;
     /** วันที่เวรเปลี่ยน (จากลิงก์ในแจ้งเตือน): "YYYY-MM-DD~เดิม D · ทำแทน นภา|…" */
     chg?: string;
   }>;
@@ -111,25 +113,33 @@ export default async function MyRoster({
   const maxD = [horizon, weekDates[6]].sort().at(-1)!;
   const teamIds = [...new Set([me.id, ...team.map((x) => x.e.id)])];
   // คำขอหยุด (ดำ/เทา) ของทุกคนในทีม — ทุกคนเห็นเหมือนกัน (ช่องสีดำ/เทา) หัวหน้าเป็นคนอนุมัติ
-  const [roster, offRows] = await Promise.all([loadRoster(minD, maxD, teamIds), loadDayOffs(minD, maxD, teamIds)]);
+  // คนทำ 2 ฝ่ายมีเวรได้ 2 ชุด: เวรแผนกตัวเอง + เวรที่ทำให้อีกฝ่าย
+  const dualIds = [...new Set([...(me.dualTeam ? [me.id] : []), ...team.filter((x) => x.e.dualTeam).map((x) => x.e.id)])];
+  const [roster, pairRoster, offRows] = await Promise.all([loadRoster(minD, maxD, teamIds), loadPairRoster(minD, maxD, dualIds), loadDayOffs(minD, maxD, teamIds)]);
+  const cellsOf = (e: (typeof team)[number]["e"], ds: string[]) => deptCells(e, ds, roster, pairRoster, byId, e.dualTeam && e.departmentId !== deptId);
   const offs = dayOffMap(offRows);
-  const withOff = (id: number, ds: string[], cells: ReturnType<typeof rosterCells>) => cells.map((c, i) => ({ ...c, off: offs.get(id)?.get(ds[i]) }));
+  const withOff = (id: number, ds: string[], cells: ReturnType<typeof deptCells>) => cells.map((c, i) => ({ ...c, off: offs.get(id)?.get(ds[i]) }));
   const allRows = team.map(({ e, pos }) => ({
     id: e.id,
     name: rosterName(e),
     sub: pos ?? "-",
     highlight: e.id === me.id,
-    cells: withOff(e.id, dates, rosterCells(e, dates, roster, byId)),
+    cells: withOff(e.id, dates, cellsOf(e, dates)),
   }));
 
   const allWeekRows = team.map(({ e }, i) => ({
     ...allRows[i],
-    cells: withOff(e.id, weekDates, rosterCells(e, weekDates, roster, byId)),
+    cells: withOff(e.id, weekDates, cellsOf(e, weekDates)),
   }));
   // แสดงเฉพาะคนที่มีเวรจัดไว้ (หรือขอหยุดดำ/เทา) ในรอบ/สัปดาห์นี้ — ใครยังไม่ได้จัดเวรไม่แสดง (ไฟล์ CSV ใช้กติกาเดียวกัน)
   const planned = new Set([...allRows, ...allWeekRows].filter((r) => r.cells.some((c) => c.assigned || c.off)).map((r) => r.id));
   const gridRows = allRows.filter((r) => planned.has(r.id));
   const weekRows = allWeekRows.filter((r) => planned.has(r.id));
+
+  // เปิดมาเห็นเฉพาะเวรของตัวเองก่อน · กดปุ่ม "แสดงทุกคนตามเวร" จึงเห็นทั้งแผนก
+  const all = sp.all === "1";
+  const viewRows = all ? gridRows : gridRows.filter((r) => r.id === me.id);
+  const viewWeek = all ? weekRows : weekRows.filter((r) => r.id === me.id);
 
   // คนทำงานตามกะประจำ: วันนักขัตฤกษ์ = หยุด (คนทำงานตามตารางเวร ถ้าจัดเวรไว้ต้องมาทำงาน)
   const rosterMe = me.attendanceMode === "roster";
@@ -139,13 +149,18 @@ export default async function MyRoster({
     return id ? (byId.get(id) ?? null) : null;
   };
   const myShifts = dates.map(shiftOf);
-  const todayShift = shiftOf(today);
-  const nextDate = eachDate(addDays(today, 1), horizon).find((d) => shiftOf(d));
-  const nextShift = nextDate ? shiftOf(nextDate) : null;
+  // เวรที่ฉันทำให้อีกฝ่าย (คนทำ 2 ฝ่าย) — แสดงต่อจากเวรแผนกตัวเองในวันเดียวกัน ไม่ว่าจะเปิดตารางของแผนกไหน
+  const pairOf = (d: string) => byId.get(pairRoster.get(me.id)?.get(d) ?? 0) ?? null;
+  const allOf = (d: string) => [shiftOf(d), pairOf(d)].filter((s) => !!s).sort((a, b) => a.startTime.localeCompare(b.startTime));
+  const myPairs = dates.map(pairOf);
+  const nextDate = eachDate(addDays(today, 1), horizon).find((d) => allOf(d).length);
   const myCount = myShifts.filter(Boolean).length;
+  const pairCount = myPairs.filter(Boolean).length;
+  const pairName = myDepts.find((d) => d.id !== me.departmentId)?.name;
+  const homeName = myDepts.find((d) => d.id === me.departmentId)?.name;
 
   /** ลิงก์ที่คงค่าเดิมไว้ (undefined = ใช้ค่าเดิม · null = เอาออก) */
-  const q = (p: { dept?: string | null; ym?: string | null; day?: string | null; tv?: string | null; wk?: string | null; who?: string | null; chg?: string | null }) => {
+  const q = (p: { dept?: string | null; ym?: string | null; day?: string | null; tv?: string | null; wk?: string | null; who?: string | null; all?: string | null; chg?: string | null }) => {
     const cur: Record<string, string | undefined> = {
       ym: cyc.ym,
       dept: deptId && deptId !== me.departmentId ? String(deptId) : undefined,
@@ -153,6 +168,7 @@ export default async function MyRoster({
       tv: sp.tv,
       wk: sp.wk,
       who: sp.who,
+      all: all ? "1" : undefined,
       chg: sp.chg,
     };
     const o = new URLSearchParams();
@@ -160,10 +176,12 @@ export default async function MyRoster({
     return `?${o.toString()}`;
   };
   const dayHref = (d: string) => `${q({ day: d, tv: "day", who: null })}#team`;
+  // กดวันในปฏิทินของฉัน = ดูว่าใครทำงานวันนั้น → เปิดแบบทุกคน
+  const whoHref = (d: string) => `${q({ day: d, tv: "day", who: null, all: "1" })}#team`;
   const nameHref = (id: number) => `${q({ who: String(id) })}#team`;
   const perDay = dates.map((_, i) => gridRows.filter((r) => r.cells[i]?.shift).length);
-  const who = gridRows.find((r) => String(r.id) === sp.who && r.id !== me.id);
-  const usedShifts = allShifts.filter((s) => gridRows.some((r) => r.cells.some((c) => c.shift?.id === s.id)));
+  const who = viewRows.find((r) => String(r.id) === sp.who && r.id !== me.id);
+  const usedShifts = allShifts.filter((s) => viewRows.some((r) => r.cells.some((c) => c.shift?.id === s.id || c.other?.id === s.id)));
 
   const req = alias(employees, "req");
   const par = alias(employees, "par");
@@ -259,12 +277,12 @@ export default async function MyRoster({
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,400px)_minmax(0,1fr)] lg:grid-rows-[auto_1fr] lg:items-start xl:grid-cols-[440px_minmax(0,1fr)]">
         <section className="min-w-0 lg:col-start-1 lg:row-start-1">
           <div className="mb-5 grid grid-cols-2 gap-3">
-            <NextCard label="วันนี้" date={today} shift={todayShift} />
-            <NextCard label="เวรถัดไป" date={nextDate} shift={nextShift} />
+            <NextCard label="วันนี้" date={today} shifts={allOf(today)} />
+            <NextCard label="เวรถัดไป" date={nextDate} shifts={nextDate ? allOf(nextDate) : []} />
           </div>
           <SectionHeader
             title={rosterMe ? "เวรของฉัน" : "วันทำงานของฉัน"}
-            subtitle={`รอบนี้${rosterMe ? "มีเวร" : "ทำงาน"} ${myCount} วัน · กดที่วันเพื่อดูว่าใครทำงานวันนั้นบ้าง`}
+            subtitle={`รอบนี้${rosterMe ? "มีเวร" : "ทำงาน"} ${pairCount ? `${homeName} ${myCount} เวร และ${pairName} ${pairCount} เวร` : `${myCount} วัน`} · กดที่วันเพื่อดูว่าใครทำงานวันนั้นบ้าง`}
           />
           {changed.size > 0 && (
             <div role="status" className="mb-3 rounded-2xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900">
@@ -277,20 +295,20 @@ export default async function MyRoster({
               <ul className="mt-1 space-y-0.5 text-[13px]">
                 {[...changed].map(([d, note]) => (
                   <li key={d}>
-                    {fmtDate(d)}: {shiftShort(myShifts[dates.indexOf(d)]) || "หยุด"}
+                    {fmtDate(d)}: {allOf(d).map(shiftShort).join(" + ") || "หยุด"}
                     {note && <span className="text-amber-800"> ({note})</span>}
                   </li>
                 ))}
               </ul>
             </div>
           )}
-          <MyCalendar dates={dates} shifts={myShifts} today={today} selected={day} holiday={holiday} hrefFor={dayHref} changed={changed} />
+          <MyCalendar dates={dates} shifts={myShifts} extra={myPairs} today={today} selected={day} holiday={holiday} hrefFor={whoHref} changed={changed} />
         </section>
 
         <section id="team" className="min-w-0 scroll-mt-20 lg:col-start-2 lg:row-span-2 lg:row-start-1 lg:rounded-3xl lg:border lg:border-brand-200/70 lg:bg-white/60 lg:p-5">
           <SectionHeader
-            title={deptName ? `เวรของแผนก${deptName}` : "เวรของทั้งแผนก"}
-            subtitle="แสดงเฉพาะคนที่จัดเวรแล้ว · เลือกดูเป็นวัน สัปดาห์ หรือทั้งเดือน"
+            title={all ? (deptName ? `เวรของแผนก${deptName}` : "เวรของทั้งแผนก") : `ตารางเวรของฉัน${myDepts.length > 1 && deptName ? ` · ${deptName}` : ""}`}
+            subtitle={all ? "แสดงเฉพาะคนที่จัดเวรแล้ว · เลือกดูเป็นวัน สัปดาห์ หรือทั้งเดือน" : "แสดงเฉพาะเวรของคุณ · กดปุ่มด้านล่างเพื่อดูเวรของทุกคนในแผนก"}
             actions={
               <a
                 href={`/roster/me/csv?ym=${cyc.ym}${deptId ? `&dept=${deptId}` : ""}`}
@@ -324,6 +342,22 @@ export default async function MyRoster({
             ))}
           </div>
 
+          {gridRows.length > 0 && (
+            <Link
+              href={`${q({ all: all ? null : "1", who: null })}#team`}
+              scroll={false}
+              className={cn(
+                "mb-3 flex w-full items-center justify-center gap-2 rounded-2xl px-4 py-2.5 text-sm font-medium transition",
+                all ? "border border-brand-200 bg-white text-brand-800 hover:bg-brand-50" : "bg-brand-700 text-white hover:bg-brand-800",
+              )}
+            >
+              <Icon name={all ? "calendar" : "people"} className="size-4" />
+              {all ? "กลับไปดูเฉพาะเวรของฉัน" : `แสดงทุกคนตามเวร (${gridRows.length} คน)`}
+            </Link>
+          )}
+          {gridRows.length > 0 && !viewRows.length && (
+            <p className="mb-3 rounded-2xl border border-brand-200/80 bg-white p-4 text-center text-sm text-stone-500">รอบนี้คุณยังไม่มีเวรในตารางนี้</p>
+          )}
           {gridRows.length === 0 && (
             <p className="mb-3 rounded-2xl border border-brand-200/80 bg-white p-4 text-center text-sm text-stone-500">รอบนี้ยังไม่มีใครในแผนกถูกจัดเวร · จัดแล้วจะแสดงที่นี่</p>
           )}
@@ -338,11 +372,11 @@ export default async function MyRoster({
                   ปิด
                 </Link>
               </div>
-              <MyCalendar dates={dates} shifts={who.cells.map((c) => c.shift)} today={today} selected="" holiday={holiday} hrefFor={dayHref} />
+              <MyCalendar dates={dates} shifts={who.cells.map((c) => c.shift)} extra={who.cells.map((c) => c.other)} today={today} selected="" holiday={holiday} hrefFor={dayHref} />
             </div>
           )}
 
-          {gridRows.some((r) => r.cells.some((c) => c.off)) && (
+          {viewRows.some((r) => r.cells.some((c) => c.off)) && (
             <p className="mb-3 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-stone-600">
               <span className="inline-flex items-center gap-1.5">
                 <span className="rounded-md bg-stone-900 px-1.5 py-0.5 text-[11px] font-semibold text-red-500">ดำ</span>ขอหยุด ต้องหยุดจริง
@@ -354,19 +388,25 @@ export default async function MyRoster({
             </p>
           )}
 
+          {viewRows.some((r) => r.id !== me.id && r.cells.some((c) => c.other)) && (
+            <p className="mb-3 flex items-center gap-1.5 text-xs text-stone-600">
+              <span className="rounded-md border border-dashed border-stone-400 bg-white px-1.5 py-0.5 text-[11px] font-medium">เวร</span>กรอบเส้นประ = เวรที่ทำให้อีกแผนกในวันเดียวกัน ไม่นับรวมในจำนวนคนของแผนกนี้
+            </p>
+          )}
+
           {tv === "day" && (
             <>
-              <DayStrip dates={dates} selected={day} today={today} holiday={holiday} hrefFor={dayHref} counts={perDay} />
-              <DayList rows={gridRows} dates={dates} date={day} holiday={holiday} meId={me.id} />
+              <DayStrip dates={dates} selected={day} today={today} holiday={holiday} hrefFor={dayHref} counts={all ? perDay : undefined} />
+              {all && <DayList rows={gridRows} dates={dates} date={day} holiday={holiday} meId={me.id} />}
               {/* จอใหญ่: แสดงทั้งสัปดาห์ของวันที่เลือกต่อท้าย ไม่ให้พื้นที่โล่ง */}
-              <div className="mt-6 hidden lg:block">
+              <div className={cn(all ? "mt-6 hidden lg:block" : "mt-3", !viewRows.length && "hidden")}>
                 <p className="mb-2 text-sm font-semibold text-brand-900">
-                  สัปดาห์นี้{" "}
+                  {dates.includes(today) && today >= weekStart && today <= weekDates[6] ? "สัปดาห์นี้" : "สัปดาห์ของวันที่เลือก"}{" "}
                   <span className="font-normal text-stone-500">
                     {fmtDate(weekStart)} – {fmtDate(weekDates[6])}
                   </span>
                 </p>
-                <WeekGrid rows={weekRows} dates={weekDates} today={today} holiday={holiday} meId={me.id} nameHref={nameHref} />
+                <WeekGrid rows={viewWeek} dates={weekDates} today={today} holiday={holiday} meId={me.id} nameHref={nameHref} />
               </div>
             </>
           )}
@@ -384,14 +424,14 @@ export default async function MyRoster({
                   <Icon name="chevronRight" className="size-5" />
                 </Link>
               </div>
-              <WeekGrid rows={weekRows} dates={weekDates} today={today} holiday={holiday} meId={me.id} nameHref={nameHref} />
+              <WeekGrid rows={viewWeek} dates={weekDates} today={today} holiday={holiday} meId={me.id} nameHref={nameHref} />
               <p className="mt-2 text-xs text-stone-500">กดชื่อเพื่อดูปฏิทินเวรของคนนั้นทั้งเดือน</p>
             </>
           )}
 
           {tv === "month" && (
             <>
-              <MonthHeat rows={gridRows} dates={dates} today={today} holiday={holiday} meId={me.id} nameHref={nameHref} />
+              <MonthHeat rows={viewRows} dates={dates} today={today} holiday={holiday} meId={me.id} nameHref={nameHref} />
               <div className="mt-2 space-y-1">
                 <HeatLegend shifts={usedShifts} />
                 <p className="text-xs text-stone-500">▼ = วันนี้ · กดชื่อเพื่อดูปฏิทินของคนนั้นพร้อมรหัสเวร · อยากเห็นรหัสทุกช่อง ใช้มุมมองสัปดาห์</p>
@@ -401,7 +441,7 @@ export default async function MyRoster({
 
           {tv === "table" && (
             <>
-              <RosterGrid rows={gridRows} dates={dates} today={today} holiday={holiday} shifts={allShifts} />
+              <RosterGrid rows={viewRows} dates={dates} today={today} holiday={holiday} shifts={allShifts} />
               <p className="mt-2 text-xs text-stone-500">ทั้งรอบแบบ Excel · เลื่อนตารางไปทางขวาเพื่อดูวันที่เหลือ · แถวที่มีพื้นสี = คุณ</p>
             </>
           )}
@@ -511,20 +551,22 @@ export default async function MyRoster({
   );
 }
 
-function NextCard({ label, date, shift }: { label: string; date?: string; shift: { code: string | null; startTime: string; endTime: string } | null }) {
+function NextCard({ label, date, shifts }: { label: string; date?: string; shifts: Array<{ id: number; code: string | null; startTime: string; endTime: string }> }) {
   return (
     <div className="rounded-3xl border border-brand-200/80 bg-white p-3.5 shadow-card sm:p-4">
       <p className="text-xs text-stone-500">
         {label}
         {date && label !== "วันนี้" && ` · ${WEEKDAY_TH[isoWeekday(date)]} ${fmtDate(date)}`}
       </p>
-      {shift ? (
-        <>
-          <p className={cn("mt-1.5 inline-block rounded-lg px-2.5 py-0.5 text-lg font-bold", shiftTone(shift))}>{shiftShort(shift)}</p>
-          <p className="mt-1 text-sm font-medium text-brand-900 tabular-nums">
-            {shift.startTime} – {shift.endTime}
-          </p>
-        </>
+      {shifts.length ? (
+        shifts.map((shift) => (
+          <div key={shift.id}>
+            <p className={cn("mt-1.5 inline-block rounded-lg px-2.5 py-0.5 text-lg font-bold", shiftTone(shift))}>{shiftShort(shift)}</p>
+            <p className="mt-1 text-sm font-medium text-brand-900 tabular-nums">
+              {shift.startTime} – {shift.endTime}
+            </p>
+          </div>
+        ))
       ) : (
         <p className="mt-1.5 text-lg font-semibold text-stone-400">{date || label === "วันนี้" ? "หยุด" : "ยังไม่มีเวร"}</p>
       )}
