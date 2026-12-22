@@ -272,11 +272,28 @@ export async function rosterTeamOf(employeeId: number): Promise<number[]> {
 export type TeamSide = "nurse" | "rehab";
 export const deptSide = (name: string | null | undefined): TeamSide | null =>
   !name ? null : /พยาบาล/.test(name) ? "nurse" : /วิชาชีพ|ฟื้นฟู|กายภาพ/.test(name) ? "rehab" : null;
-/** แผนกคู่ของแผนกนี้ (การพยาบาล ↔ วิชาชีพ) */
+/** แผนกตัวอย่างสำหรับคลิปสอนใช้งาน — ไม่ปนกับแผนกจริง */
+const isSampleDept = (name: string | null | undefined) => !!name?.startsWith("ตัวอย่าง");
+/** แผนกคู่ของแผนกนี้ (การพยาบาล ↔ วิชาชีพ) · แผนกตัวอย่างคู่กับแผนกตัวอย่างเท่านั้น */
 export async function pairDeptIds(deptId: number): Promise<number[]> {
   const all = await db.select({ id: departments.id, name: departments.name }).from(departments);
-  const side = deptSide(all.find((d) => d.id === deptId)?.name);
-  return side ? all.filter((d) => { const s = deptSide(d.name); return s && s !== side; }).map((d) => d.id) : [];
+  const own = all.find((d) => d.id === deptId);
+  const side = deptSide(own?.name);
+  return side ? all.filter((d) => { const s = deptSide(d.name); return s && s !== side && isSampleDept(d.name) === isSampleDept(own?.name); }).map((d) => d.id) : [];
+}
+/** คนในตารางเวรของแผนกนี้: คนในแผนก + คนแผนกคู่ที่ติ๊ก "ทำงานได้ทั้ง 2 ฝ่าย" */
+export async function inRosterDept(deptId: number): Promise<SQL | undefined> {
+  const pair = await pairDeptIds(deptId);
+  return pair.length ? or(eq(employees.departmentId, deptId), and(eq(employees.dualTeam, true), inArray(employees.departmentId, pair))) : eq(employees.departmentId, deptId);
+}
+/**
+ * แผนกที่พนักงานเปิดดูได้ในหน้า "ตารางเวร": แผนกตัวเอง + แผนกคู่ ถ้าติ๊ก "ทำงานได้ทั้ง 2 ฝ่าย"
+ * ขอแผนกอื่น (แก้ลิงก์เอง) = กลับมาแผนกตัวเอง
+ */
+export async function myRosterDept(me: { departmentId: number | null; dualTeam: boolean }, requested: number | null) {
+  if (!me.departmentId) return { deptId: null, deptIds: [] as number[] };
+  const deptIds = [me.departmentId, ...(me.dualTeam ? await pairDeptIds(me.departmentId) : [])];
+  return { deptId: requested && deptIds.includes(requested) ? requested : me.departmentId, deptIds };
 }
 /** คนที่ติ๊ก 2 ฝ่าย ในแผนกคู่ของลูกทีม (สาขาเดียวกัน) · ให้หัวหน้าแผนกการพยาบาลเห็นคนวิชาชีพที่ติ๊กไว้ในตารางเวร และกลับกัน */
 async function dualFor(ids: number[], me: number): Promise<number[]> {

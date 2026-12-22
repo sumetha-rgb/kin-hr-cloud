@@ -185,9 +185,9 @@ export function RosterEditor({
       )}
 
       <div className="overflow-x-auto rounded-3xl border border-brand-200/80 bg-white shadow-card">
-        <table className="w-full min-w-[1180px] table-fixed border-collapse text-xs">
+        <table className="w-full min-w-[1420px] table-fixed border-collapse text-xs">
           <colgroup>
-            <col className="w-36" />
+            <col className="w-36 sm:w-56" />
             {dates.map((d) => (
               <col key={d} />
             ))}
@@ -212,9 +212,9 @@ export function RosterEditor({
           <tbody>
             {rows.map((row, r) => (
               <tr key={row.id} className="border-t border-brand-100" hidden={!vis(r)}>
-                <td className="sticky left-0 z-10 truncate bg-white px-3 py-1.5">
-                  <span className="block truncate font-medium text-brand-900">{row.name}</span>
-                  <span className="block truncate text-[10px] text-stone-500">{row.sub}</span>
+                <td className="sticky left-0 z-10 bg-white px-3 py-1.5 break-words">
+                  <span className="block leading-snug font-medium text-brand-900">{row.name}</span>
+                  <span className="block text-[10px] leading-snug text-stone-500">{row.sub}</span>
                 </td>
                 {dates.map((d, i) => {
                   const s = shiftOf(r, i);

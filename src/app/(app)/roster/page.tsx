@@ -1,4 +1,4 @@
-import { and, asc, eq, inArray, or } from "drizzle-orm";
+import { and, asc, eq, inArray } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { redirect } from "next/navigation";
 import { db } from "@/db";
@@ -6,11 +6,11 @@ import { departments, employees, holidays, positions, shiftSwaps, shifts } from 
 import { FilterBar, FilterSelect, StepNav } from "@/components/filter-bar";
 import { SubmitButton } from "@/components/submit-button";
 import { Badge, Flash, Input, PageHeader, SectionHeader, Tabs } from "@/components/ui";
-import { approversOf, deptSide, pairDeptIds, rosterGrantDepts, rosterTeamOf } from "@/lib/approval";
+import { approversOf, deptSide, inRosterDept, rosterGrantDepts, rosterTeamOf } from "@/lib/approval";
 import { isHR, requireUser } from "@/lib/auth";
 import { effectiveMode, loadRoster, MODE_LABEL, rosterCells, rosterCycle, shiftShort, shiftTone } from "@/lib/roster";
 import { addDays, bkkDateStr, eachDate, fmtDate, fmtMonth, isoWeekday, WEEKDAY_TH } from "@/lib/time";
-import { cn, fullName } from "@/lib/util";
+import { cn, fullName, rosterName } from "@/lib/util";
 import { decideDayOff, decideSwap, saveDayOffCutoff, saveRoster } from "./actions";
 import { dayOffDeadlineInfo, dayOffMap, loadDayOffs } from "@/lib/dayoff";
 import { RosterLegend } from "./roster-grid";
@@ -47,8 +47,7 @@ export default async function RosterPage({
   const team = hr ? null : u.employeeId ? [u.employeeId, ...(await rosterTeamOf(u.employeeId))] : [];
   const grantDepts = !hr && u.employeeId ? await rosterGrantDepts(u.employeeId) : [];
   // เลือกแผนกการพยาบาล/วิชาชีพ = รวมคนแผนกคู่ที่ติ๊ก "ทำงานได้ทั้ง 2 ฝ่าย" ด้วย
-  const pairIds = deptId ? await pairDeptIds(deptId) : [];
-  const inDept = deptId ? (pairIds.length ? or(eq(employees.departmentId, deptId), and(eq(employees.dualTeam, true), inArray(employees.departmentId, pairIds))) : eq(employees.departmentId, deptId)) : undefined;
+  const inDept = deptId ? await inRosterDept(deptId) : undefined;
   const [empRows, allShifts, hol, depts] = await Promise.all([
     db
       .select({ e: employees, dept: departments.name, planning: departments.dayOffPlanning, simple: departments.dayOffSimple, pos: positions.name, noClock: positions.noClock })
@@ -90,7 +89,7 @@ export default async function RosterPage({
   const holiday = new Map(hol.map((h) => [h.date, h.name]));
   const rows = emps.map(({ e, dept, pos }) => ({
     id: e.id,
-    name: e.nickname ? `${e.firstName} (${e.nickname})` : `${e.firstName} ${e.lastName}`,
+    name: rosterName(e),
     sub: [pos ?? dept ?? "-", e.attendanceMode === "roster" ? MODE_LABEL.roster : null, e.dualTeam ? "2 ฝ่าย" : null].filter(Boolean).join(" · "),
     cells: rosterCells(e, dates, roster, byId).map((c, i) => ({ ...c, off: offs.get(e.id)?.get(dates[i]) })),
   }));
@@ -277,7 +276,7 @@ export default async function RosterPage({
                     {offPeople.map(({ e, mine, status }) => (
                       <li key={e.id} className="p-4">
                         <div className="flex flex-wrap items-center gap-2">
-                          <span className="font-medium text-brand-900">{e.nickname ? `${e.firstName} (${e.nickname})` : fullName(e)}</span>
+                          <span className="font-medium text-brand-900">{rosterName(e)}</span>
                           <Badge tone={status === "pending" ? "blue" : status === "approved" ? "green" : "red"}>
                             {status === "pending" ? "รออนุมัติ" : status === "approved" ? "อนุมัติแล้ว" : "ส่งกลับให้แก้"}
                           </Badge>

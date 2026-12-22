@@ -128,7 +128,7 @@ export function PeoplePicker() {
           <p className="mt-2 text-xs text-stone-500">
             ค่าเริ่มต้นแสดงคนที่ทำงานตามตารางเวร ({nRoster} คน) และคนที่มีเวรจัดไว้ในรอบนี้ · การติ๊กแค่ซ่อน/แสดงในตาราง ไม่ลบเวรที่จัดไว้ · ระบบจำไว้ในเครื่องนี้
           </p>
-          <ul className="mt-2 grid max-h-80 grid-cols-1 gap-1 overflow-y-auto sm:grid-cols-2 lg:grid-cols-3">
+          <ul className="mt-2 grid max-h-80 grid-cols-1 gap-1 overflow-y-auto sm:grid-cols-[repeat(auto-fill,minmax(17rem,1fr))]">
             {list.map((p) => {
               const on = shown.has(p.id);
               return (
@@ -136,8 +136,8 @@ export function PeoplePicker() {
                   <label className={cn("flex cursor-pointer items-center gap-2.5 rounded-xl px-2.5 py-2 hover:bg-brand-50", on && "bg-brand-50/70")}>
                     <input type="checkbox" checked={on} onChange={() => toggle(p)} className="size-4 shrink-0 accent-brand-700" />
                     <span className="min-w-0 flex-1">
-                      <span className="block truncate text-sm font-medium text-brand-900">{p.name}</span>
-                      <span className="block truncate text-[11px] text-stone-500">
+                      <span className="block text-sm leading-snug font-medium break-words text-brand-900">{p.name}</span>
+                      <span className="block text-[11px] leading-snug break-words text-stone-500">
                         {p.code} · {p.sub}
                       </span>
                     </span>

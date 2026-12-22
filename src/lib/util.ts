@@ -15,6 +15,11 @@ export function fullName(e: { prefix?: string | null; firstName: string; lastNam
   return `${e.prefix ?? ""}${e.firstName} ${e.lastName}`.trim();
 }
 
+/** ชื่อเต็มในตารางเวร: ชื่อ นามสกุล (ชื่อเล่น) */
+export function rosterName(e: { firstName: string; lastName: string; nickname?: string | null }): string {
+  return `${e.firstName} ${e.lastName}${e.nickname ? ` (${e.nickname})` : ""}`.trim();
+}
+
 /** สร้าง URL พร้อมข้อความแจ้งผล ใช้กับ redirect() หลัง server action */
 /** tone "off" = แถบแจ้งผลสีส้ม (ระงับ / ปิดใช้งาน) แยกจากสีเขียวของการบันทึก/เปิดใช้งาน */
 export function withMsg(path: string, msg: { ok?: string; error?: string; tone?: "off" }): string {

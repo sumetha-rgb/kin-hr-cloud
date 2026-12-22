@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { Icon } from "@/components/icons";
 import type { Shift } from "@/db/schema";
 import { offBarTone, offChipTone, offTitle, offTone, shiftShort, shiftTone } from "@/lib/roster";
 import { fmtDate, isoWeekday, WEEKDAY_TH } from "@/lib/time";
@@ -144,6 +145,50 @@ export function DayStrip({
   );
 }
 
+/** รายชื่อเรียงเป็นคอลัมน์ อ่านไล่ลงมาได้ */
+function NameGrid({ people, i, meId }: { people: RosterRow[]; i: number; meId?: number }) {
+  return (
+    <ul className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,13rem),1fr))] gap-x-4">
+      {people.map((p) => {
+        const o = p.cells[i]?.off;
+        return (
+          <li key={p.id} className={cn("flex items-baseline gap-2 py-1 text-[13px] leading-snug", p.id === meId ? "font-semibold text-brand-900" : "text-stone-700")}>
+            <span className="min-w-0 break-words">{p.id === meId ? `${p.name} · คุณ` : p.name}</span>
+            {o && (
+              <span className={cn("ml-auto shrink-0 rounded-md px-1.5 text-[11px] font-medium", offChipTone(o))} title={offTitle(o)}>
+                ขอหยุด
+              </span>
+            )}
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
+/** รายชื่อในเวรเดียวกัน: ตัวเองขึ้นก่อน · เกิน 8 คนพับที่เหลือไว้ */
+const LIST_MAX = 8;
+function PeopleList({ people, i, meId }: { people: RosterRow[]; i: number; meId?: number }) {
+  const sorted = [...people].sort((a, b) => Number(b.id === meId) - Number(a.id === meId));
+  // เหลือแค่ 1–2 คนไม่ต้องพับ
+  if (sorted.length <= LIST_MAX + 2) return <NameGrid people={sorted} i={i} meId={meId} />;
+  return (
+    <>
+      <NameGrid people={sorted.slice(0, LIST_MAX)} i={i} meId={meId} />
+      <details className="group">
+        <summary className="flex cursor-pointer list-none items-center gap-1 pt-2.5 text-[13px] font-medium text-brand-700">
+          <span className="group-open:hidden">ดูอีก {sorted.length - LIST_MAX} คน</span>
+          <span className="hidden group-open:inline">ย่อรายชื่อ</span>
+          <Icon name="chevronRight" className="size-4 transition group-open:rotate-90" />
+        </summary>
+        <div className="pt-1.5">
+          <NameGrid people={sorted.slice(LIST_MAX)} i={i} meId={meId} />
+        </div>
+      </details>
+    </>
+  );
+}
+
 /** ใครขึ้นเวรวันนั้น — จัดกลุ่มตามเวร (ดูอย่างเดียว) */
 export function DayList({ rows, dates, date, holiday, meId }: { rows: RosterRow[]; dates: string[]; date: string; holiday: Map<string, string>; meId?: number }) {
   const i = dates.indexOf(date);
@@ -164,38 +209,35 @@ export function DayList({ rows, dates, date, holiday, meId }: { rows: RosterRow[
         {WEEKDAY_TH[isoWeekday(date)]} {fmtDate(date)}
         {holiday.get(date) && <span className="ml-2 text-xs font-normal text-rose-600">{holiday.get(date)}</span>}
       </p>
-      <div className="grid gap-2.5 lg:grid-cols-2">
-        {sorted.map(({ shift, people }) => (
-          <div key={shift.id} className="rounded-2xl border border-brand-200/80 bg-white p-3 shadow-card">
-            <div className="mb-2 flex items-center gap-2">
-              <span className={cn("rounded-lg px-2 py-0.5 text-sm font-semibold", shiftTone(shift))}>{shiftShort(shift)}</span>
-              <span className="text-xs text-stone-500">{timeOf(shift)}</span>
-              <span className="ml-auto text-xs font-medium text-brand-700">{people.length} คน</span>
+      {/* กล่องเดียว แถวละเวร: ซ้าย = เวร เวลา จำนวนคน · ขวา = รายชื่อ (ไม่เหลือช่องว่างเมื่อแต่ละเวรมีคนไม่เท่ากัน) */}
+      {sorted.length > 0 && (
+        <div className="divide-y divide-brand-100 overflow-hidden rounded-2xl border border-brand-200/80 bg-white shadow-card">
+          {sorted.map(({ shift, people }) => (
+            <div key={shift.id} className="gap-4 p-3 sm:flex sm:px-4">
+              <div className="mb-1.5 flex shrink-0 items-center gap-2 sm:mb-0 sm:block sm:w-28 sm:pt-0.5">
+                <span className={cn("inline-block rounded-lg px-2 py-0.5 text-sm font-semibold", shiftTone(shift))}>{shiftShort(shift)}</span>
+                <span className="text-xs text-stone-500 sm:mt-1 sm:block">{timeOf(shift)}</span>
+                <span className="ml-auto text-xs font-medium text-brand-700 sm:ml-0 sm:block">{people.length} คน</span>
+              </div>
+              <div className="min-w-0 flex-1">
+                <PeopleList people={people} i={i} meId={meId} />
+              </div>
             </div>
-            <ul className="flex flex-wrap gap-1.5">
-              {people.map((p) => (
-                <li
-                  key={p.id}
-                  title={p.cells[i]?.off ? offTitle(p.cells[i].off!) : undefined}
-                  className={cn(
-                    "rounded-full px-2.5 py-1 text-[13px]",
-                    p.cells[i]?.off ? offChipTone(p.cells[i].off!) : p.id === meId ? "bg-brand-700 font-semibold text-white" : "bg-brand-50 text-brand-900",
-                    p.cells[i]?.off && p.id === meId && "font-semibold",
-                  )}
-                >
-                  {p.id === meId ? `${p.name} (คุณ)` : p.name}
-                  {p.cells[i]?.off && <span className="ml-1 text-[11px] opacity-80">ขอหยุด</span>}
-                </li>
-              ))}
-            </ul>
-          </div>
-        ))}
-      </div>
+          ))}
+        </div>
+      )}
       {!sorted.length && <p className="rounded-2xl bg-stone-50 p-4 text-center text-sm text-stone-500">วันนี้ยังไม่มีใครมีเวร</p>}
       {off.length > 0 && (
-        <p className="px-1 text-xs leading-relaxed text-stone-500">
-          <span className="font-medium text-stone-600">หยุด {off.length} คน:</span> {off.map((p) => (p.id === meId ? `${p.name} (คุณ)` : p.name)).join(", ")}
-        </p>
+        <details className="group rounded-2xl border border-brand-200/80 bg-white/70 text-sm">
+          <summary className="flex cursor-pointer list-none items-center gap-2 px-3 py-2.5 text-stone-600">
+            <span className="rounded-lg bg-stone-100 px-2 py-0.5 font-semibold text-stone-500">หยุด</span>
+            {off.length} คน
+            <Icon name="chevronRight" className="ml-auto size-4 text-brand-400 transition group-open:rotate-90" />
+          </summary>
+          <div className="border-t border-brand-100 p-3">
+            <NameGrid people={off} i={i} meId={meId} />
+          </div>
+        </details>
       )}
     </div>
   );
@@ -212,8 +254,8 @@ export function DayEditor({ rows, dates, date, shifts }: { rows: RosterRow[]; da
           <ShownLi key={r.id} id={r.id} className="flex items-center gap-3 px-3 py-2">
             <input type="hidden" name="emp" value={r.id} />
             <span className="min-w-0 flex-1">
-              <span className="block truncate text-[15px] font-medium text-brand-900">{r.name}</span>
-              <span className="block truncate text-xs text-stone-500">{r.sub}</span>
+              <span className="block text-[15px] leading-snug font-medium break-words text-brand-900">{r.name}</span>
+              <span className="block text-xs text-stone-500">{r.sub}</span>
               {c.off && (
                 <span className={cn("mt-0.5 inline-block rounded-md px-1.5 text-[11px] font-medium", offChipTone(c.off))}>
                   {c.off === "must" ? "ขอหยุด · ดำ" : "ขอหยุด · เทา (สลับได้)"}
@@ -265,7 +307,7 @@ export function WeekGrid({
     <div className="overflow-hidden rounded-2xl border border-brand-200/80 bg-white shadow-card">
       <table className="w-full table-fixed border-collapse text-xs">
         <colgroup>
-          <col className="w-[4.75rem] sm:w-36" />
+          <col className="w-[5.5rem] sm:w-52" />
           {dates.map((d) => (
             <col key={d} />
           ))}
@@ -284,9 +326,10 @@ export function WeekGrid({
         <tbody>
           {rows.map((r) => (
             <tr key={r.id} className={cn("border-t border-brand-100", r.id === meId && "bg-brand-50/70")}>
-              <td className="truncate py-1.5 pr-1 pl-2.5">
-                <Link href={nameHref(r.id)} scroll={false} className={cn("block truncate text-[13px]", r.id === meId ? "font-semibold text-brand-900" : "text-brand-800")}>
-                  {r.name.split(" ")[0]}
+              <td className="py-1.5 pr-1 pl-2.5 break-words">
+                <Link href={nameHref(r.id)} scroll={false} className={cn("block text-[13px] leading-snug", r.id === meId ? "font-semibold text-brand-900" : "text-brand-800")}>
+                  <span className="sm:hidden">{r.name.split(" ")[0]}</span>
+                  <span className="hidden sm:inline">{r.name}</span>
                 </Link>
               </td>
               {r.cells.map((c, i) => (
@@ -332,7 +375,7 @@ export function MonthHeat({
     <div className="overflow-hidden rounded-2xl border border-brand-200/80 bg-white p-1.5 shadow-card sm:p-3">
       <table className="w-full table-fixed border-collapse">
         <colgroup>
-          <col className="w-[4.5rem] sm:w-32" />
+          <col className="w-[5.25rem] sm:w-52" />
           {dates.map((d) => (
             <col key={d} />
           ))}
@@ -357,13 +400,14 @@ export function MonthHeat({
         <tbody>
           {rows.map((r) => (
             <tr key={r.id} className={cn(r.id === meId && "bg-brand-50")}>
-              <td className="truncate py-[3px] pr-1">
+              <td className="py-[3px] pr-1 break-words">
                 <Link
                   href={nameHref(r.id)}
                   scroll={false}
-                  className={cn("block truncate text-[12px] leading-5", r.id === meId ? "font-semibold text-brand-900" : "text-brand-800")}
+                  className={cn("block text-[12px] leading-snug", r.id === meId ? "font-semibold text-brand-900" : "text-brand-800")}
                 >
-                  {r.name.split(" ")[0]}
+                  <span className="sm:hidden">{r.name.split(" ")[0]}</span>
+                  <span className="hidden sm:inline">{r.name}</span>
                 </Link>
               </td>
               {r.cells.map((c, i) => (

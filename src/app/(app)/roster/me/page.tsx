@@ -5,16 +5,17 @@ import { db } from "@/db";
 import { departments, employees, holidays, positions, shiftSwaps, shifts } from "@/db/schema";
 import { DateInput } from "@/components/date-time-input";
 import { EmployeePicker } from "@/components/employee-picker";
-import { FilterBar, FilterSelect, StepNav } from "@/components/filter-bar";
+import { FilterBar, StepNav } from "@/components/filter-bar";
 import { Icon } from "@/components/icons";
 import { SubmitButton } from "@/components/submit-button";
-import { Badge, Card, Field, Flash, Input, PageHeader, SectionHeader } from "@/components/ui";
+import { Badge, Card, Field, Flash, Input, PageHeader, SectionHeader, Tabs } from "@/components/ui";
+import { inRosterDept, myRosterDept } from "@/lib/approval";
 import { requireUser } from "@/lib/auth";
 import { dayOffDeadlineInfo, dayOffMap, dayOffQuota, loadDayOffs } from "@/lib/dayoff";
 import { effectiveMode, effectiveShiftId, loadRoster, rosterCells, rosterCycle, shiftShort, shiftTone } from "@/lib/roster";
 import { activeStaff } from "@/lib/scope";
 import { addDays, bkkDateStr, eachDate, fmtDate, fmtMonth, isoWeekday, WEEKDAY_TH } from "@/lib/time";
-import { cn, fullName } from "@/lib/util";
+import { cn, fullName, rosterName } from "@/lib/util";
 import { cancelSwap, requestSwap, respondSwap } from "../actions";
 import { RosterGrid } from "../roster-grid";
 import { DayList, DayStrip, HeatLegend, MonthHeat, MyCalendar, WeekGrid } from "../roster-views";
@@ -43,6 +44,8 @@ export default async function MyRoster({
     tv?: string;
     wk?: string;
     who?: string;
+    /** "1" = แสดงทุกคนในแผนก (ปกติแสดงเฉพาะคนที่มีเวรจัดไว้) */
+    all?: string;
     /** วันที่เวรเปลี่ยน (จากลิงก์ในแจ้งเตือน): "YYYY-MM-DD~เดิม D · ทำแทน นภา|…" */
     chg?: string;
   }>;
@@ -69,11 +72,14 @@ export default async function MyRoster({
     db.select().from(holidays),
     db.select({ id: departments.id, name: departments.name, planning: departments.dayOffPlanning, simple: departments.dayOffSimple, cutoffDay: departments.dayOffCutoffDay }).from(departments).orderBy(asc(departments.name)),
   ]);
-  const deptId = Number(sp.dept) || me.departmentId;
+  // เห็นเฉพาะตารางของแผนกตัวเอง · คนที่ติ๊ก "ทำงานได้ทั้ง 2 ฝ่าย" เห็นทั้งการพยาบาลและวิชาชีพ
+  const { deptId, deptIds } = await myRosterDept(me, Number(sp.dept) || null);
+  const myDepts = deptIds.map((id) => depts.find((d) => d.id === id)).filter((d) => !!d);
+  const deptName = myDepts.find((d) => d.id === deptId)?.name;
   const byId = new Map(allShifts.map((s) => [s.id, s]));
   const holiday = new Map(hol.map((h) => [h.date, h.name]));
 
-  // คนในแผนก (สาขาเดียวกัน) — ทุกคนเห็นเวรของตัวเองและเพื่อน · เลือกดูแผนกอื่นได้
+  // คนในแผนก (สาขาเดียวกัน) — ทุกคนเห็นเวรของตัวเองและเพื่อน
   const [teamRows, peers] = await Promise.all([
     deptId
       ? db
@@ -84,7 +90,7 @@ export default async function MyRoster({
           })
           .from(employees)
           .leftJoin(positions, eq(employees.positionId, positions.id))
-          .where(and(eq(employees.departmentId, deptId), activeStaff, me.branchId ? eq(employees.branchId, me.branchId) : undefined))
+          .where(and(await inRosterDept(deptId), activeStaff, me.branchId ? eq(employees.branchId, me.branchId) : undefined))
           .orderBy(asc(employees.attendanceMode), asc(employees.positionId), asc(employees.code))
       : Promise.resolve([]),
     me.departmentId
@@ -110,13 +116,25 @@ export default async function MyRoster({
   const [roster, offRows] = await Promise.all([loadRoster(minD, maxD, teamIds), loadDayOffs(minD, maxD, teamIds)]);
   const offs = dayOffMap(offRows);
   const withOff = (id: number, ds: string[], cells: ReturnType<typeof rosterCells>) => cells.map((c, i) => ({ ...c, off: offs.get(id)?.get(ds[i]) }));
-  const gridRows = team.map(({ e, pos }) => ({
+  const allRows = team.map(({ e, pos }) => ({
     id: e.id,
-    name: e.nickname ? `${e.firstName} (${e.nickname})` : `${e.firstName} ${e.lastName}`,
+    name: rosterName(e),
     sub: pos ?? "-",
     highlight: e.id === me.id,
     cells: withOff(e.id, dates, rosterCells(e, dates, roster, byId)),
   }));
+
+  const allWeekRows = team.map(({ e }, i) => ({
+    ...allRows[i],
+    cells: withOff(e.id, weekDates, rosterCells(e, weekDates, roster, byId)),
+  }));
+  // แสดงเฉพาะคนที่มีเวรจัดไว้ (หรือขอหยุด) ในรอบ/สัปดาห์นี้ + ตัวเอง ให้ดูง่าย · กด "ดูทุกคน" เห็นทั้งแผนก · ยังไม่มีใครถูกจัดเวรเลย = แสดงทุกคน
+  const planned = new Set([...allRows, ...allWeekRows].filter((r) => r.cells.some((c) => c.assigned || c.off)).map((r) => r.id));
+  const hiddenCount = planned.size ? allRows.filter((r) => !planned.has(r.id) && r.id !== me.id).length : 0;
+  const showAll = sp.all === "1" || !hiddenCount;
+  const inView = (r: { id: number }) => showAll || planned.has(r.id) || r.id === me.id;
+  const gridRows = allRows.filter(inView);
+  const weekRows = allWeekRows.filter(inView);
 
   // คนทำงานตามกะประจำ: วันนักขัตฤกษ์ = หยุด (คนทำงานตามตารางเวร ถ้าจัดเวรไว้ต้องมาทำงาน)
   const rosterMe = me.attendanceMode === "roster";
@@ -132,14 +150,15 @@ export default async function MyRoster({
   const myCount = myShifts.filter(Boolean).length;
 
   /** ลิงก์ที่คงค่าเดิมไว้ (undefined = ใช้ค่าเดิม · null = เอาออก) */
-  const q = (p: { ym?: string | null; day?: string | null; tv?: string | null; wk?: string | null; who?: string | null; chg?: string | null }) => {
+  const q = (p: { dept?: string | null; ym?: string | null; day?: string | null; tv?: string | null; wk?: string | null; who?: string | null; all?: string | null; chg?: string | null }) => {
     const cur: Record<string, string | undefined> = {
       ym: cyc.ym,
-      dept: sp.dept,
+      dept: deptId && deptId !== me.departmentId ? String(deptId) : undefined,
       day: sp.day,
       tv: sp.tv,
       wk: sp.wk,
       who: sp.who,
+      all: sp.all === "1" ? "1" : undefined,
       chg: sp.chg,
     };
     const o = new URLSearchParams();
@@ -149,10 +168,6 @@ export default async function MyRoster({
   const dayHref = (d: string) => `${q({ day: d, tv: "day", who: null })}#team`;
   const nameHref = (id: number) => `${q({ who: String(id) })}#team`;
   const perDay = dates.map((_, i) => gridRows.filter((r) => r.cells[i]?.shift).length);
-  const weekRows = team.map(({ e }, i) => ({
-    ...gridRows[i],
-    cells: withOff(e.id, weekDates, rosterCells(e, weekDates, roster, byId)),
-  }));
   const who = gridRows.find((r) => String(r.id) === sp.who && r.id !== me.id);
   const usedShifts = allShifts.filter((s) => gridRows.some((r) => r.cells.some((c) => c.shift?.id === s.id)));
 
@@ -225,6 +240,12 @@ export default async function MyRoster({
         </section>
       )}
 
+      {/* ทำงาน 2 ฝ่าย: สลับดูตารางของทั้งสองแผนก (คนอื่นเห็นเฉพาะแผนกตัวเอง ไม่มีแท็บ) */}
+      {myDepts.length > 1 && (
+        <div className="mb-3">
+          <Tabs active={String(deptId)} items={myDepts.map((d) => ({ key: String(d.id), label: `ตาราง${d.name}`, href: q({ dept: d.id === me.departmentId ? null : String(d.id), who: null }) }))} />
+        </div>
+      )}
       <FilterBar>
         <StepNav
           prev={q({ ym: cyc.prev, day: undefined })}
@@ -238,18 +259,10 @@ export default async function MyRoster({
             </span>
           }
         />
-        <FilterSelect
-          param="dept"
-          value={String(deptId ?? "")}
-          label="แผนก"
-          placeholder="เลือกแผนก"
-          options={depts.map((d) => ({ value: d.id, label: d.name }))}
-          className="min-w-44"
-        />
       </FilterBar>
 
       {/* คอม: ซ้าย = ของฉัน (เวรวันนี้ ปฏิทิน แลกเวร) · ขวา = ทั้งแผนก · มือถือ: เรียงลงมา */}
-      <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,400px)_minmax(0,1fr)] lg:items-start xl:grid-cols-[440px_minmax(0,1fr)]">
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,400px)_minmax(0,1fr)] lg:grid-rows-[auto_1fr] lg:items-start xl:grid-cols-[440px_minmax(0,1fr)]">
         <section className="min-w-0 lg:col-start-1 lg:row-start-1">
           <div className="mb-5 grid grid-cols-2 gap-3">
             <NextCard label="วันนี้" date={today} shift={todayShift} />
@@ -282,7 +295,7 @@ export default async function MyRoster({
 
         <section id="team" className="min-w-0 scroll-mt-20 lg:col-start-2 lg:row-span-2 lg:row-start-1 lg:rounded-3xl lg:border lg:border-brand-200/70 lg:bg-white/60 lg:p-5">
           <SectionHeader
-            title="เวรของทั้งแผนก"
+            title={deptName ? `เวรของแผนก${deptName}` : "เวรของทั้งแผนก"}
             subtitle="เลือกดูเป็นวัน สัปดาห์ หรือทั้งเดือน"
             actions={
               <a
@@ -316,6 +329,15 @@ export default async function MyRoster({
               </Link>
             ))}
           </div>
+
+          {hiddenCount > 0 && (
+            <p className="mb-3 flex flex-wrap items-center justify-between gap-x-3 gap-y-1 px-1 text-[13px] text-stone-600">
+              <span>{showAll ? `แสดงทุกคนในแผนก ${allRows.length} คน` : `แสดงเฉพาะคนที่จัดเวรแล้ว ${gridRows.length} คน`}</span>
+              <Link href={`${q({ all: showAll ? null : "1", who: null })}#team`} scroll={false} className="font-medium text-brand-700 underline-offset-4 hover:underline">
+                {showAll ? "ดูเฉพาะคนที่จัดเวรแล้ว" : `ดูทุกคน (${allRows.length})`}
+              </Link>
+            </p>
+          )}
 
           {who && (
             <div className="mb-4 rounded-3xl border border-brand-300 bg-brand-50/50 p-2.5 sm:p-3">

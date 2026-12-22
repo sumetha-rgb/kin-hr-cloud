@@ -1,16 +1,18 @@
 import { and, asc, eq } from "drizzle-orm";
 import { db } from "@/db";
 import { departments, employees, holidays, positions, shifts } from "@/db/schema";
+import { inRosterDept, myRosterDept } from "@/lib/approval";
 import { getCurrentUser } from "@/lib/auth";
 import { csvResponse } from "@/lib/csv";
 import { dayOffMap, loadDayOffs } from "@/lib/dayoff";
 import { effectiveMode, loadRoster, rosterCells, rosterCycle, shiftShort } from "@/lib/roster";
 import { activeStaff } from "@/lib/scope";
 import { bkkDateStr, eachDate, isoWeekday, WEEKDAY_TH } from "@/lib/time";
+import { rosterName } from "@/lib/util";
 
 /**
  * ดาวน์โหลดตารางเวรทั้งแผนก (รอบที่เลือก) เป็น CSV แบบตาราง: แถว = คน · คอลัมน์ = วันที่ · ช่อง = รหัสเวร
- * เห็นเหมือนหน้า "ตารางเวร" (แผนกเดียวกัน สาขาเดียวกัน) · เปิดใน Excel ได้ ภาษาไทยไม่เพี้ยน
+ * เห็นเหมือนหน้า "ตารางเวร" (แผนกตัวเอง สาขาเดียวกัน · คนทำ 2 ฝ่ายเลือกได้ทั้งสองแผนก) · เปิดใน Excel ได้ ภาษาไทยไม่เพี้ยน
  */
 export async function GET(req: Request) {
   const u = await getCurrentUser();
@@ -24,7 +26,7 @@ export async function GET(req: Request) {
     db.select().from(shifts),
     db.select().from(holidays),
   ]);
-  const deptId = Number(sp.get("dept")) || me.departmentId;
+  const { deptId } = await myRosterDept(me, Number(sp.get("dept")) || null);
   if (!deptId) return new Response("ไม่มีแผนก", { status: 400 });
   const [dept] = await db.select({ name: departments.name }).from(departments).where(eq(departments.id, deptId));
   const rows = (
@@ -32,7 +34,7 @@ export async function GET(req: Request) {
       .select({ e: employees, pos: positions.name, noClock: positions.noClock })
       .from(employees)
       .leftJoin(positions, eq(employees.positionId, positions.id))
-      .where(and(eq(employees.departmentId, deptId), activeStaff, me.branchId ? eq(employees.branchId, me.branchId) : undefined))
+      .where(and(await inRosterDept(deptId), activeStaff, me.branchId ? eq(employees.branchId, me.branchId) : undefined))
       .orderBy(asc(employees.attendanceMode), asc(employees.positionId), asc(employees.code))
   ).filter((x) => effectiveMode(x.e, x.noClock) !== "exempt");
 
@@ -50,7 +52,7 @@ export async function GET(req: Request) {
       const k = off?.get(dates[i]);
       return k === "must" ? "หยุด (ดำ)" : k === "prefer" ? "หยุด (เทา)" : "หยุด";
     });
-    return [e.code, e.nickname ? `${e.firstName} ${e.lastName} (${e.nickname})` : `${e.firstName} ${e.lastName}`, pos ?? "", ...out, cells.filter((c) => c.shift).length];
+    return [e.code, rosterName(e), pos ?? "", ...out, cells.filter((c) => c.shift).length];
   });
   const perDay = dates.map((_, i) => body.filter((r) => !String(r[3 + i]).startsWith("หยุด")).length);
 

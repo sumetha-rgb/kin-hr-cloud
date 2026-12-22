@@ -42,9 +42,9 @@ export function RosterGrid({
   const anyOff = offDay.some(Boolean);
   return (
     <div className="overflow-x-auto rounded-3xl border border-brand-200/80 bg-white shadow-card">
-      <table className={cn("w-full table-fixed border-collapse text-xs", dates.length > 16 ? "min-w-[1180px]" : "min-w-[860px]")}>
+      <table className={cn("w-full table-fixed border-collapse text-xs", dates.length > 16 ? "min-w-[1420px]" : "min-w-[860px]")}>
         <colgroup>
-          <col className="w-36" />
+          <col className="w-36 sm:w-56" />
           {dates.map((d) => (
             <col key={d} />
           ))}
@@ -71,10 +71,10 @@ export function RosterGrid({
         <tbody>
           {rows.map((r) => (
             <tr key={r.id} className={cn("border-t border-brand-100", r.highlight && "bg-brand-50/50")}>
-              <td className={cn("sticky left-0 z-10 truncate px-3 py-1.5", r.highlight ? "bg-brand-50" : "bg-white")}>
+              <td className={cn("sticky left-0 z-10 px-3 py-1.5 break-words", r.highlight ? "bg-brand-50" : "bg-white")}>
                 {editable && <input type="hidden" name="emp" value={r.id} />}
-                <span className="block truncate font-medium text-brand-900">{r.name}</span>
-                <span className="block truncate text-[10px] text-stone-500">{r.sub}</span>
+                <span className="block leading-snug font-medium text-brand-900">{r.name}</span>
+                <span className="block text-[10px] leading-snug text-stone-500">{r.sub}</span>
               </td>
               {r.cells.map((c, i) => {
                 const d = dates[i];
