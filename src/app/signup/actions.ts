@@ -10,9 +10,10 @@ import { nextEmployeeCode, sharedNumberPattern } from "@/lib/employee-code";
 import { hrUserIds, notify } from "@/lib/notify";
 import { createSession } from "@/lib/session";
 import { bkkDateStr } from "@/lib/time";
-import { withMsg } from "@/lib/util";
+import { checkSignup, cleanPhone, type SignupProblem } from "@/lib/signup-check";
 
-export type SignupState = { error?: string; values?: Record<string, string>; n: number };
+/** problem.field = ชื่อช่องที่ต้องแก้ (หน้าจอเลื่อนไปและขึ้นข้อความใต้ช่องนั้น) */
+export type SignupState = { problem?: SignupProblem; values?: Record<string, string>; n: number };
 
 const FIELDS = [
   "departmentId",
@@ -42,14 +43,6 @@ const FIELDS = [
   "bio",
 ] as const;
 
-/** ตรวจเลขบัตรประชาชน 13 หลัก (หลักสุดท้ายเป็นเลขตรวจสอบ) */
-function validNationalId(id: string) {
-  if (!/^\d{13}$/.test(id)) return false;
-  let sum = 0;
-  for (let i = 0; i < 12; i++) sum += Number(id[i]) * (13 - i);
-  return (11 - (sum % 11)) % 10 === Number(id[12]);
-}
-
 /** ค่าที่ใช้บ่อยที่สุดของคนตำแหน่งเดียวกัน (รูปแบบลงเวลา ประเภทการจ่าย กะ) — คนใหม่ได้ค่าเดียวกับเพื่อนร่วมตำแหน่ง */
 async function defaultsFor(positionId: number, departmentId: number) {
   const pick = async (col: "position" | "department") => {
@@ -70,38 +63,32 @@ export async function signup(prev: SignupState, fd: FormData): Promise<SignupSta
   const password = String(fd.get("password") ?? "");
   const password2 = String(fd.get("password2") ?? "");
   const n = prev.n + 1;
-  const bad = (error: string): SignupState => ({ error, values: v, n });
+  const bad = (error: string, field?: string): SignupState => ({ problem: { error, field }, values: v, n });
 
   const [s] = await db.select({ code: companySettings.signupCode }).from(companySettings).where(eq(companySettings.id, 1));
   // เปิด/ปิดรับสมัครที่ ดูแลระบบ → ตั้งค่าระบบ (signup_code มีค่า = เปิด · ไม่ต้องให้พนักงานกรอกรหัส)
   if (!s?.code) return bad("ตอนนี้ปิดรับสมัครใช้งาน — ติดต่อฝ่ายบุคคล");
   // กันบอท: ช่องกับดัก (คนมองไม่เห็น) · ทั้งระบบสมัครได้ไม่เกิน 30 คนต่อชั่วโมง
-  if (String(fd.get("website") ?? "").trim()) return bad("สมัครไม่สำเร็จ ลองใหม่อีกครั้ง");
+  if (String(fd.get("website") ?? "").trim()) return bad("ลองกดสมัครอีกครั้ง");
   const [recent] = await db.select({ n: sql<number>`count(*)::int` }).from(auditLogs).where(and(eq(auditLogs.action, "signup"), gt(auditLogs.createdAt, sql`now() - interval '1 hour'`)));
   if ((recent?.n ?? 0) >= 30) return bad("มีคนสมัครจำนวนมากในชั่วโมงนี้ กรุณาลองใหม่ภายหลัง หรือติดต่อฝ่ายบุคคล");
+
+  const problem = checkSignup(v, password, password2);
+  if (problem) return { problem, values: v, n };
 
   const departmentId = Number(v.departmentId);
   const positionId = Number(v.positionId);
   const branchId = Number(v.branchId);
   const [dept] = departmentId ? await db.select().from(departments).where(and(eq(departments.id, departmentId), eq(departments.selfSignup, true))) : [];
-  if (!dept) return bad("เลือกแผนก");
+  if (!dept) return bad("เลือกแผนก", "departmentId");
   const [pos] = positionId ? await db.select().from(positions).where(and(eq(positions.id, positionId), eq(positions.departmentId, departmentId))) : [];
-  if (!pos) return bad("เลือกตำแหน่งของคุณ");
+  if (!pos) return bad("เลือกตำแหน่งของคุณ", "positionId");
   const [br] = branchId ? await db.select().from(branches).where(and(eq(branches.id, branchId), eq(branches.active, true))) : [];
-  if (!br) return bad("เลือกสาขาที่ทำงาน");
-  if (!v.firstName || !v.lastName) return bad("กรอกชื่อและนามสกุล");
-  if (!v.nickname) return bad("กรอกชื่อเล่น");
+  if (!br) return bad("เลือกสาขาที่ทำงาน", "branchId");
   const nid = v.nationalId.replace(/\D/g, "");
-  if (!validNationalId(nid)) return bad("เลขบัตรประชาชนไม่ถูกต้อง (13 หลัก)");
-  const phone = v.phone.replace(/[^\d+]/g, "");
-  if (phone.length < 9) return bad("กรอกเบอร์โทรให้ถูกต้อง");
-  if (v.birthDate && !/^\d{4}-\d{2}-\d{2}$/.test(v.birthDate)) return bad("วันเกิดไม่ถูกต้อง");
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v.email)) return bad("กรอกอีเมลให้ถูกต้อง (ใช้เข้า KIN Care ด้วย)");
-  if (!v.emergencyName || !v.emergencyPhone) return bad("กรอกผู้ติดต่อฉุกเฉินและเบอร์โทร");
-  if (password.length < 8) return bad("รหัสผ่านต้องมีอย่างน้อย 8 ตัวอักษร");
-  if (password !== password2) return bad("ยืนยันรหัสผ่านไม่ตรงกัน");
+  const phone = cleanPhone(v.phone);
   const [dup] = await db.select({ id: employees.id }).from(employees).where(and(eq(employees.nationalId, nid), ne(employees.status, "resigned")));
-  if (dup) return bad("เลขบัตรประชาชนนี้มีในระบบแล้ว — ถ้าลืมรหัสผ่าน ติดต่อฝ่ายบุคคล");
+  if (dup) return bad("เลขบัตรประชาชนนี้มีในระบบแล้ว — ถ้าลืมรหัสผ่าน ติดต่อฝ่ายบุคคล", "nationalId");
 
   const d = await defaultsFor(positionId, departmentId);
   const opt = (x: string) => x || null;
@@ -182,5 +169,5 @@ export async function signup(prev: SignupState, fd: FormData): Promise<SignupSta
   });
 
   await createSession(user.id, true);
-  redirect(withMsg("/", { ok: `สมัครใช้งานเรียบร้อย ยินดีต้อนรับ! รหัสพนักงานของคุณคือ ${code} — ใช้รหัสนี้กับรหัสผ่านที่ตั้งไว้ในการเข้าสู่ระบบครั้งต่อไป · เข้า KIN Care ได้ด้วยอีเมลและรหัสผ่านเดียวกัน` }));
+  redirect("/signup/done"); // หน้าแจ้งว่าสมัครสำเร็จ พร้อมรหัสพนักงาน
 }
