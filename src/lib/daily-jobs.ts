@@ -25,7 +25,8 @@ import { LICENSE_REMIND_DAYS } from "./license";
 import { adminUserIds, hrUserIds, notify, userIdsOfEmployees } from "./notify";
 import { SHEET_STALE_DAYS } from "./sheet-codes";
 import { ssoInDue, ssoOutDue } from "./tax-docs";
-import { addDays, bkkDateStr, fmtDate } from "./time";
+import { isOvernight, type DayRecord } from "./attendance";
+import { addDays, atBkk, bkkDateStr, fmtDate } from "./time";
 import { fullName, REQUEST_TYPE_LABEL } from "./util";
 import { activeStaff, branchVisible } from "@/lib/scope";
 
@@ -36,7 +37,7 @@ const STALE_DAYS = 2;
  * งานประจำวัน (รันวันละครั้ง ~08:00 น.)
  *  1) สรุปคำขอรออนุมัติให้ผู้อนุมัติแต่ละคน + แจ้ง HR เมื่อคำขอค้างที่หัวหน้าเกิน 2 วัน
  *  2) เตือนใบอนุญาต/ใบรับรองใกล้หมดอายุ (60 / 30 / 7 / วันหมดอายุ)
- *  3) เตือนพนักงานที่เมื่อวานสแกนเข้าแต่ไม่ได้สแกนออก ให้ขอแก้เวลา
+ *  3) เตือนพนักงานที่เมื่อวานสแกนเข้าแต่ไม่ได้สแกนออก ให้ขอแก้เวลา (เวรข้ามคืน: ของเมื่อวานซืน)
  *  4) เตือน HR แจ้งเข้า/ออกประกันสังคม (เหลือ 7 / 3 วัน และวันครบกำหนด)
  *  5) เตือนผู้ดูแลระบบเมื่อ Google Sheet ไม่ส่งรหัสพนักงานมาเกิน 2 วัน
  * กันรันซ้ำ: จองวันที่ใน company_settings แบบอะตอมมิก — ถ้าวันนี้รันไปแล้วจะไม่ทำซ้ำ
@@ -223,39 +224,49 @@ async function remindLicenses(today: string) {
 }
 
 /* ------------------------- 3) ลืมสแกนออกเมื่อวาน ------------------------ */
+/** คนที่ต้องเตือนว่าลืมสแกนออก · เวรข้ามคืน (N, D+N) เลิกเช้านี้ ตอนงานนี้รัน (~08:00) ยังไม่ทันสแกนออก → ตรวจของเมื่อวานซืนแทน */
+export function missingScanOuts(att: { employee: { id: number }; mode: string; days: DayRecord[] }[], yesterday: string) {
+  return att.flatMap((a) =>
+    a.mode === "exempt"
+      ? []
+      : a.days.flatMap((d) => {
+          const overnight = !!d.shift && isOvernight(d.shift);
+          if (!d.firstIn || d.lastOut || d.exemptReason || (d.date === yesterday) === overnight) return [];
+          return [{ id: a.employee.id, date: d.date, outDate: overnight ? addDays(d.date, 1) : d.date }];
+        }),
+  );
+}
+
 async function remindMissingScanOut(today: string) {
   const y = addDays(today, -1);
-  const att = await loadAttendance({ start: y, end: y });
-  const missing = att
-    .filter((a) => a.mode !== "exempt" && !a.days[0]?.exemptReason && a.days[0]?.firstIn && !a.days[0]?.lastOut)
-    .map((a) => a.employee);
+  const att = await loadAttendance({ start: addDays(today, -2), end: y });
+  const missing = missingScanOuts(att, y);
   if (!missing.length) return 0;
   // ข้ามคนที่ยื่นขอแก้เวลาวันนั้นไว้แล้ว
-  const already = await db
-    .select({ employeeId: requests.employeeId })
+  const sent = await db
+    .select({ employeeId: requests.employeeId, at: requests.correctionAt })
     .from(requests)
     .where(
       and(
         eq(requests.type, "time_correction"),
         inArray(
           requests.employeeId,
-          missing.map((e) => e.id),
+          missing.map((m) => m.id),
         ),
-        gte(requests.correctionAt, new Date(`${y}T00:00:00+07:00`)),
-        lte(requests.correctionAt, new Date(`${today}T12:00:00+07:00`)),
+        gte(requests.correctionAt, atBkk(addDays(today, -2))),
+        lte(requests.correctionAt, atBkk(today, "12:00")),
       ),
     );
-  const skip = new Set(already.map((a) => a.employeeId));
-  const userOf = await userIdsOfEmployees(missing.map((e) => e.id));
+  const userOf = await userIdsOfEmployees(missing.map((m) => m.id));
   let n = 0;
-  for (const e of missing) {
-    const uid = userOf.get(e.id);
-    if (!uid || skip.has(e.id)) continue;
+  for (const m of missing) {
+    const uid = userOf.get(m.id);
+    if (!uid || sent.some((s) => s.employeeId === m.id && s.at! >= atBkk(m.date) && s.at! <= atBkk(addDays(m.date, 1), "12:00"))) continue;
     await notify([uid], {
       kind: "system",
-      title: `เมื่อวาน (${fmtDate(y)}) ไม่ได้สแกนออก`,
+      title: `${m.date === y ? "เมื่อวาน" : "เวรวันที่"} (${fmtDate(m.date)}) ไม่ได้สแกนออก`,
       body: "กดเพื่อยื่นขอแก้เวลาออก",
-      href: `/requests/new?type=time_correction&kind=out&date=${y}`,
+      href: `/requests/new?type=time_correction&kind=out&date=${m.outDate}`,
     });
     n++;
   }

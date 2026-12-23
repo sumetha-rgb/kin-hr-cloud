@@ -39,10 +39,12 @@ export type DayRecord = {
   status: DayStatus;
 };
 
+/** กะข้ามคืน: เลิกงานวันถัดไป (N, D+N) */
+export const isOvernight = (shift: Pick<ShiftLike, "startTime" | "endTime">) => shift.endTime <= shift.startTime;
+
 export function shiftWindow(date: string, shift: ShiftLike) {
   const start = atBkk(date, shift.startTime);
-  const crosses = shift.endTime <= shift.startTime;
-  const end = atBkk(crosses ? addDays(date, 1) : date, shift.endTime);
+  const end = atBkk(isOvernight(shift) ? addDays(date, 1) : date, shift.endTime);
   // หน้าต่างที่นับว่าเป็นการลงเวลาของกะนี้: ก่อนเข้างาน 4 ชม. ถึงหลังเลิกงาน 6 ชม.
   return { start, end, from: new Date(start.getTime() - 4 * 3600_000), to: new Date(end.getTime() + 6 * 3600_000) };
 }

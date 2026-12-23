@@ -11,7 +11,9 @@ import { PushPrompt } from "@/components/push-prompt";
 import { Badge, Card, DesktopOnly, Flash, MobileList, MoreLink, Stat, Table } from "@/components/ui";
 import { pendingForUser } from "@/lib/approval";
 import { requireUser } from "@/lib/auth";
+import { isOvernight } from "@/lib/attendance";
 import { loadAttendance } from "@/lib/attendance-data";
+import { openIn, punchLookback } from "@/lib/punch";
 import { getSettings } from "@/lib/payroll-run";
 import { addDays, atBkk, bkkDateStr, bkkTimeStr, fmtDate, fmtMonth, isoWeekday, WEEKDAY_TH } from "@/lib/time";
 import { cn, fmtMoney, fullName } from "@/lib/util";
@@ -22,10 +24,11 @@ import { stillOpen } from "@/lib/trial";
 
 export const metadata = { title: "หน้าหลัก" };
 
-async function findMissedScanOut(employeeId: number, today: string): Promise<string | null> {
+/** open = สแกนเข้าที่ยังอยู่ในเวร (เวรดึก / 24 ชม.) ยังไม่นับว่าลืมสแกนออก · outDate = วันที่เลิกเวร (เวรข้ามคืน = วันถัดไป) */
+async function findMissedScanOut(employeeId: number, today: string, open: Date | null): Promise<{ date: string; outDate: string } | null> {
   const [att] = await loadAttendance({ start: addDays(today, -7), end: addDays(today, -1), employeeIds: [employeeId] });
   if (!att || att.mode === "exempt") return null; // ไม่ต้องลงเวลา = ไม่ต้องเตือน
-  const day = att.days.findLast((d) => d.firstIn && !d.lastOut && !d.exemptReason);
+  const day = att.days.findLast((d) => d.firstIn && !d.lastOut && !d.exemptReason && !(open && bkkDateStr(open) === d.date));
   if (!day) return null;
   const [req] = await db
     .select({ id: requests.id })
@@ -40,7 +43,7 @@ async function findMissedScanOut(employeeId: number, today: string): Promise<str
       ),
     )
     .limit(1);
-  return req ? null : day.date;
+  return req ? null : { date: day.date, outDate: day.shift && isOvernight(day.shift) ? addDays(day.date, 1) : day.date };
 }
 
 /** เวรวันนี้และพรุ่งนี้ของพนักงาน (ตามตารางเวร/กะประจำ) — แสดงในการ์ดลงเวลาหน้าหลัก */
@@ -91,13 +94,13 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
   const hr = user.role === "admin" || user.role === "hr";
   const approver = user.role !== "employee";
 
-  const [settings, mine, [pendingMine], [lastSlip], pendingForMe, shiftLine] = await Promise.all([
+  const [settings, punches, [pendingMine], [lastSlip], pendingForMe, shiftLine] = await Promise.all([
     getSettings(),
     user.employeeId
       ? db
           .select()
           .from(attendanceLogs)
-          .where(and(eq(attendanceLogs.employeeId, user.employeeId), gte(attendanceLogs.punchedAt, from), lt(attendanceLogs.punchedAt, to)))
+          .where(and(eq(attendanceLogs.employeeId, user.employeeId), gte(attendanceLogs.punchedAt, punchLookback()), lt(attendanceLogs.punchedAt, to)))
           .orderBy(attendanceLogs.punchedAt)
       : Promise.resolve([]),
     user.employeeId
@@ -121,6 +124,9 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
   // สัปดาห์นี้ของฉัน (จ–อา): เวร/กะ เวลาเข้า-ออก สถานะ — ไม่แสดงสำหรับคนที่ไม่ต้องลงเวลา
   const weekStart = addDays(today, -(isoWeekday(today) - 1));
   const [myWeek] = user.employeeId && shiftLine !== "ไม่ต้องลงเวลา" ? await loadAttendance({ start: weekStart, end: addDays(weekStart, 6), employeeIds: [user.employeeId] }) : [];
+  // รายการของวันนี้ + สแกนเข้าเมื่อวานที่ยังไม่ได้ออก (เวรข้ามคืน)
+  const open = user.employeeId ? await openIn(user.employeeId, punches) : null;
+  const mine = punches.filter((l) => l.punchedAt >= from || l === open);
   const lastIn = mine.findLast((l) => l.type === "in");
   const lastOut = mine.findLast((l) => l.type === "out");
   const firstIn = mine.find((l) => l.type === "in");
@@ -130,7 +136,7 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
   const working = mine.at(-1)?.type === "in";
   const nextAction = doneToday ? (roundsToday > 1 ? `ลงเวลาครบ ${roundsToday} รอบ` : "ลงเวลาครบแล้ว") : working ? "สแกนออกงาน" : "สแกนเข้างาน";
   // ลืมสแกนออก: วันทำงานล่าสุดใน 7 วันก่อนหน้าที่มีเวลาเข้าแต่ไม่มีเวลาออก และยังไม่ได้ยื่นขอแก้เวลา
-  const missedOut = user.employeeId ? await findMissedScanOut(user.employeeId, today) : null;
+  const missedOut = user.employeeId ? await findMissedScanOut(user.employeeId, today, open?.punchedAt ?? null) : null;
 
   return (
     <>
@@ -139,14 +145,14 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
       {user.employeeId && <PushPrompt />}
       {missedOut && (
         <Link
-          href={`/requests/new?type=time_correction&kind=out&date=${missedOut}`}
+          href={`/requests/new?type=time_correction&kind=out&date=${missedOut.outDate}`}
           className="mb-5 flex items-center gap-3 rounded-3xl border border-rose-200 bg-gradient-to-r from-rose-50 to-white p-4 shadow-card transition hover:border-rose-300"
         >
           <span className="flex size-9 shrink-0 items-center justify-center rounded-2xl bg-rose-100 text-rose-700">
             <Icon name="clock" className="size-5" />
           </span>
           <span className="min-w-0">
-            <span className="block font-medium text-brand-900">วันที่ {fmtDate(missedOut)} คุณสแกนเข้าแต่ไม่ได้สแกนออก</span>
+            <span className="block font-medium text-brand-900">วันที่ {fmtDate(missedOut.date)} คุณสแกนเข้าแต่ไม่ได้สแกนออก</span>
             <span className="block text-sm text-stone-600">วันนั้นจะถูกนับว่าลงเวลาไม่ครบ — กดเพื่อยื่นขอแก้เวลาออก</span>
           </span>
           <Icon name="chevronRight" className="ml-auto size-5 shrink-0 text-rose-400" />
@@ -209,7 +215,7 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
                 <span className="block text-lg font-semibold">{nextAction}</span>
                 <span className="block text-sm text-brand-700">
                   {working && lastIn
-                    ? `เข้างาน ${bkkTimeStr(lastIn.punchedAt)} น.${roundsToday > 1 ? ` · รอบที่ ${roundsToday}` : ""}`
+                    ? `เข้างาน${lastIn.punchedAt < from ? "เมื่อวาน" : ""} ${bkkTimeStr(lastIn.punchedAt)} น.${roundsToday > 1 ? ` · รอบที่ ${roundsToday}` : ""}`
                     : `เข้า ${firstIn ? `${bkkTimeStr(firstIn.punchedAt)} น.` : "—"} · ออก ${lastOut ? `${bkkTimeStr(lastOut.punchedAt)} น.` : "—"}`}
                 </span>
                 {shiftLine && <span className="mt-0.5 block text-xs font-medium text-stone-500">{shiftLine}</span>}

@@ -1,13 +1,10 @@
 import { and, desc, eq, gte, isNull, lte, or } from "drizzle-orm";
 import { db } from "@/db";
 import { attendanceExemptions, attendanceLogs, departments } from "@/db/schema";
+import { shiftWindow } from "./attendance";
+import { loadPairRoster, loadRoster, shiftsById } from "./roster";
 import { atBkk, bkkDateStr } from "./time";
 
-/**
- * การสแกนเข้าที่ยังไม่ได้สแกนออก นับย้อนหลังกี่ชั่วโมง
- * ใช้ช่วงเวลาแทน "วันนี้" เพื่อให้กะข้ามวัน (เข้า 22:00 ออก 07:00) สแกนออกได้หลังเที่ยงคืน
- * ถ้าลืมสแกนออกเกินช่วงนี้ ระบบจะถือว่าเริ่มกะใหม่ (HR แก้เวลาที่ลืมได้ภายหลัง)
- */
 /** รอบเข้า-ออกของวัน (เข้า → ออก) · offsite = สแกนเข้ารอบนั้นนอกพื้นที่สาขา */
 export type PunchRound = { in: Date | null; out: Date | null; offsite: boolean };
 
@@ -23,7 +20,40 @@ export function punchRounds(logs: { type: string; punchedAt: Date; note: string 
   return rounds;
 }
 
-export const OPEN_PUNCH_HOURS = 18;
+/**
+ * การสแกนเข้าที่ยังไม่ได้สแกนออก นับย้อนหลังกี่ชั่วโมง
+ * ใช้ช่วงเวลาแทน "วันนี้" เพื่อให้กะข้ามวัน (เข้า 22:00 ออก 07:00) สแกนออกได้หลังเที่ยงคืน
+ * ถ้าลืมสแกนออกเกินช่วงนี้ ระบบจะถือว่าเริ่มกะใหม่ (HR แก้เวลาที่ลืมได้ภายหลัง)
+ * เวรที่ยาวกว่านี้ (D+N 24 ชม. หรือ 2 เวรต่อกันของคนทำ 2 ฝ่าย) ดูจากตารางเวร: สแกนออกได้ถึง 6 ชม. หลังเลิกเวร
+ */
+const OPEN_PUNCH_HOURS = 18;
+/** ดึงรายการสแกนย้อนหลังเท่านี้ก่อนส่งให้ openIn: เวร 24 ชม. + เข้าก่อนเวลา 4 ชม. + ออกหลังเลิกเวร 6 ชม. */
+const LOOKBACK_HOURS = 34;
+export const punchLookback = () => new Date(Date.now() - LOOKBACK_HOURS * 3_600_000);
+
+/** เวรของวันที่สแกนเข้ายาวกว่า OPEN_PUNCH_HOURS → สแกนออกได้ถึงเมื่อไร · เวรปกติ = null */
+async function longShiftUntil(employeeId: number, inAt: Date): Promise<Date | null> {
+  const date = bkkDateStr(inAt);
+  const [own, pair, byId] = await Promise.all([loadRoster(date, date, [employeeId]), loadPairRoster(date, date, [employeeId]), shiftsById()]);
+  const windows = [own, pair]
+    .map((r) => byId.get(r.get(employeeId)?.get(date) ?? 0))
+    .filter((s) => !!s)
+    .map((s) => shiftWindow(date, s));
+  if (!windows.length) return null;
+  const start = Math.min(...windows.map((w) => +w.start));
+  const end = Math.max(...windows.map((w) => +w.end));
+  return end - start > OPEN_PUNCH_HOURS * 3_600_000 ? new Date(Math.max(...windows.map((w) => +w.to))) : null;
+}
+
+/** รายการ "เข้า" ที่ยังไม่ได้สแกนออก (กำลังทำงานอยู่) · rows = รายการตั้งแต่ punchLookback() เรียงตามเวลา · null = ขั้นถัดไปคือสแกนเข้า */
+export async function openIn<T extends { type: "in" | "out"; punchedAt: Date }>(employeeId: number, rows: T[]): Promise<T | null> {
+  const last = rows.at(-1);
+  if (last?.type !== "in") return null;
+  const now = Date.now();
+  if (now - +last.punchedAt <= OPEN_PUNCH_HOURS * 3_600_000) return last;
+  const until = await longShiftUntil(employeeId, last.punchedAt);
+  return until && now <= +until ? last : null;
+}
 
 /** วันนี้ HR ตั้งว่าไม่ต้องลงเวลาหรือไม่ (ช่วงวันรายคน เช่น ปฏิบัติงานนอกสถานที่) — คืนเหตุผลและวันสิ้นสุด */
 export async function exemptToday(employeeId: number): Promise<{ reason: string; endDate: string | null } | null> {
@@ -42,15 +72,15 @@ export async function exemptToday(employeeId: number): Promise<{ reason: string;
   return x ?? null;
 }
 
-/** รายการล่าสุดในช่วง OPEN_PUNCH_HOURS — ถ้าเป็น "in" แปลว่ากำลังทำงานอยู่ ต้องสแกนออก */
-export async function lastRecentPunch(employeeId: number) {
-  const [last] = await db
+/** ขั้นถัดไปที่ทำได้: กำลังทำงานอยู่ → "out" · ยังไม่ได้สแกนเข้า → "in" */
+export async function nextPunch(employeeId: number): Promise<"in" | "out"> {
+  const rows = await db
     .select({ type: attendanceLogs.type, punchedAt: attendanceLogs.punchedAt })
     .from(attendanceLogs)
-    .where(and(eq(attendanceLogs.employeeId, employeeId), gte(attendanceLogs.punchedAt, new Date(Date.now() - OPEN_PUNCH_HOURS * 3_600_000))))
+    .where(and(eq(attendanceLogs.employeeId, employeeId), gte(attendanceLogs.punchedAt, punchLookback())))
     .orderBy(desc(attendanceLogs.punchedAt))
     .limit(1);
-  return last ?? null;
+  return (await openIn(employeeId, rows)) ? "out" : "in";
 }
 
 /**
@@ -72,22 +102,15 @@ export async function offsiteAfterFirst(employeeId: number, departmentId: number
   return firstAtBranch >= 0 && rows.slice(firstAtBranch + 1).some((r) => r.type === "out") ? "unlocked" : "locked";
 }
 
-/** ขั้นถัดไป: ยังไม่ได้สแกนเข้า → "in" · สแกนเข้าแล้ว → "out" */
-export function nextPunchType(last: { type: "in" | "out" } | null): "in" | "out" {
-  return last?.type === "in" ? "out" : "in";
-}
-
 /** สถานะปุ่มลงเวลาบนแถบล่าง: "in" ต้องสแกนเข้า · "out" ต้องสแกนออก · "done" วันนี้เข้า-ออกครบแล้ว (ตรรกะเดียวกับหน้า /checkin) */
 export async function punchState(employeeId: number): Promise<"in" | "out" | "done"> {
   const dayStart = atBkk(bkkDateStr());
-  const openFrom = new Date(Date.now() - OPEN_PUNCH_HOURS * 3_600_000);
   const rows = await db
     .select({ type: attendanceLogs.type, punchedAt: attendanceLogs.punchedAt })
     .from(attendanceLogs)
-    .where(and(eq(attendanceLogs.employeeId, employeeId), gte(attendanceLogs.punchedAt, openFrom < dayStart ? openFrom : dayStart)))
+    .where(and(eq(attendanceLogs.employeeId, employeeId), gte(attendanceLogs.punchedAt, punchLookback())))
     .orderBy(attendanceLogs.punchedAt);
-  const last = rows.findLast((r) => r.punchedAt >= openFrom) ?? null;
-  if (nextPunchType(last) === "out") return "out";
+  if (await openIn(employeeId, rows)) return "out";
   const today = rows.filter((r) => r.punchedAt >= dayStart);
   const lastIn = today.findLast((r) => r.type === "in");
   const lastOut = today.findLast((r) => r.type === "out");

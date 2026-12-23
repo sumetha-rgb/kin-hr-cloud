@@ -7,7 +7,7 @@ import { getRealUser as getCurrentUser } from "@/lib/auth"; // ผูกกั�
 import { bindDevice, currentDevice, parsePunchPhoto, touchDevice } from "@/lib/device";
 import { nearestBranch } from "@/lib/geo";
 import { getSettings } from "@/lib/payroll-run";
-import { lastRecentPunch, nextPunchType, exemptToday, offsiteAfterFirst } from "@/lib/punch";
+import { nextPunch, exemptToday, offsiteAfterFirst } from "@/lib/punch";
 
 const bodySchema = z.object({
   /** รูปจากการสแกนหน้า (data URL JPEG) — ต้องมีทุกครั้ง เป็นหลักฐานว่าใครลงเวลา */
@@ -32,7 +32,7 @@ export async function POST(req: Request) {
   const hasPos = b.latitude != null && b.longitude != null;
 
   // 0) ลำดับต้องถูก: ต้องสแกนเข้างานก่อนจึงสแกนออกได้ และสแกนเข้าซ้ำระหว่างยังไม่ออกไม่ได้
-  const expected = nextPunchType(await lastRecentPunch(user.employeeId));
+  const expected = await nextPunch(user.employeeId);
   if (b.type !== expected) {
     return err(b.type === "out" ? "ยังไม่ได้สแกนเข้างาน — กรุณาสแกนเข้างานก่อน" : "คุณสแกนเข้างานแล้ว — ครั้งถัดไปให้สแกนออกงาน", 409);
   }

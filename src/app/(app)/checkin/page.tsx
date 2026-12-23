@@ -5,7 +5,7 @@ import { attendanceLogs, attendancePhotos, branches, employees } from "@/db/sche
 import { Icon } from "@/components/icons";
 import { Card } from "@/components/ui";
 import { requireUser } from "@/lib/auth";
-import { exemptToday, nextPunchType, offsiteAfterFirst, OPEN_PUNCH_HOURS, punchRounds } from "@/lib/punch";
+import { exemptToday, offsiteAfterFirst, openIn, punchLookback, punchRounds } from "@/lib/punch";
 import { addDays, atBkk, bkkDateStr, bkkTimeStr, fmtDate } from "@/lib/time";
 import { cn } from "@/lib/util";
 import { CheckinClient } from "./checkin-client";
@@ -19,14 +19,13 @@ export default async function CheckinPage({ searchParams }: { searchParams: Prom
   const today = bkkDateStr();
   const employeeId = user.employeeId;
   const dayStart = atBkk(today);
-  const openFrom = new Date(Date.now() - OPEN_PUNCH_HOURS * 3_600_000);
-  // ดึงทุกอย่างพร้อมกันในรอบเดียว: สแกนตั้งแต่ (ต้นวัน หรือ 18 ชม.ก่อน แล้วแต่อันไหนก่อน) ถึงสิ้นวัน
+  // ดึงทุกอย่างพร้อมกันในรอบเดียว: สแกนย้อนหลังพอสำหรับเวร 24 ชม. ถึงสิ้นวัน
   // + สาขา + สิทธิ์ลงเวลานอกสถานที่ — ไม่ cache ข้อมูลล่าสุดเสมอ
   const [punches, br, [emp], exempt] = await Promise.all([
     db
       .select()
       .from(attendanceLogs)
-      .where(and(eq(attendanceLogs.employeeId, employeeId), gte(attendanceLogs.punchedAt, openFrom < dayStart ? openFrom : dayStart), lt(attendanceLogs.punchedAt, atBkk(addDays(today, 1)))))
+      .where(and(eq(attendanceLogs.employeeId, employeeId), gte(attendanceLogs.punchedAt, punchLookback()), lt(attendanceLogs.punchedAt, atBkk(addDays(today, 1)))))
       .orderBy(asc(attendanceLogs.punchedAt)),
     db
       .select({ id: branches.id, name: branches.name, latitude: branches.latitude, longitude: branches.longitude, radiusM: branches.radiusM })
@@ -35,11 +34,11 @@ export default async function CheckinPage({ searchParams }: { searchParams: Prom
     db.select({ allowRemoteCheckin: employees.allowRemoteCheckin, departmentId: employees.departmentId, firstName: employees.firstName, nickname: employees.nickname }).from(employees).where(eq(employees.id, employeeId)),
     exemptToday(employeeId),
   ]);
-  // สแกนล่าสุดภายใน 18 ชม. (เหมือน lastRecentPunch) — "in" = กำลังทำงานอยู่ ต้องสแกนออก
-  const last = punches.findLast((x) => x.punchedAt >= openFrom) ?? null;
-  const next = nextPunchType(last);
+  // สแกนเข้าที่ยังไม่ได้ออก = กำลังทำงานอยู่ ต้องสแกนออก (กติกาเดียวกับตอนบันทึก)
+  const open = await openIn(employeeId, punches);
+  const next = open ? "out" : "in";
   // แสดงรายการตั้งแต่ต้นวัน — หรือตั้งแต่ตอนสแกนเข้า ถ้าเข้างานตั้งแต่เมื่อวาน (กะข้ามวัน)
-  const listFrom = next === "out" && last && last.punchedAt < dayStart ? last.punchedAt : dayStart;
+  const listFrom = open && open.punchedAt < dayStart ? open.punchedAt : dayStart;
   const logs = punches.filter((x) => x.punchedAt >= listFrom);
   const lastIn = logs.findLast((l) => l.type === "in");
   const lastOut = logs.findLast((l) => l.type === "out");
@@ -79,7 +78,8 @@ export default async function CheckinPage({ searchParams }: { searchParams: Prom
         allowRemote={(emp?.allowRemoteCheckin ?? false) || !!exempt}
         offsite={emp && !emp.allowRemoteCheckin && !exempt ? await offsiteAfterFirst(employeeId, emp.departmentId) : "off"}
         next={next}
-        inAt={next === "out" && last ? bkkTimeStr(last.punchedAt) : null}
+        inAt={open ? bkkTimeStr(open.punchedAt) : null}
+        inAtMs={open ? +open.punchedAt : null}
         doneToday={doneToday}
       />
       <Card title="การลงเวลาวันนี้" className="mx-auto max-w-md">

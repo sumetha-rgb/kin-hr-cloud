@@ -70,12 +70,9 @@ async function deviceName(): Promise<string> {
   return "อุปกรณ์";
 }
 
-/** "ทำงานมาแล้ว 3 ชม. 12 นาที" นับจากเวลาเข้างาน HH:MM (เวลาไทย) */
-function elapsedSince(hhmm: string, now: Date) {
-  const bkk = new Date(now.toLocaleString("en-US", { timeZone: "Asia/Bangkok" }));
-  const [h, m] = hhmm.split(":").map(Number);
-  let mins = bkk.getHours() * 60 + bkk.getMinutes() - (h * 60 + m);
-  if (mins < 0) mins += 24 * 60; // เข้างานตั้งแต่เมื่อวาน (กะข้ามวัน)
+/** "ทำงานมาแล้ว 3 ชม. 12 นาที" นับจากเวลาที่สแกนเข้าจริง (เวร 24 ชม. เกิน 1 วันได้) */
+function elapsedSince(inAtMs: number, now: Date) {
+  const mins = Math.max(0, Math.floor((+now - inAtMs) / 60_000));
   return mins < 60 ? `${mins} นาที` : `${Math.floor(mins / 60)} ชม. ${mins % 60} นาที`;
 }
 
@@ -87,6 +84,7 @@ export function CheckinClient({
   offsite,
   next,
   inAt,
+  inAtMs,
   doneToday,
 }: {
   /** มาจากปุ่มสแกนบนแถบล่าง → เปิดกล้องทันที */
@@ -100,6 +98,7 @@ export function CheckinClient({
   next: "in" | "out";
   /** เวลาเข้างานของกะที่ยังไม่ได้ออก */
   inAt: string | null;
+  inAtMs: number | null;
   /** วันนี้เข้า-ออกครบแล้ว */
   /** วันนี้ครบแล้ว: in = เข้าครั้งแรก, out = ออกครั้งสุดท้าย, rounds = ทุกรอบ */
   doneToday: { in: string; out: string; rounds: { in: string | null; out: string | null; offsite: boolean }[] } | null;
@@ -369,9 +368,9 @@ export function CheckinClient({
             <p className="mt-5 min-h-6 text-center text-[15px] text-brand-700">
               {busy ? (
                 <span className="font-medium">{phaseText}</span>
-              ) : isOut && inAt && now ? (
+              ) : isOut && inAt && inAtMs && now ? (
                 <>
-                  เข้างานเมื่อ <b className="tabular-nums">{inAt} น.</b> · ทำงานมาแล้ว {elapsedSince(inAt, now)}
+                  เข้างานเมื่อ <b className="tabular-nums">{inAt} น.</b> · ทำงานมาแล้ว {elapsedSince(inAtMs, now)}
                 </>
               ) : (
                 "แตะปุ่ม แล้วมองกล้องหน้า"
