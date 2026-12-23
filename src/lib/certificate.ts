@@ -41,6 +41,7 @@ export async function buildCertSnapshot(employeeId: number, signerUserId: number
       firstName: e.firstName,
       lastName: e.lastName,
       nationalId: e.nationalId,
+      nationality: e.nationality,
       status: e.status,
       startDate: e.startDate,
       endDate: e.endDate,

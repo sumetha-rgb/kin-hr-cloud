@@ -12,6 +12,7 @@ import { hrUserIds, notify } from "@/lib/notify";
 import { createSession } from "@/lib/session";
 import { wakeSheet } from "@/lib/sheet-hook";
 import { bkkDateStr } from "@/lib/time";
+import { cleanPassport } from "@/lib/identity";
 import { checkSignup, cleanPhone, type SignupProblem } from "@/lib/signup-check";
 
 /** problem.field = ชื่อช่องที่ต้องแก้ (หน้าจอเลื่อนไปและขึ้นข้อความใต้ช่องนั้น) */
@@ -25,7 +26,10 @@ const FIELDS = [
   "firstName",
   "lastName",
   "nickname",
+  "docType",
   "nationalId",
+  "nationality",
+  "nationalityOther",
   "birthDate",
   "phone",
   "email",
@@ -65,15 +69,15 @@ export async function signup(prev: SignupState, fd: FormData): Promise<SignupSta
   const password = String(fd.get("password") ?? "");
   const password2 = String(fd.get("password2") ?? "");
   const n = prev.n + 1;
-  const bad = (error: string, field?: string): SignupState => ({ problem: { error, field }, values: v, n });
+  const bad = (th: string, en: string, field?: string): SignupState => ({ problem: { msg: { th, en }, field }, values: v, n });
 
   const [s] = await db.select({ code: companySettings.signupCode }).from(companySettings).where(eq(companySettings.id, 1));
   // เปิด/ปิดรับสมัครที่ ดูแลระบบ → ตั้งค่าระบบ (signup_code มีค่า = เปิด · ไม่ต้องให้พนักงานกรอกรหัส)
-  if (!s?.code) return bad("ตอนนี้ปิดรับสมัครใช้งาน — ติดต่อฝ่ายบุคคล");
+  if (!s?.code) return bad("ตอนนี้ปิดรับสมัครใช้งาน — ติดต่อฝ่ายบุคคล", "Sign-up is closed right now. Contact HR");
   // กันบอท: ช่องกับดัก (คนมองไม่เห็น) · ทั้งระบบสมัครได้ไม่เกิน 30 คนต่อชั่วโมง
-  if (String(fd.get("website") ?? "").trim()) return bad("ลองกดสมัครอีกครั้ง");
+  if (String(fd.get("website") ?? "").trim()) return bad("ลองกดสมัครอีกครั้ง", "Press Sign up again");
   const [recent] = await db.select({ n: sql<number>`count(*)::int` }).from(auditLogs).where(and(eq(auditLogs.action, "signup"), gt(auditLogs.createdAt, sql`now() - interval '1 hour'`)));
-  if ((recent?.n ?? 0) >= 30) return bad("มีคนสมัครจำนวนมากในชั่วโมงนี้ กรุณาลองใหม่ภายหลัง หรือติดต่อฝ่ายบุคคล");
+  if ((recent?.n ?? 0) >= 30) return bad("มีคนสมัครจำนวนมากในชั่วโมงนี้ กรุณาลองใหม่ภายหลัง หรือติดต่อฝ่ายบุคคล", "Many people signed up this hour. Try again later or contact HR");
 
   const problem = checkSignup(v, password, password2);
   if (problem) return { problem, values: v, n };
@@ -82,15 +86,21 @@ export async function signup(prev: SignupState, fd: FormData): Promise<SignupSta
   const positionId = Number(v.positionId);
   const branchId = Number(v.branchId);
   const [dept] = departmentId ? await db.select().from(departments).where(and(eq(departments.id, departmentId), eq(departments.selfSignup, true))) : [];
-  if (!dept) return bad("เลือกแผนก", "departmentId");
+  if (!dept) return bad("เลือกแผนก", "Choose your department", "departmentId");
   const [pos] = positionId ? await db.select().from(positions).where(and(eq(positions.id, positionId), eq(positions.departmentId, departmentId))) : [];
-  if (!pos) return bad("เลือกตำแหน่งของคุณ", "positionId");
+  if (!pos) return bad("เลือกตำแหน่งของคุณ", "Choose your position", "positionId");
   const [br] = branchId ? await db.select().from(branches).where(and(eq(branches.id, branchId), eq(branches.active, true))) : [];
-  if (!br) return bad("เลือกสาขาที่ทำงาน", "branchId");
-  const nid = v.nationalId.replace(/\D/g, "");
+  if (!br) return bad("เลือกสาขาที่ทำงาน", "Choose your branch", "branchId");
+  // ชาวต่างชาติ: เลขพาสปอร์ต + สัญชาติ · คนไทย: เลขบัตร 13 หลัก (ไม่บันทึกสัญชาติ)
+  const passport = v.docType === "passport";
+  const nid = passport ? cleanPassport(v.nationalId) : v.nationalId.replace(/\D/g, "");
+  const nationality = passport ? (v.nationality === "other" ? v.nationalityOther : v.nationality).slice(0, 40) : null;
   const phone = cleanPhone(v.phone);
-  const [dup] = await db.select({ id: employees.id }).from(employees).where(and(eq(employees.nationalId, nid), ne(employees.status, "resigned")));
-  if (dup) return bad("เลขบัตรประชาชนนี้มีในระบบแล้ว — ถ้าลืมรหัสผ่าน ติดต่อฝ่ายบุคคล", "nationalId");
+  const [dup] = await db.select({ id: employees.id }).from(employees).where(and(eq(sql`upper(${employees.nationalId})`, nid), ne(employees.status, "resigned")));
+  if (dup)
+    return passport
+      ? bad("เลขพาสปอร์ตนี้มีในระบบแล้ว — ถ้าลืมรหัสผ่าน ติดต่อฝ่ายบุคคล", "This passport number is already registered. If you forgot your password, contact HR", "nationalId")
+      : bad("เลขบัตรประชาชนนี้มีในระบบแล้ว — ถ้าลืมรหัสผ่าน ติดต่อฝ่ายบุคคล", "This Thai ID number is already registered. If you forgot your password, contact HR", "nationalId");
 
   const d = await defaultsFor(positionId, departmentId);
   const opt = (x: string) => x || null;
@@ -104,6 +114,7 @@ export async function signup(prev: SignupState, fd: FormData): Promise<SignupSta
         lastName: v.lastName,
         nickname: v.nickname,
         nationalId: nid,
+        nationality,
         phone,
         email: v.email.toLowerCase(),
         birthDate: opt(v.birthDate),
@@ -155,7 +166,7 @@ export async function signup(prev: SignupState, fd: FormData): Promise<SignupSta
     code = await nextEmployeeCode(positionId, departmentId);
     emp = await insertWith(code);
   }
-  if (!emp) return bad("มีคนสมัครพร้อมกันหลายคน กรุณากดสมัครอีกครั้ง");
+  if (!emp) return bad("มีคนสมัครพร้อมกันหลายคน กรุณากดสมัครอีกครั้ง", "Several people signed up at the same time. Press Sign up again");
   const [user] = await db
     .insert(users)
     .values({ username: code.toLowerCase(), passwordHash: await bcrypt.hash(password, 12), role: "employee", employeeId: emp.id, active: true, mustChangePassword: false })
@@ -166,7 +177,7 @@ export async function signup(prev: SignupState, fd: FormData): Promise<SignupSta
   await notify(await hrUserIds(), {
     kind: "system",
     title: `พนักงานใหม่สมัครใช้งาน: ${v.firstName} ${v.lastName} (${v.nickname})`,
-    body: `${pos.name} · ${dept.name} · ${br.name} · รหัส ${code}\nตรวจข้อมูล ตั้งเงินเดือนและบัญชีธนาคาร`,
+    body: `${pos.name} · ${dept.name} · ${br.name} · รหัส ${code}${nationality ? ` · พาสปอร์ต สัญชาติ${nationality}` : ""}\nตรวจข้อมูล ตั้งเงินเดือนและบัญชีธนาคาร`,
     href: `/personnel/${emp.id}`,
   });
 

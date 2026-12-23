@@ -45,7 +45,7 @@ export default async function NewContract({ searchParams }: { searchParams: Prom
   const labels = (tpl?.payLabels ?? "").split("\n").map((s) => s.trim()).filter(Boolean);
   const e = picked?.e;
   // ช่องที่สัญญาต้องใช้แต่ยังไม่กรอกในข้อมูลพนักงาน
-  const missing = e ? [!e.nationalId && "เลขบัตรประชาชน", !e.birthDate && "วันเกิด", !e.phone && "เบอร์โทร", ...ADDR.filter(([k]) => !e[k as keyof typeof e]).map(([, l]) => `ที่อยู่: ${l}`)].filter(Boolean) : [];
+  const missing = e ? [!e.nationalId && "เลขบัตรประชาชนหรือพาสปอร์ต", !e.birthDate && "วันเกิด", !e.phone && "เบอร์โทร", ...ADDR.filter(([k]) => !e[k as keyof typeof e]).map(([, l]) => `ที่อยู่: ${l}`)].filter(Boolean) : [];
   const defaultPay = (i: number) => (i === 0 && e && Number(e.baseSalary) > 0 ? Number(e.baseSalary) : "");
 
   return (

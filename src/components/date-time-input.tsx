@@ -12,6 +12,9 @@ const MONTHS = ["มกราคม", "กุมภาพันธ์", "มี�
 const MONTHS_SHORT = ["ม.ค.", "ก.พ.", "มี.ค.", "เม.ย.", "พ.ค.", "มิ.ย.", "ก.ค.", "ส.ค.", "ก.ย.", "ต.ค.", "พ.ย.", "ธ.ค."];
 const WEEK = ["อา", "จ", "อ", "พ", "พฤ", "ศ", "ส"];
 const WEEK_LONG = ["อาทิตย์", "จันทร์", "อังคาร", "พุธ", "พฤหัสบดี", "ศุกร์", "เสาร์"];
+const MONTHS_EN = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+const WEEK_EN = ["Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"];
+const WEEK_LONG_EN = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 const pad = (n: number) => String(n).padStart(2, "0");
 const iso = (y: number, m: number, d: number) => `${y}-${pad(m + 1)}-${pad(d)}`;
 const todayIso = () => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Bangkok" }).format(new Date());
@@ -28,8 +31,9 @@ export function thaiDateLabel(s: string) {
   return `${WEEK[wd]}. ${p.d} ${MONTHS_SHORT[p.m]} ${p.y + 543}`;
 }
 /** "1 ธ.ค. 2569" (ในช่อง — ชื่อวันดูในปฏิทิน) */
-function shortLabel(s: string) {
+function shortLabel(s: string, en: boolean) {
   const p = parse(s);
+  if (p && en) return `${p.d} ${MONTHS_EN[p.m].slice(0, 3)} ${p.y}`;
   return p ? `${p.d} ${MONTHS_SHORT[p.m]} ${p.y + 543}` : "";
 }
 
@@ -40,7 +44,8 @@ export function DateInput({
   min,
   max,
   className,
-  placeholder = "เลือกวันที่",
+  lang = "th",
+  placeholder = lang === "en" ? "Select date" : "เลือกวันที่",
   id,
 }: {
   name: string;
@@ -49,9 +54,13 @@ export function DateInput({
   min?: string;
   max?: string;
   className?: string;
+  /** en = เดือนภาษาอังกฤษและปี ค.ศ. (หน้าสมัครภาษาอังกฤษ) */
+  lang?: "th" | "en";
   placeholder?: string;
   id?: string;
 }) {
+  const en = lang === "en";
+  const [months, week, weekLong, plus] = en ? [MONTHS_EN, WEEK_EN, WEEK_LONG_EN, 0] : [MONTHS, WEEK, WEEK_LONG, 543];
   const [value, setValue] = useState(defaultValue ?? "");
   const [open, setOpen] = useState(false);
   const start = parse(value) ?? parse(max && todayIso() > max ? max : todayIso())!;
@@ -106,7 +115,7 @@ export function DateInput({
         aria-expanded={open}
         className={cn(fieldClass(className), "flex items-center justify-between gap-2 text-left")}
       >
-        <span className={cn("min-w-0 truncate whitespace-nowrap", value ? "text-brand-900" : "text-stone-400")}>{value ? shortLabel(value) : placeholder}</span>
+        <span className={cn("min-w-0 truncate whitespace-nowrap", value ? "text-brand-900" : "text-stone-400")}>{value ? shortLabel(value, en) : placeholder}</span>
         <svg viewBox="0 0 24 24" className="size-5 shrink-0 text-brand-500" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" aria-hidden>
           <rect x="3" y="5" width="18" height="16" rx="3" />
           <path d="M3 10h18M8 3v4M16 3v4" />
@@ -126,13 +135,13 @@ export function DateInput({
 
   function panel(pos: string) {
     return (
-      <div ref={pop} role="dialog" aria-label="เลือกวันที่" className={cn("rounded-2xl border border-brand-200 bg-white p-3 shadow-lift", pos)}>
+      <div ref={pop} role="dialog" aria-label={en ? "Select date" : "เลือกวันที่"} className={cn("rounded-2xl border border-brand-200 bg-white p-3 shadow-lift", pos)}>
           <div className="mb-2 flex items-center gap-1.5">
-            <button type="button" onClick={() => step(-1)} className="flex size-9 items-center justify-center rounded-full text-brand-700 hover:bg-brand-50" aria-label="เดือนก่อน">
+            <button type="button" onClick={() => step(-1)} className="flex size-9 items-center justify-center rounded-full text-brand-700 hover:bg-brand-50" aria-label={en ? "Previous month" : "เดือนก่อน"}>
               ‹
             </button>
             <select value={view.m} onChange={(e) => setView((v) => ({ ...v, m: Number(e.target.value) }))} className="min-w-0 flex-1 rounded-lg border border-brand-200 bg-white px-1.5 py-1.5 text-sm font-medium text-brand-900">
-              {MONTHS.map((mm, i) => (
+              {months.map((mm, i) => (
                 <option key={mm} value={i}>
                   {mm}
                 </option>
@@ -141,16 +150,16 @@ export function DateInput({
             <select value={view.y} onChange={(e) => setView((v) => ({ ...v, y: Number(e.target.value) }))} className="w-[84px] rounded-lg border border-brand-200 bg-white px-1.5 py-1.5 text-sm font-medium text-brand-900">
               {years.map((y) => (
                 <option key={y} value={y}>
-                  {y + 543}
+                  {y + plus}
                 </option>
               ))}
             </select>
-            <button type="button" onClick={() => step(1)} className="flex size-9 items-center justify-center rounded-full text-brand-700 hover:bg-brand-50" aria-label="เดือนถัดไป">
+            <button type="button" onClick={() => step(1)} className="flex size-9 items-center justify-center rounded-full text-brand-700 hover:bg-brand-50" aria-label={en ? "Next month" : "เดือนถัดไป"}>
               ›
             </button>
           </div>
           <div className="grid grid-cols-7 text-center text-[11px] font-medium text-stone-500">
-            {WEEK.map((w, i) => (
+            {week.map((w, i) => (
               <span key={w} className={cn("py-1", i === 0 && "text-rose-500")}>
                 {w}
               </span>
@@ -167,7 +176,7 @@ export function DateInput({
                   type="button"
                   disabled={dis}
                   onClick={() => pick(s)}
-                  aria-label={`${WEEK_LONG[new Date(Date.UTC(view.y, view.m, d)).getUTCDay()]} ${d} ${MONTHS[view.m]} ${view.y + 543}`}
+                  aria-label={`${weekLong[new Date(Date.UTC(view.y, view.m, d)).getUTCDay()]} ${d} ${months[view.m]} ${view.y + plus}`}
                   className={cn(
                     "h-9 rounded-xl text-sm tabular-nums transition",
                     s === value ? "bg-brand-700 font-semibold text-white" : "text-brand-900 hover:bg-brand-50",
@@ -182,11 +191,11 @@ export function DateInput({
           </div>
           <div className="mt-2 flex items-center justify-between border-t border-brand-100 pt-2">
             <button type="button" disabled={!!out(today)} onClick={() => pick(today)} className="rounded-full px-3 py-1.5 text-sm font-medium text-brand-700 hover:bg-brand-50 disabled:text-stone-300">
-              วันนี้
+              {en ? "Today" : "วันนี้"}
             </button>
             {!required && value && (
               <button type="button" onClick={() => pick("")} className="rounded-full px-3 py-1.5 text-sm text-stone-500 hover:bg-brand-50">
-                ล้าง
+                {en ? "Clear" : "ล้าง"}
               </button>
             )}
           </div>

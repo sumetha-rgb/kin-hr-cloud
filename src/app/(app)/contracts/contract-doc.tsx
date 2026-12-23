@@ -2,6 +2,7 @@
 import { Sarabun } from "next/font/google";
 import type { employmentContracts } from "@/db/schema";
 import { bahtText } from "@/lib/bahttext";
+import { isPassport } from "@/lib/identity";
 import { addDays, fmtDateLong } from "@/lib/time";
 import { cn, fmtMoney } from "@/lib/util";
 
@@ -145,7 +146,7 @@ function ContractCopy({ c, company, label }: { c: Contract; company: Company; la
               <F w="min-w-40">{s.employerRep}</F> {s.employerRepTitle ?? ""}เป็นผู้มีอำนาจลงนาม ซึ่งต่อไปในสัญญานี้เรียกว่า “นายจ้าง” ฝ่ายหนึ่ง
             </p>
             <p className="indent-[2.2em]">
-              กับ <F w="min-w-44">{p.name}</F> บัตรประจำตัวประชาชนเลขที่ : <F w="min-w-40">{fmtId(p.nationalId)}</F> อายุ : <F w="min-w-10">{p.age}</F> ปี วันเดือนปีเกิด :{" "}
+              กับ <F w="min-w-44">{p.name}</F> {isPassport(p.nationalId, p.nationality) ? "หนังสือเดินทางเลขที่" : "บัตรประจำตัวประชาชนเลขที่"} : <F w="min-w-40">{fmtId(p.nationalId)}</F> อายุ : <F w="min-w-10">{p.age}</F> ปี วันเดือนปีเกิด :{" "}
               <F w="min-w-32">{p.birthDate ? fmtDateLong(p.birthDate) : ""}</F> เบอร์โทรศัพท์ : <F w="min-w-28">{p.phone}</F> ที่อยู่เลขที่ : <F w="min-w-12">{p.addrNo}</F> หมู่ที่ :{" "}
               <F w="min-w-10">{p.addrMoo || "-"}</F> หมู่บ้าน/คอนโด : <F>{p.addrVillage || "-"}</F> ถนน : <F>{p.addrRoad || "-"}</F> ตรอก/ซอย : <F>{p.addrSoi || "-"}</F> ตำบล/แขวง :{" "}
               <F>{p.addrSubdistrict}</F> อำเภอ/เขต : <F>{p.addrDistrict}</F> จังหวัด : <F>{p.addrProvince}</F> รหัสไปรษณีย์ : <F w="min-w-16">{p.addrZip}</F>

@@ -6,16 +6,20 @@ import { useFormStatus } from "react-dom";
 import { DateInput } from "@/components/date-time-input";
 import { Icon } from "@/components/icons";
 import { Field, Input, Select, Textarea } from "@/components/ui";
+import { NATIONALITIES, cleanPassport } from "@/lib/identity";
 import { holdPassword } from "@/lib/save-password";
-import { checkSignup, nationalIdProblem, type SignupProblem } from "@/lib/signup-check";
+import { checkSignup, nationalIdProblem, type Lang, type SignupProblem } from "@/lib/signup-check";
+import { enName } from "@/lib/signup-names";
 import { cn } from "@/lib/util";
 import { signup, type SignupState } from "./actions";
 
 /** code = รหัสพนักงานที่ตำแหน่งนี้จะได้ (รันต่อตามระบบ · ยืนยันอีกครั้งตอนบันทึก) */
-type Dept = { id: number; name: string; positions: Array<{ id: number; name: string; code: string }> };
+export type Dept = { id: number; name: string; positions: Array<{ id: number; name: string; code: string }> };
 
 /** ฟอร์มสมัครใช้งาน: เรียงเป็นขั้น ① งาน + รหัสพนักงาน (ระบบออกให้ ล็อกไว้) ② ข้อมูลส่วนตัว ③ ติดต่อ ④ ที่อยู่ ⑤ แนะนำตัว ⑥ รหัสผ่าน — มือถือกรอกง่าย ช่องเรียงลงมา */
-export function SignupForm({ depts, branches }: { depts: Dept[]; branches: Array<{ id: number; name: string }> }) {
+export function SignupForm({ lang, depts, branches }: { lang: Lang; depts: Dept[]; branches: Array<{ id: number; name: string }> }) {
+  const t = (th: string, en: string) => (lang === "en" ? en : th);
+  const nameOf = (name: string) => (lang === "en" ? enName(name) : name);
   const [state, action] = useActionState<SignupState, FormData>(send, { n: 0 });
   const v = state.values ?? {};
   const [deptId, setDeptId] = useState(v.departmentId ?? (depts.length === 1 ? String(depts[0].id) : ""));
@@ -28,7 +32,11 @@ export function SignupForm({ depts, branches }: { depts: Dept[]; branches: Array
   const [pw2, setPw2] = useState("");
   // เลขบัตร: รับเฉพาะตัวเลข ล็อกไว้ 13 ตัว และนับให้เห็นว่ากรอกไปกี่ตัว · ครบ 13 แล้วบอกทันทีว่าถูกหรือผิด
   const [nid, setNid] = useState("");
-  const nidWrong = nid.length === 13 ? (nationalIdProblem(nid) ?? undefined) : undefined;
+  // ชาวต่างชาติ: ใช้เลขพาสปอร์ต + สัญชาติแทน (เลขของแต่ละแบบเก็บแยกกัน สลับไปมาไม่หาย)
+  const [passport, setPassport] = useState(false);
+  const [passNo, setPassNo] = useState("");
+  const [nation, setNation] = useState("");
+  const nidWrong = nid.length === 13 ? nationalIdProblem(nid)?.[lang] : undefined;
   const nidOk = nid.length === 13 && !nidWrong;
 
   // ปัญหาที่ต้องแก้: ตรวจบนหน้าจอก่อนส่ง (local) ถ้าไม่มีใช้ที่เซิร์ฟเวอร์ตอบกลับ · ขึ้นข้างปุ่มสมัครและใต้ช่องที่ผิด แล้วเลื่อนไปที่ช่องนั้น
@@ -52,9 +60,10 @@ export function SignupForm({ depts, branches }: { depts: Dept[]; branches: Array
   };
   // แก้ช่องที่ผิดแล้ว → เอาข้อความออก
   const onChange = (e: React.FormEvent<HTMLFormElement>) => {
-    if (problem && (!problem.field || (e.target as HTMLInputElement).name === problem.field)) setLocal({ n: state.n });
+    const name = (e.target as HTMLInputElement).name;
+    if (problem && (!problem.field || name === problem.field || (name === "docType" && ["nationalId", "nationality", "nationalityOther"].includes(problem.field)))) setLocal({ n: state.n });
   };
-  const err = (name: string) => (problem?.field === name ? problem.error : undefined);
+  const err = (name: string) => (problem?.field === name ? problem.msg[lang] : undefined);
 
   // HR เพิ่มคนในชีตหรือมีคนอื่นสมัครไปก่อนระหว่างกรอก → เลขบนหน้าจอเลื่อนเป็นเลขถัดไปเอง (ข้อมูลที่กรอกไว้ไม่หาย) · ปิดหน้าจอไว้ไม่ดึง
   const router = useRouter();
@@ -74,8 +83,8 @@ export function SignupForm({ depts, branches }: { depts: Dept[]; branches: Array
       {/* กับดักบอท: คนมองไม่เห็น */}
       <input type="text" name="website" tabIndex={-1} autoComplete="off" aria-hidden className="absolute -left-[9999px] size-px opacity-0" />
 
-      <Step n={1} title="งานของคุณ" hint="เลือกแผนกและตำแหน่ง ระบบจะออกรหัสพนักงานให้เอง">
-        <p className="mb-2 text-sm font-medium text-brand-800">แผนก</p>
+      <Step n={1} title={t("งานของคุณ", "Your job")} hint={t("เลือกแผนกและตำแหน่ง ระบบจะออกรหัสพนักงานให้เอง", "Choose your department and position. Your employee ID is created for you")}>
+        <p className="mb-2 text-sm font-medium text-brand-800">{t("แผนก", "Department")}</p>
         <div data-field className="grid grid-cols-2 gap-2">
           {depts.map((d) => (
             <label
@@ -96,7 +105,7 @@ export function SignupForm({ depts, branches }: { depts: Dept[]; branches: Array
                 }}
                 className="accent-brand-700"
               />
-              {d.name}
+              <JobName name={d.name} lang={lang} />
             </label>
           ))}
         </div>
@@ -104,7 +113,7 @@ export function SignupForm({ depts, branches }: { depts: Dept[]; branches: Array
 
         {dept && (
           <>
-            <p className="mt-4 mb-2 text-sm font-medium text-brand-800">ตำแหน่งของคุณ</p>
+            <p className="mt-4 mb-2 text-sm font-medium text-brand-800">{t("ตำแหน่งของคุณ", "Your position")}</p>
             <div data-field className="grid gap-2 sm:grid-cols-2">
               {dept.positions.map((p) => (
                 <label
@@ -115,7 +124,7 @@ export function SignupForm({ depts, branches }: { depts: Dept[]; branches: Array
                   )}
                 >
                   <input type="radio" name="positionId" value={p.id} checked={posId === String(p.id)} onChange={() => setPosId(String(p.id))} className="accent-brand-700" />
-                  {p.name}
+                  <JobName name={p.name} lang={lang} />
                 </label>
               ))}
             </div>
@@ -124,50 +133,115 @@ export function SignupForm({ depts, branches }: { depts: Dept[]; branches: Array
         )}
 
         <div className="mt-4">
-          <p className="mb-1.5 text-sm font-medium text-brand-800">รหัสพนักงาน</p>
+          <p className="mb-1.5 text-sm font-medium text-brand-800">{t("รหัสพนักงาน", "Employee ID")}</p>
           <div className="flex min-h-12 items-center gap-2.5 rounded-2xl border border-brand-200 bg-stone-50 px-4 text-stone-600" aria-live="polite">
             <Icon name="key" className="size-[18px] shrink-0 text-brand-400" />
-            {code ? <span className="font-mono text-[17px] font-semibold tracking-wide text-brand-900">{code}</span> : <span className="text-sm text-stone-400">เลือกแผนกและตำแหน่งก่อน</span>}
-            <span className="ml-auto shrink-0 rounded-full bg-white px-2 py-0.5 text-xs text-stone-500 ring-1 ring-brand-100">ระบบออกให้</span>
+            {code ? <span className="font-mono text-[17px] font-semibold tracking-wide text-brand-900">{code}</span> : <span className="text-sm text-stone-400">{t("เลือกแผนกและตำแหน่งก่อน", "Choose a department and position first")}</span>}
+            <span className="ml-auto shrink-0 rounded-full bg-white px-2 py-0.5 text-xs text-stone-500 ring-1 ring-brand-100">{t("ระบบออกให้", "Automatic")}</span>
           </div>
-          <p className="mt-1 text-xs text-stone-500">รันต่อจากรหัสล่าสุดในทะเบียนพนักงาน · ถ้ามีคนได้เลขนี้ไปก่อน ระบบจะเลื่อนเป็นเลขถัดไปให้ · แก้เองไม่ได้</p>
+          <p className="mt-1 text-xs text-stone-500">{t("รันต่อจากรหัสล่าสุดในทะเบียนพนักงาน · ถ้ามีคนได้เลขนี้ไปก่อน ระบบจะเลื่อนเป็นเลขถัดไปให้ · แก้เองไม่ได้", "The next number in the staff register. If someone else gets it first, you get the one after it. You cannot change it")}</p>
         </div>
 
-        <Field label="สาขาที่ทำงาน" className="mt-4">
-          <Select name="branchId" required placeholder="เลือกสาขา" defaultValue={v.branchId ?? (branches.length === 1 ? String(branches[0].id) : "")} options={branches.map((b) => ({ value: b.id, label: b.name }))} {...mark(err("branchId"))} />
+        <Field label={t("สาขาที่ทำงาน", "Branch")} className="mt-4">
+          <Select name="branchId" required placeholder={t("เลือกสาขา", "Choose a branch")} defaultValue={v.branchId ?? (branches.length === 1 ? String(branches[0].id) : "")} options={branches.map((b) => ({ value: b.id, label: nameOf(b.name) }))} {...mark(err("branchId"))} />
           <Problem text={err("branchId")} />
         </Field>
       </Step>
 
-      <Step n={2} title="ข้อมูลส่วนตัว">
+      <Step n={2} title={t("ข้อมูลส่วนตัว", "Personal details")}>
         <div className="grid gap-3 sm:grid-cols-[8rem_1fr_1fr]">
-          <Field label="คำนำหน้า">
-            <Select name="prefix" placeholder="-" defaultValue={v.prefix ?? ""} options={["นาย", "นาง", "นางสาว"].map((x) => ({ value: x, label: x }))} />
+          <Field label={t("คำนำหน้า", "Title")}>
+            <Select name="prefix" placeholder="-" defaultValue={v.prefix ?? ""} options={[["นาย", "Mr."], ["นาง", "Mrs."], ["นางสาว", "Miss / Ms."]].map(([th, en]) => ({ value: th, label: t(th, en) }))} />
           </Field>
-          <Field label="ชื่อ *">
+          <Field label={t("ชื่อ *", "First name *")}>
             <Input name="firstName" required defaultValue={v.firstName} autoComplete="given-name" {...mark(err("firstName"))} />
             <Problem text={err("firstName")} />
           </Field>
-          <Field label="นามสกุล *">
+          <Field label={t("นามสกุล *", "Last name *")}>
             <Input name="lastName" required defaultValue={v.lastName} autoComplete="family-name" {...mark(err("lastName"))} />
             <Problem text={err("lastName")} />
           </Field>
         </div>
-        <div className="mt-3 grid gap-3 sm:grid-cols-3">
-          <Field label="ชื่อเล่น *">
+        <div className="mt-3 grid gap-3 sm:grid-cols-2">
+          <Field label={t("ชื่อเล่น *", "Nickname *")}>
             <Input name="nickname" required defaultValue={v.nickname} {...mark(err("nickname"))} />
             <Problem text={err("nickname")} />
           </Field>
-          <Field label="เลขบัตรประชาชน *">
+          <Field label={t("วันเกิด", "Date of birth")}>
+            <DateInput name="birthDate" lang={lang} defaultValue={v.birthDate || undefined} />
+          </Field>
+        </div>
+
+        <p className="mt-4 mb-2 text-sm font-medium text-brand-800">{t("เอกสารยืนยันตัวตน", "Identity document")}</p>
+        <div className="grid grid-cols-2 gap-2">
+          {(
+            [
+              [false, "id", t("บัตรประชาชน", "Thai ID card")],
+              [true, "passport", t("พาสปอร์ต", "Passport")],
+            ] as const
+          ).map(([isPass, value, label]) => (
+            <label
+              key={value}
+              className={cn(
+                "flex cursor-pointer items-center gap-2 rounded-xl border px-3 py-2.5 text-sm transition",
+                passport === isPass ? "border-brand-500 bg-brand-50 font-semibold text-brand-900" : "border-brand-200 hover:bg-brand-50/60",
+              )}
+            >
+              <input type="radio" name="docType" value={value} checked={passport === isPass} onChange={() => setPassport(isPass)} className="accent-brand-700" />
+              {label}
+            </label>
+          ))}
+        </div>
+        {passport ? (
+          <div className="mt-3 grid items-start gap-3 sm:grid-cols-2">
+            <Field label={t("เลขพาสปอร์ต *", "Passport number *")}>
+              <Input
+                key="passport"
+                name="nationalId"
+                required
+                autoComplete="off"
+                autoCapitalize="characters"
+                spellCheck={false}
+                value={passNo}
+                onChange={(e) => setPassNo(cleanPassport(e.target.value).slice(0, 15))}
+                {...mark(err("nationalId"))}
+              />
+              <span className="mt-1 block text-xs text-stone-500">{t("ตัวอักษรและตัวเลข ตามหน้าพาสปอร์ต", "Letters and numbers, as shown on your passport")}</span>
+              <Problem text={err("nationalId")} />
+            </Field>
+            <div className="space-y-2">
+              <Field label={t("สัญชาติ *", "Nationality *")}>
+                <Select
+                  name="nationality"
+                  required
+                  placeholder={t("เลือกสัญชาติ", "Choose your nationality")}
+                  value={nation}
+                  onChange={(e) => setNation(e.target.value)}
+                  options={[...NATIONALITIES.map(([th, en]) => ({ value: th, label: t(th, en) })), { value: "other", label: t("อื่น ๆ (พิมพ์เอง)", "Other (type it)") }]}
+                  {...mark(err("nationality"))}
+                />
+                <Problem text={err("nationality")} />
+              </Field>
+              {nation === "other" && (
+                <>
+                  <Input name="nationalityOther" maxLength={40} aria-label={t("พิมพ์สัญชาติ", "Type your nationality")} placeholder={t("พิมพ์สัญชาติ", "Type your nationality")} defaultValue={v.nationalityOther} {...mark(err("nationalityOther"))} />
+                  <Problem text={err("nationalityOther")} />
+                </>
+              )}
+            </div>
+          </div>
+        ) : (
+          <Field label={t("เลขบัตรประชาชน *", "Thai ID number *")} className="mt-3 sm:max-w-[calc(50%-0.375rem)]">
             <span className="relative block">
               <Input
+                key="id"
                 name="nationalId"
                 required
                 inputMode="numeric"
                 autoComplete="off"
                 value={nid}
                 onChange={(e) => setNid(onlyDigits(e.target.value).slice(0, 13))}
-                placeholder="13 หลัก"
+                placeholder={t("13 หลัก", "13 digits")}
                 {...mark(err("nationalId") ?? nidWrong)}
                 style={{ paddingRight: "4.25rem" }}
               />
@@ -178,19 +252,16 @@ export function SignupForm({ depts, branches }: { depts: Dept[]; branches: Array
             </span>
             <Problem text={err("nationalId") ?? nidWrong} />
           </Field>
-          <Field label="วันเกิด">
-            <DateInput name="birthDate" defaultValue={v.birthDate || undefined} />
-          </Field>
-        </div>
+        )}
       </Step>
 
-      <Step n={3} title="ช่องทางติดต่อ">
+      <Step n={3} title={t("ช่องทางติดต่อ", "Contact")}>
         <div className="grid gap-3 sm:grid-cols-3">
-          <Field label="เบอร์โทร *">
+          <Field label={t("เบอร์โทร *", "Phone number *")}>
             <Input name="phone" required type="tel" inputMode="tel" defaultValue={v.phone} autoComplete="tel" {...mark(err("phone"))} />
             <Problem text={err("phone")} />
           </Field>
-          <Field label="อีเมล *" hint="ใช้เข้า KIN Care">
+          <Field label={t("อีเมล *", "Email *")} hint={t("ใช้เข้า KIN Care", "Used to log in to KIN Care")}>
             <Input name="email" type="email" required inputMode="email" defaultValue={v.email} autoComplete="email" {...mark(err("email"))} />
             <Problem text={err("email")} />
           </Field>
@@ -199,36 +270,36 @@ export function SignupForm({ depts, branches }: { depts: Dept[]; branches: Array
           </Field>
         </div>
         <div className="mt-3 grid gap-3 rounded-2xl bg-brand-50/60 p-3 sm:grid-cols-2">
-          <Field label="ผู้ติดต่อฉุกเฉิน *">
-            <Input name="emergencyName" required defaultValue={v.emergencyName} placeholder="ชื่อ (ความสัมพันธ์)" {...mark(err("emergencyName"))} />
+          <Field label={t("ผู้ติดต่อฉุกเฉิน *", "Emergency contact *")}>
+            <Input name="emergencyName" required defaultValue={v.emergencyName} placeholder={t("ชื่อ (ความสัมพันธ์)", "Name (relationship)")} {...mark(err("emergencyName"))} />
             <Problem text={err("emergencyName")} />
           </Field>
-          <Field label="เบอร์ผู้ติดต่อฉุกเฉิน *">
+          <Field label={t("เบอร์ผู้ติดต่อฉุกเฉิน *", "Emergency contact's phone *")}>
             <Input name="emergencyPhone" required type="tel" inputMode="tel" defaultValue={v.emergencyPhone} {...mark(err("emergencyPhone"))} />
             <Problem text={err("emergencyPhone")} />
           </Field>
         </div>
       </Step>
 
-      <Step n={4} title="ที่อยู่">
-        <Field label="ที่อยู่ปัจจุบัน (บรรทัดเดียว)">
+      <Step n={4} title={t("ที่อยู่", "Address")}>
+        <Field label={t("ที่อยู่ปัจจุบัน (บรรทัดเดียว)", "Current address (one line)")}>
           <Textarea name="address" rows={2} defaultValue={v.address} />
         </Field>
         <p className="mt-4 mb-2 text-sm font-medium text-brand-800">
-          ที่อยู่ตามบัตรประชาชน <span className="font-normal text-stone-500">(ใช้ในสัญญาจ้าง)</span>
+          {passport ? t("ที่อยู่ในประเทศไทย", "Address in Thailand") : t("ที่อยู่ตามบัตรประชาชน", "Address on your Thai ID card")} <span className="font-normal text-stone-500">{t("(ใช้ในสัญญาจ้าง)", "(used in your contract)")}</span>
         </p>
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
           {(
             [
-              ["addrNo", "เลขที่"],
-              ["addrMoo", "หมู่ที่"],
-              ["addrVillage", "หมู่บ้าน / คอนโด"],
-              ["addrSoi", "ตรอก / ซอย"],
-              ["addrRoad", "ถนน"],
-              ["addrSubdistrict", "ตำบล / แขวง"],
-              ["addrDistrict", "อำเภอ / เขต"],
-              ["addrProvince", "จังหวัด"],
-              ["addrZip", "รหัสไปรษณีย์"],
+              ["addrNo", t("เลขที่", "House no.")],
+              ["addrMoo", t("หมู่ที่", "Village no. (Moo)")],
+              ["addrVillage", t("หมู่บ้าน / คอนโด", "Village / condo")],
+              ["addrSoi", t("ตรอก / ซอย", "Soi")],
+              ["addrRoad", t("ถนน", "Road")],
+              ["addrSubdistrict", t("ตำบล / แขวง", "Subdistrict")],
+              ["addrDistrict", t("อำเภอ / เขต", "District")],
+              ["addrProvince", t("จังหวัด", "Province")],
+              ["addrZip", t("รหัสไปรษณีย์", "Postal code")],
             ] as const
           ).map(([k, label]) => (
             <Field key={k} label={label}>
@@ -238,19 +309,19 @@ export function SignupForm({ depts, branches }: { depts: Dept[]; branches: Array
         </div>
       </Step>
 
-      <Step n={5} title="แนะนำตัว" hint="ไม่บังคับ · แสดงบนโปรไฟล์ของคุณ">
-        <Textarea name="bio" rows={2} defaultValue={v.bio} placeholder="เช่น ความถนัด ประสบการณ์" />
+      <Step n={5} title={t("แนะนำตัว", "About you")} hint={t("ไม่บังคับ · แสดงบนโปรไฟล์ของคุณ", "Optional. Shown on your profile")}>
+        <Textarea name="bio" rows={2} defaultValue={v.bio} placeholder={t("เช่น ความถนัด ประสบการณ์", "For example, your skills and experience")} />
       </Step>
 
-      <Step n={6} title="ตั้งรหัสผ่าน" hint="อย่างน้อย 8 ตัวอักษร · KIN HR เข้าด้วยรหัสพนักงาน + รหัสผ่านนี้ · KIN Care เข้าด้วยอีเมล + รหัสผ่านนี้">
+      <Step n={6} title={t("ตั้งรหัสผ่าน", "Set a password")} hint={t("อย่างน้อย 8 ตัวอักษร · KIN HR เข้าด้วยรหัสพนักงาน + รหัสผ่านนี้ · KIN Care เข้าด้วยอีเมล + รหัสผ่านนี้", "At least 8 characters. For KIN HR, log in with your employee ID. For KIN Care, log in with your email")}>
         {/* บอกตัวจัดการรหัสผ่านของมือถือว่าชื่อผู้ใช้คือรหัสพนักงาน (คนมองไม่เห็น ไม่ใช้ตอนบันทึก) */}
         <input type="text" name="username" autoComplete="username" value={code?.toLowerCase() ?? ""} readOnly tabIndex={-1} aria-hidden className="sr-only" />
         <div className="grid gap-3 sm:grid-cols-2">
-          <Field label="รหัสผ่าน *">
+          <Field label={t("รหัสผ่าน *", "Password *")}>
             <Input name="password" type="password" required minLength={8} autoComplete="new-password" value={pw} onChange={(e) => setPw(e.target.value)} {...mark(err("password"))} />
             <Problem text={err("password")} />
           </Field>
-          <Field label="ยืนยันรหัสผ่าน *">
+          <Field label={t("ยืนยันรหัสผ่าน *", "Confirm password *")}>
             <Input name="password2" type="password" required minLength={8} autoComplete="new-password" value={pw2} onChange={(e) => setPw2(e.target.value)} {...mark(err("password2"))} />
             <Problem text={err("password2")} />
           </Field>
@@ -262,13 +333,13 @@ export function SignupForm({ depts, branches }: { depts: Dept[]; branches: Array
           <div role="alert" className="mx-auto mb-2.5 flex max-w-2xl items-start gap-2 rounded-2xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-sm text-rose-800">
             <Icon name="alert" className="mt-0.5 size-4 shrink-0" />
             <span>
-              <b className="font-semibold">ยังสมัครไม่สำเร็จ</b> · {problem.error}
+              <b className="font-semibold">{t("ยังสมัครไม่สำเร็จ", "Not signed up yet")}</b> · {problem.msg[lang]}
             </span>
           </div>
         )}
         <div className="mx-auto flex max-w-2xl items-center gap-3">
-          <p className="min-w-0 flex-1 text-xs text-stone-500">สมัครแล้วใช้งานได้ทันที ระบบจะแจ้งรหัสพนักงานของคุณหลังสมัคร</p>
-          <Submit />
+          <p className="min-w-0 flex-1 text-xs text-stone-500">{t("สมัครแล้วใช้งานได้ทันที ระบบจะแจ้งรหัสพนักงานของคุณหลังสมัคร", "You can start right after signing up. We will show your employee ID")}</p>
+          <Submit lang={lang} />
         </div>
       </div>
     </form>
@@ -285,7 +356,7 @@ async function send(prev: SignupState, fd: FormData): Promise<SignupState> {
     unstable_rethrow(e);
     holdPassword("");
     const values = Object.fromEntries([...fd].filter(([k]) => !k.startsWith("password")).map(([k, x]) => [k, String(x)]));
-    return { problem: { error: "ส่งข้อมูลไม่สำเร็จ ตรวจอินเทอร์เน็ตแล้วกดสมัครอีกครั้ง ถ้ายังไม่ได้ให้รีเฟรชหน้านี้" }, values, n: prev.n + 1 };
+    return { problem: { msg: { th: "ส่งข้อมูลไม่สำเร็จ ตรวจอินเทอร์เน็ตแล้วกดสมัครอีกครั้ง ถ้ายังไม่ได้ให้รีเฟรชหน้านี้", en: "Could not send. Check your internet and press Sign up again. If it still fails, refresh this page" } }, values, n: prev.n + 1 };
   }
 }
 
@@ -321,11 +392,25 @@ function Step({ n, title, hint, children }: { n: number; title: string; hint?: s
   );
 }
 
-function Submit() {
+/** ชื่อแผนก/ตำแหน่ง · หน้าภาษาอังกฤษมีชื่อไทยกำกับ ให้เทียบกับที่ HR บอกได้ */
+function JobName({ name, lang }: { name: string; lang: Lang }) {
+  const en = enName(name);
+  if (lang === "th" || en === name) return <span className="min-w-0">{name}</span>;
+  return (
+    <span className="min-w-0">
+      {en}
+      <span lang="th" className="block text-xs font-normal text-stone-500">
+        {name}
+      </span>
+    </span>
+  );
+}
+
+function Submit({ lang }: { lang: Lang }) {
   const { pending } = useFormStatus();
   return (
     <button type="submit" disabled={pending} className="shrink-0 rounded-2xl bg-brand-700 px-6 py-3 text-[15px] font-semibold text-white shadow-sm transition hover:bg-brand-800 disabled:opacity-60">
-      {pending ? "กำลังสมัคร…" : "สมัครใช้งาน"}
+      {lang === "en" ? (pending ? "Signing up…" : "Sign up") : pending ? "กำลังสมัคร…" : "สมัครใช้งาน"}
     </button>
   );
 }

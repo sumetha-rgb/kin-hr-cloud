@@ -30,7 +30,7 @@ export default async function ChangePasswordPage({ searchParams }: { searchParam
           </p>
           <ul className="mt-4 space-y-1 rounded-2xl bg-brand-50/70 px-4 py-3 text-sm text-brand-900">
             <li>อย่างน้อย 8 ตัวอักษร</li>
-            <li>ไม่ใช้รหัสเดิม (5 ตัวท้ายบัตรประชาชน)</li>
+            <li>ไม่ใช้รหัสเดิม (5 ตัวท้ายบัตรประชาชนหรือพาสปอร์ต)</li>
             <li>จำให้ได้ — ถ้าลืม ต้องติดต่อฝ่ายบุคคล</li>
           </ul>
           {error && (

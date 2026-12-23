@@ -14,6 +14,7 @@ import { isActiveWarning, WARNING_STATUS, WARNING_TONE, warningStatus } from "@/
 import { getWarningConfig } from "@/lib/warning-config";
 import { DateInput } from "@/components/date-time-input";
 import { isFinanceAll } from "@/lib/finance";
+import { isPassport } from "@/lib/identity";
 import { deactivateEmployee, reactivateEmployee, removeDevice, resetPasswordToId, saveAccount } from "../actions";
 import { EmployeeForm } from "../employee-form";
 import { LicenseForm, LicenseList } from "../licenses/license-ui";
@@ -168,9 +169,9 @@ export default async function EmployeePage({ params, searchParams }: { params: P
                 <input type="hidden" name="employeeId" value={e.id} />
                 <span className="text-sm leading-snug text-brand-900">
                   <b className="block">ลืมรหัสผ่าน?</b>
-                  <span className="text-xs text-stone-600">รีเซ็ตเป็น 5 ตัวท้ายบัตรประชาชน{e.nationalId ? ` (…${String(e.nationalId).replace(/[^0-9A-Za-z]/g, "").slice(-5).replace(/./g, "•")})` : ""} · ปลดล็อกให้ด้วย · เข้าแล้วต้องตั้งรหัสใหม่</span>
+                  <span className="text-xs text-stone-600">รีเซ็ตเป็น 5 ตัวท้าย{isPassport(e.nationalId, e.nationality) ? "พาสปอร์ต" : "บัตรประชาชน"}{e.nationalId ? ` (…${String(e.nationalId).replace(/[^0-9A-Za-z]/g, "").slice(-5).replace(/./g, "•")})` : ""} · ปลดล็อกให้ด้วย · เข้าแล้วต้องตั้งรหัสใหม่</span>
                 </span>
-                <SubmitButton variant="secondary" confirm={`รีเซ็ตรหัสผ่านของ ${e.firstName} เป็น 5 ตัวท้ายบัตรประชาชน? รหัสเดิมจะใช้ไม่ได้ทันที`} confirmLabel="รีเซ็ต">
+                <SubmitButton variant="secondary" confirm={`รีเซ็ตรหัสผ่านของ ${e.firstName} เป็น 5 ตัวท้าย${isPassport(e.nationalId, e.nationality) ? "พาสปอร์ต" : "บัตรประชาชน"}? รหัสเดิมจะใช้ไม่ได้ทันที`} confirmLabel="รีเซ็ต">
                   รีเซ็ตรหัสผ่าน
                 </SubmitButton>
               </form>

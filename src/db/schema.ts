@@ -164,7 +164,8 @@ export const employees = pgTable(
     firstName: text("first_name").notNull(),
     lastName: text("last_name").notNull(),
     nickname: text("nickname"),
-    nationalId: text("national_id"),
+    nationalId: text("national_id"), // เลขบัตรประชาชน 13 หลัก หรือเลขพาสปอร์ต (ดู lib/identity)
+    nationality: text("nationality"), // ว่าง = ไทย
     phone: text("phone"),
     email: text("email"),
     birthDate: date("birth_date"),
@@ -772,6 +773,7 @@ export const certificateRequests = pgTable(
         firstName: string;
         lastName: string;
         nationalId: string | null;
+        nationality?: string | null; // หนังสือเก่าไม่มีค่านี้
         status: string;
         startDate: string;
         endDate: string | null;

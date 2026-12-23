@@ -13,6 +13,7 @@ import { activeStaff } from "@/lib/scope";
 import { getSettings } from "@/lib/payroll-run";
 import { normRate, otOptionsOf, otPricer } from "@/lib/ot";
 import { holidayUsage } from "@/lib/holiday-entitlement";
+import { NATIONALITIES } from "@/lib/identity";
 import { HolidayCard } from "./holiday-card";
 import { OtPriceCard } from "./ot-price-card";
 
@@ -61,8 +62,16 @@ export async function EmployeeForm({ employee: e, suggestedCode }: { employee?: 
           <Field label="ชื่อเล่น">
             <Input name="nickname" defaultValue={e?.nickname ?? ""} />
           </Field>
-          <Field label="เลขบัตรประชาชน">
-            <Input name="nationalId" inputMode="numeric" maxLength={13} defaultValue={e?.nationalId ?? ""} />
+          <Field label="เลขบัตรประชาชน / พาสปอร์ต">
+            <Input name="nationalId" maxLength={20} autoCapitalize="characters" autoComplete="off" defaultValue={e?.nationalId ?? ""} />
+          </Field>
+          <Field label="สัญชาติ">
+            <Input name="nationality" list="nationalities" maxLength={40} placeholder="ไทย" defaultValue={e?.nationality ?? ""} />
+            <datalist id="nationalities">
+              {NATIONALITIES.map(([th]) => (
+                <option key={th} value={th} />
+              ))}
+            </datalist>
           </Field>
           <Field label="วันเกิด">
             <DateInput name="birthDate" defaultValue={e?.birthDate ?? ""} />

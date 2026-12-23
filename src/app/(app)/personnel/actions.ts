@@ -13,6 +13,8 @@ import { isFinanceAll } from "@/lib/finance";
 import { normRate } from "@/lib/ot";
 import { parseForm, zBool, zDate, zMoney, zOptInt } from "@/lib/form";
 import { withMsg } from "@/lib/util";
+import { cleanPassport, isPassport } from "@/lib/identity";
+import { passportProblem } from "@/lib/signup-check";
 
 const fail = (p: string, error: string): never => redirect(withMsg(p, { error }));
 
@@ -23,10 +25,8 @@ const employeeSchema = z.object({
   firstName: z.string().min(1, "กรอกชื่อ"),
   lastName: z.string().min(1, "กรอกนามสกุล"),
   nickname: z.string().optional(),
-  nationalId: z
-    .string()
-    .regex(/^\d{13}$/, "เลขบัตรประชาชนต้องเป็นตัวเลข 13 หลัก")
-    .optional(),
+  nationalId: z.string().transform(cleanPassport).optional(),
+  nationality: z.string().max(40).optional(),
   phone: z.string().optional(),
   email: z.email("อีเมลไม่ถูกต้อง").optional(),
   birthDate: zDate.optional(),
@@ -78,6 +78,10 @@ export async function saveEmployee(fd: FormData) {
   const r = parseForm(employeeSchema, fd);
   if (!r.ok) return fail(P, r.error);
   const { id: _id, ...v } = r.data;
+  if (v.nationalId && !/^\d{13}$/.test(v.nationalId)) {
+    if (!isPassport(v.nationalId, v.nationality)) return fail(P, "เลขบัตรประชาชนต้องเป็นตัวเลข 13 หลัก — ถ้าเป็นเลขพาสปอร์ต ให้กรอกสัญชาติด้วย");
+    if (passportProblem(v.nationalId)) return fail(P, "เลขพาสปอร์ตไม่ถูกต้อง ตรวจกับเล่มอีกครั้ง");
+  }
   if (id && v.managerId === id) return fail(P, "หัวหน้างานต้องไม่ใช่ตัวเอง");
   if (v.noHead) v.managerId = undefined; // ไม่มีหัวหน้า → ไม่ใช้หัวหน้ารายคนด้วย
   if (v.status === "resigned" && !v.endDate) return fail(P, "กรุณาระบุวันที่พ้นสภาพ");
@@ -257,7 +261,7 @@ export async function resetPasswordToId(fd: FormData) {
     .leftJoin(users, eq(users.employeeId, employees.id))
     .where(eq(employees.id, empId));
   if (!row?.userId) return fail(P, "พนักงานคนนี้ยังไม่มีบัญชีเข้าใช้งาน — สร้างบัญชีก่อน");
-  const last5 = String(row.nationalId ?? "").replace(/[^0-9A-Za-z]/g, "").slice(-5);
+  const last5 = String(row.nationalId ?? "").replace(/[^0-9A-Za-z]/g, "").slice(-5).toUpperCase();
   if (last5.length < 5) return fail(P, "ยังไม่มีเลขบัตรประชาชนในข้อมูลพนักงาน — กรอกเลขบัตรก่อน หรือตั้งรหัสชั่วคราวเอง");
   await db
     .update(users)
@@ -266,7 +270,7 @@ export async function resetPasswordToId(fd: FormData) {
   // ปลดล็อก (ถ้าใส่ผิดจนถูกล็อก) — ระบบล็อกนับจากบันทึกล่าสุด
   await audit(u.id, "unlock", "user", row.username!, { userId: row.userId, reason: "reset_password" });
   await audit(u.id, "reset_password", "user", row.userId);
-  redirect(withMsg(P, { ok: `รีเซ็ตรหัสผ่านแล้ว — บอกพนักงานให้เข้าด้วยชื่อผู้ใช้ ${row.username} และรหัส 5 ตัวท้ายบัตรประชาชน ระบบจะให้ตั้งรหัสใหม่ทันที` }));
+  redirect(withMsg(P, { ok: `รีเซ็ตรหัสผ่านแล้ว — บอกพนักงานให้เข้าด้วยชื่อผู้ใช้ ${row.username} และรหัส 5 ตัวท้ายบัตรประชาชนหรือพาสปอร์ต (ตัวพิมพ์ใหญ่) ระบบจะให้ตั้งรหัสใหม่ทันที` }));
 }
 
 /** ปิดการใช้งานระบบ (ลาออก / เลิกจ้าง / หมดสัญญา): สถานะพ้นสภาพ + วันที่ + หมายเหตุ + ระงับบัญชีเข้าใช้ทันที */

@@ -1,6 +1,7 @@
 import { DocPaper, Letterhead, SignLine } from "@/components/document";
 import { bahtText } from "@/lib/bahttext";
 import { CERT_LABEL, type CertSnapshot } from "@/lib/certificate";
+import { isPassport } from "@/lib/identity";
 import { fmtDateLong } from "@/lib/time";
 import { cn, fmtMoney, fullName } from "@/lib/util";
 
@@ -60,7 +61,7 @@ export function CertificateBody({
 
       <div className="mt-6 space-y-3 text-justify [&>p]:indent-[2.5em]">
         <p>
-          หนังสือฉบับนี้ให้ไว้เพื่อรับรองว่า <b>{fullName(e)}</b> เลขประจำตัวประชาชน {missing(fmtId(e.nationalId), !!e.nationalId)} เป็น{statusText}ของ{company.name}{" "}
+          หนังสือฉบับนี้ให้ไว้เพื่อรับรองว่า <b>{fullName(e)}</b> {isPassport(e.nationalId, e.nationality) ? "หนังสือเดินทางเลขที่" : "เลขประจำตัวประชาชน"} {missing(fmtId(e.nationalId), !!e.nationalId)} เป็น{statusText}ของ{company.name}{" "}
           {stillWorking ? `ตั้งแต่วันที่ ${fmtDateLong(e.startDate)} จนถึงปัจจุบัน` : `ตั้งแต่วันที่ ${fmtDateLong(e.startDate)} ถึงวันที่ ${fmtDateLong(e.endDate)}`}{" "}
           {pos ? `ดำรงตำแหน่ง ${pos}` : ""}
           {dept ? ` สังกัด${dept}` : ""}

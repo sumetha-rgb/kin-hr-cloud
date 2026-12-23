@@ -78,6 +78,7 @@ export async function createContract(fd: FormData) {
       party: {
         name: fullName(e),
         nationalId: e.nationalId,
+        nationality: e.nationality,
         birthDate: e.birthDate,
         age: ageAt(e.birthDate, contractDate),
         phone: e.phone,
