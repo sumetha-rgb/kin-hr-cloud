@@ -58,17 +58,26 @@ function syncOnEdit(e) {
   if (!e || !e.range) return;
   var sh = e.range.getSheet();
   if (sh.getName() === OUT) return;
-  var h = header_(sh);
+  var h = grid_(sh).h;
   if (!h) return;
   var a = e.range.getColumn() - 1, b = e.range.getLastColumn() - 1;
   if ((a <= h.code && h.code <= b) || (a <= h.name && h.name <= b)) sync_();
 }
 
+/* อ่านทั้งแท็บครั้งเดียวแล้วใช้ซ้ำในรอบนั้น (คุยกับชีตทีละช่องช้ามากเมื่อมีหลายแท็บ) · h = ตำแหน่งหัวคอลัมน์ v = แถวใต้หัว */
+var GRID = {};
+function grid_(sh) {
+  var id = sh.getSheetId();
+  if (!GRID[id]) {
+    var all = sh.getDataRange().getDisplayValues(), h = header_(all);
+    GRID[id] = { h: h, v: h ? all.slice(h.row) : [] };
+  }
+  return GRID[id];
+}
+
 /* หาหัวคอลัมน์ "รหัสพนักงาน" ใน 30 แถวแรกของแท็บ */
-function header_(sh) {
-  var rows = Math.min(30, sh.getLastRow()), cols = Math.min(30, sh.getLastColumn());
-  if (!rows || !cols) return null;
-  var v = sh.getRange(1, 1, rows, cols).getDisplayValues();
+function header_(v) {
+  var rows = Math.min(30, v.length), cols = Math.min(30, v[0].length);
   for (var i = 0; i < rows; i++) {
     var code = -1, name = -1;
     for (var j = 0; j < cols; j++) {
@@ -93,40 +102,39 @@ function hex_(s) {
     .map(function (b) { return ('0' + (b & 255).toString(16)).slice(-2); }).join('');
 }
 
+function row_(c, name) {
+  var k = nameKey_(name);
+  return [c, k ? hash_(c + '|' + k) : ''];
+}
+
 function collect_() {
   var out = [];
   SpreadsheetApp.getActive().getSheets().forEach(function (sh) {
     if (sh.getName() === OUT) return;
-    var h = header_(sh);
-    var n = h ? sh.getLastRow() - h.row : 0;
-    if (n < 1) return;
-    var codes = sh.getRange(h.row + 1, h.code + 1, n, 1).getDisplayValues();
-    var names = sh.getRange(h.row + 1, h.name + 1, n, 1).getDisplayValues();
-    for (var i = 0; i < n; i++) {
-      var c = codes[i][0].trim().toUpperCase();
-      if (!CODE.test(c)) continue;
-      var k = nameKey_(names[i][0]);
-      out.push([c, k ? hash_(c + '|' + k) : '']);
-    }
+    var g = grid_(sh);
+    g.v.forEach(function (x) {
+      var c = x[g.h.code].trim().toUpperCase();
+      if (CODE.test(c)) out.push(row_(c, x[g.h.name]));
+    });
   });
   return out;
 }
 
 function sync_() {
   var lock = LockService.getScriptLock();
-  if (!lock.tryLock(20000)) return { ok: false, error: 'กำลังส่งอยู่ ลองใหม่อีกครั้ง' };
+  if (!lock.tryLock(120000)) return { ok: false, error: 'กำลังส่งอยู่ ลองใหม่อีกครั้ง' };
   var r;
   try {
     var key = PropertiesService.getScriptProperties().getProperty('KIN_HR_KEY');
     if (!key) return { ok: false, error: 'ยังไม่ได้เชื่อมต่อ กดเมนู KIN HR > เชื่อมต่อ' };
-    r = post_(key);
-    var put = [], miss = [];
+    var rows = collect_(), put = [], miss = [];
+    r = post_(key, rows);
     if (r.ok && r.newcomers && r.newcomers.length) {
       r.newcomers.forEach(function (p) {
-        try { put.push(p.code + ' ' + p.name + ' (แท็บ ' + add_(p) + ')'); } catch (x) { miss.push([p.code, String(x && x.message || x)]); }
+        try { put.push(p.code + ' ' + p.name + ' (แท็บ ' + add_(p) + ')'); rows.push(row_(p.code, p.name)); } catch (x) { miss.push([p.code, String(x && x.message || x)]); }
       });
       SpreadsheetApp.flush();
-      if (put.length) r = post_(key);
+      if (put.length) r = post_(key, rows);
     }
     r.put = put;
     r.miss = miss;
@@ -139,10 +147,10 @@ function sync_() {
   return r;
 }
 
-function post_(key) {
+function post_(key, rows) {
   var res = UrlFetchApp.fetch(HR_URL, {
     method: 'post', contentType: 'application/json', muteHttpExceptions: true, followRedirects: false,
-    headers: { Authorization: 'Bearer ' + key }, payload: JSON.stringify({ add: true, rows: collect_() })
+    headers: { Authorization: 'Bearer ' + key }, payload: JSON.stringify({ add: true, rows: rows })
   });
   try { return JSON.parse(res.getContentText()); } catch (x) { return { ok: false, error: 'ระบบ HR ตอบกลับผิดปกติ (' + res.getResponseCode() + ')' }; }
 }
@@ -155,9 +163,7 @@ function add_(p) {
   var g = group_(p.code), dept = g.slice(-2), best = null;
   SpreadsheetApp.getActive().getSheets().forEach(function (sh) {
     if (sh.isSheetHidden() || !/^(Full Time|Part Time|DC)/i.test(sh.getName().trim())) return;
-    var h = header_(sh), n = h ? sh.getLastRow() - h.row : 0;
-    if (n < 1) return;
-    var v = sh.getRange(h.row + 1, 1, n, sh.getLastColumn()).getDisplayValues(), hit = 0;
+    var h = grid_(sh).h, v = grid_(sh).v, hit = 0;
     v.forEach(function (r) {
       var c = r[h.code].trim().toUpperCase();
       if (c === p.code) throw new Error('มีรหัสนี้ในชีตแล้ว');
@@ -189,9 +195,9 @@ function add_(p) {
   var names = sh.getName().trim();
   if (/^\d{7}$/.test(p.code)) {
     var m2 = SpreadsheetApp.getActive().getSheets().filter(function (x) { return x.getName().trim() === MASTER; })[0];
-    var mh = m2 ? header_(m2) : null, mn = mh ? m2.getLastRow() - mh.row : 0;
-    if (mn > 0) {
-      var mv = m2.getRange(mh.row + 1, 1, mn, m2.getLastColumn()).getDisplayValues(), ml = -1, dup = false;
+    var mh = m2 ? grid_(m2).h : null;
+    if (mh) {
+      var mv = grid_(m2).v, ml = -1, dup = false;
       mv.forEach(function (r, i) {
         var c = r[mh.code].trim().toUpperCase();
         if (CODE.test(c)) ml = i;
@@ -207,6 +213,7 @@ function add_(p) {
 
 /* เขียน 1 คนต่อจากแถว last · แถวถัดไปว่าง = ใช้แถวนั้น · ไม่ว่าง = แทรกแถวใหม่ */
 function write_(sh, h, v, last, to, p) {
+  delete GRID[sh.getSheetId()];
   var row = h.row + 1 + last + 1;
   var next = last + 1 < to ? v[last + 1] : null;
   var beyond = last + 1 >= v.length && row <= sh.getMaxRows();
