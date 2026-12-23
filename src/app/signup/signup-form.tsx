@@ -6,6 +6,7 @@ import { useFormStatus } from "react-dom";
 import { DateInput } from "@/components/date-time-input";
 import { Icon } from "@/components/icons";
 import { Field, Input, Select, Textarea } from "@/components/ui";
+import { holdPassword } from "@/lib/save-password";
 import { checkSignup, nationalIdProblem, type SignupProblem } from "@/lib/signup-check";
 import { cn } from "@/lib/util";
 import { signup, type SignupState } from "./actions";
@@ -242,6 +243,8 @@ export function SignupForm({ depts, branches }: { depts: Dept[]; branches: Array
       </Step>
 
       <Step n={6} title="ตั้งรหัสผ่าน" hint="อย่างน้อย 8 ตัวอักษร · KIN HR เข้าด้วยรหัสพนักงาน + รหัสผ่านนี้ · KIN Care เข้าด้วยอีเมล + รหัสผ่านนี้">
+        {/* บอกตัวจัดการรหัสผ่านของมือถือว่าชื่อผู้ใช้คือรหัสพนักงาน (คนมองไม่เห็น ไม่ใช้ตอนบันทึก) */}
+        <input type="text" name="username" autoComplete="username" value={code?.toLowerCase() ?? ""} readOnly tabIndex={-1} aria-hidden className="sr-only" />
         <div className="grid gap-3 sm:grid-cols-2">
           <Field label="รหัสผ่าน *">
             <Input name="password" type="password" required minLength={8} autoComplete="new-password" value={pw} onChange={(e) => setPw(e.target.value)} {...mark(err("password"))} />
@@ -277,7 +280,10 @@ async function send(prev: SignupState, fd: FormData): Promise<SignupState> {
   try {
     return await signup(prev, fd);
   } catch (e) {
+    // สมัครสำเร็จ = เซิร์ฟเวอร์สั่งเปลี่ยนหน้า → หน้าถัดไปชวนบันทึกรหัสผ่านคู่กับรหัสพนักงาน
+    holdPassword(String(fd.get("password") ?? ""));
     unstable_rethrow(e);
+    holdPassword("");
     const values = Object.fromEntries([...fd].filter(([k]) => !k.startsWith("password")).map(([k, x]) => [k, String(x)]));
     return { problem: { error: "ส่งข้อมูลไม่สำเร็จ ตรวจอินเทอร์เน็ตแล้วกดสมัครอีกครั้ง ถ้ายังไม่ได้ให้รีเฟรชหน้านี้" }, values, n: prev.n + 1 };
   }

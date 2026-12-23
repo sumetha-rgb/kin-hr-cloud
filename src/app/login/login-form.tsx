@@ -1,8 +1,10 @@
 "use client";
 
+import { unstable_rethrow } from "next/navigation";
 import { startTransition, useActionState, useEffect, useState } from "react";
 import { login } from "./actions";
 import { Icon } from "@/components/icons";
+import { offerSavePassword } from "@/lib/save-password";
 import { cn } from "@/lib/util";
 
 const SAVED_USER = "kinhr:lastUser";
@@ -30,6 +32,21 @@ function FieldIcon({ d }: { d: string }) {
   );
 }
 
+/** เข้าสำเร็จ = เซิร์ฟเวอร์สั่งเปลี่ยนหน้า → ให้เบราว์เซอร์ถามบันทึกรหัสผ่าน (ไม่ถามกับบัญชีทดลอง และเมื่อไม่ได้ติ๊กจดจำ เช่น เครื่องส่วนกลาง) */
+async function submitLogin(prev: { error?: string } | undefined, fd: FormData) {
+  try {
+    return await login(prev, fd);
+  } catch (e) {
+    try {
+      unstable_rethrow(e);
+    } catch (redirecting) {
+      if (fd.get("remember") === "on" && !fd.get("demo")) offerSavePassword(String(fd.get("username") ?? "").trim().toLowerCase(), String(fd.get("password") ?? ""));
+      throw redirecting;
+    }
+    throw e;
+  }
+}
+
 /** demo: ส่งมาจากเซิร์ฟเวอร์เฉพาะตอน HR เปิดปุ่มบัญชีทดลอง (ปิดแล้วรหัสจะไม่อยู่ในหน้าเว็บเลย) */
 /** สีและไอคอนของปุ่มบัญชีทดลองแต่ละแบบ */
 const DEMO_LOOK: Record<DemoAccount["key"], { bg: string; icon: string }> = {
@@ -41,7 +58,7 @@ const DEMO_LOOK: Record<DemoAccount["key"], { bg: string; icon: string }> = {
 };
 
 export function LoginForm({ next, demo }: { next: string; demo: DemoAccount[] }) {
-  const [state, action, pending] = useActionState(login, undefined);
+  const [state, action, pending] = useActionState(submitLogin, undefined);
   const [show, setShow] = useState(false);
   // ควบคุมค่าเองเพื่อไม่ให้ชื่อผู้ใช้ถูกล้างเมื่อรหัสผ่านผิด (React ล้างฟอร์มหลังส่งทุกครั้ง)
   const [username, setUsername] = useState("");
@@ -69,6 +86,7 @@ export function LoginForm({ next, demo }: { next: string; demo: DemoAccount[] })
     fd.set("username", d.username);
     fd.set("password", d.password);
     fd.set("remember", "on");
+    fd.set("demo", "1");
     startTransition(() => action(fd));
   }
 

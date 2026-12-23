@@ -5,6 +5,7 @@ import { Icon } from "@/components/icons";
 import { db } from "@/db";
 import { branches, employees, positions } from "@/db/schema";
 import { getCurrentUser } from "@/lib/auth";
+import { SavePassword } from "./save-password";
 
 export const metadata = { title: "สมัครสำเร็จ" };
 
@@ -27,6 +28,7 @@ export default async function SignupDonePage() {
         <span className="mx-auto flex size-16 items-center justify-center rounded-full bg-emerald-50 text-emerald-600">
           <Icon name="checkCircle" className="size-9" />
         </span>
+        <SavePassword code={e.code ?? ""} />
         <h1 className="mt-4 text-2xl font-semibold text-brand-900">สมัครใช้งานสำเร็จ</h1>
         <p className="mt-1 text-[15px] text-stone-600">
           {e.firstName} {e.lastName}
