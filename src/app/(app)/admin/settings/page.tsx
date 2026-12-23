@@ -80,7 +80,7 @@ export default async function SystemSettings({ searchParams }: { searchParams: P
             <Field label="ลิงก์วิดีโอสอนใช้งาน" hint="เช่น ลิงก์ YouTube แบบไม่เป็นสาธารณะ · เว้นว่าง = ใช้วิดีโอที่อยู่ในแอป">
               <Input name="tutorialVideoUrl" type="url" inputMode="url" defaultValue={s.tutorialVideoUrl ?? ""} placeholder="https://youtu.be/..." />
             </Field>
-            <Checkbox name="demoLogin" label="แสดงปุ่มทดลองใช้งาน (บัญชี HR / พนักงานทดลอง) — ปิดเมื่อเริ่มใช้งานจริง" defaultChecked={s.demoLogin} />
+            <Checkbox name="demoLogin" label="แสดงปุ่มทดลองใช้งาน (บัญชีพนักงานทดลอง) — ปิดเมื่อเริ่มใช้งานจริง" defaultChecked={s.demoLogin} />
             <Checkbox name="loginLock" label={`ล็อกบัญชีชั่วคราว ${LOCK_MIN} นาที เมื่อใส่รหัสผิด ${LOCK_MAX} ครั้ง (กันคนเดารหัส) — ปิดไว้ช่วงพนักงานเพิ่งเริ่มใช้`} defaultChecked={s.loginLock} />
             <div className="flex flex-wrap items-center gap-3">
               <SubmitButton>บันทึก</SubmitButton>

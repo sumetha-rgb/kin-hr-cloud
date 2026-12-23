@@ -9,7 +9,6 @@ export const metadata = { title: "เข้าสู่ระบบ" };
 
 // บัญชีทดลอง (ข้อมูลจำลอง) — อยู่ฝั่งเซิร์ฟเวอร์ ส่งไปหน้าเว็บเฉพาะตอนเปิดปุ่มทดลอง
 const DEMO_ACCOUNTS: DemoAccount[] = [
-  { key: "hr", username: "e0002", password: "Demo@1234", label: "HR", desc: "จัดการทั้งระบบ" },
   { key: "emp", username: "demo71", password: "1234", label: "พนักงาน", desc: "ลาดพร้าว 71 · ลงเวลา · ยื่นลา" },
   // พนักงานตัวอย่างที่ทำงานตามตารางเวร (แผนกตัวอย่าง มีเพื่อนในทีมและเวรครบทั้งรอบ)
   { key: "nurse", username: "demo-nurse", password: "1234", label: "พยาบาล", desc: "ตารางเวร D / N · แลกเวร" },

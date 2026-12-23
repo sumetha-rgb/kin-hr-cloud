@@ -8,7 +8,7 @@ import { cn } from "@/lib/util";
 const SAVED_USER = "kinhr:lastUser";
 const SAVED_REMEMBER = "kinhr:remember";
 
-export type DemoAccount = { key: "hr" | "emp" | "nurse" | "pt"; username: string; password: string; label: string; desc: string };
+export type DemoAccount = { key: "emp" | "nurse" | "pt"; username: string; password: string; label: string; desc: string };
 
 const fieldCls =
   "peer w-full min-h-13 rounded-2xl border border-brand-200 bg-white pr-4 pl-12 text-base text-brand-900 outline-none transition placeholder:text-stone-400 hover:border-brand-300 focus:border-brand-400 focus:ring-4 focus:ring-brand-100";
@@ -33,7 +33,6 @@ function FieldIcon({ d }: { d: string }) {
 /** demo: ส่งมาจากเซิร์ฟเวอร์เฉพาะตอน HR เปิดปุ่มบัญชีทดลอง (ปิดแล้วรหัสจะไม่อยู่ในหน้าเว็บเลย) */
 /** สีและไอคอนของปุ่มบัญชีทดลองแต่ละแบบ */
 const DEMO_LOOK: Record<DemoAccount["key"], { bg: string; icon: string }> = {
-  hr: { bg: "bg-brand-600", icon: "M16 19v-1a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v1m20 0v-1a4 4 0 0 0-3-3.9M16 3.1a4 4 0 0 1 0 7.8M9 10a4 4 0 1 0 0-8 4 4 0 0 0 0 8" },
   emp: { bg: "bg-emerald-600", icon: "M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2M12 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8" },
   // กากบาทการแพทย์
   nurse: { bg: "bg-sky-600", icon: "M9 3h6v6h6v6h-6v6H9v-6H3V9h6z" },
@@ -156,7 +155,7 @@ export function LoginForm({ next, demo }: { next: string; demo: DemoAccount[] })
             type="button"
             disabled={pending}
             onClick={() => loginAsDemo(d)}
-            className="flex items-center gap-2.5 rounded-2xl border border-brand-100 bg-brand-50/50 px-3 py-2.5 text-left transition hover:border-brand-200 hover:bg-brand-50 active:scale-[.98] disabled:opacity-50"
+            className="flex items-center gap-2.5 rounded-2xl border border-brand-100 bg-brand-50/50 odd:last:col-span-2 px-3 py-2.5 text-left transition hover:border-brand-200 hover:bg-brand-50 active:scale-[.98] disabled:opacity-50"
           >
             <span className={cn("flex size-8 shrink-0 items-center justify-center rounded-xl text-white", DEMO_LOOK[d.key].bg)}>
               <svg viewBox="0 0 24 24" className="size-[18px]" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
