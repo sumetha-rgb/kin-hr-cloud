@@ -4,6 +4,7 @@ import { departments, employeePhotos, employees, leaveTypes, requests, rosterEdi
 import { isHR, type CurrentUser } from "./auth";
 import { branchVisible } from "./staff";
 import { bkkDateStr } from "./time";
+import { countsReal, stillOpen } from "./trial";
 
 /**
  * ลำดับการอนุมัติ
@@ -150,7 +151,7 @@ function pendingRows() {
     .leftJoin(departments, eq(employees.departmentId, departments.id))
     .leftJoin(employeePhotos, eq(employeePhotos.employeeId, employees.id))
     .leftJoin(leaveTypes, eq(requests.leaveTypeId, leaveTypes.id))
-    .where(and(eq(requests.status, "pending"), branchVisible))
+    .where(and(eq(requests.status, "pending"), stillOpen, branchVisible))
     .orderBy(asc(requests.createdAt));
 }
 
@@ -230,6 +231,7 @@ export async function leaveOverlaps(items: Array<{ id: number; employeeId: numbe
         inArray(requests.status, ["approved", "pending"]),
         lte(requests.startDate, max),
         gte(requests.endDate, min),
+        countsReal,
         inArray(employees.departmentId, [...new Set(leaves.map((x) => x.departmentId!))]),
       ),
     );

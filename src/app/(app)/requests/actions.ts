@@ -18,6 +18,7 @@ import { REQUEST_TYPE_LABEL, withMsg } from "@/lib/util";
 import { otPricer, otSplit } from "@/lib/ot";
 import { otDayKinds } from "@/lib/ot-day";
 import { getSettings } from "@/lib/payroll-run";
+import { countsReal } from "@/lib/trial";
 
 const fail = (p: string, error: string): never => redirect(withMsg(p, { error }));
 
@@ -101,6 +102,7 @@ export async function createRequest(fd: FormData) {
           inArray(requests.status, ["pending", "approved"]),
           lte(requests.startDate, v.endDate),
           gte(requests.endDate, v.startDate),
+          countsReal,
         ),
       );
     if (overlap.length) return fail(P, "ช่วงวันนี้มีใบลาอยู่แล้ว — ถ้าต้องการเปลี่ยน ให้ยกเลิกใบเดิมในหน้าคำขอของฉันก่อน");
@@ -123,6 +125,7 @@ export async function createRequest(fd: FormData) {
             inArray(requests.status, ["pending", "approved"]),
             gte(requests.startDate, `${year}-01-01`),
             lte(requests.startDate, `${year}-12-31`),
+            countsReal,
           ),
         );
       if (Number(used) + days > lt.daysPerYear) return fail(P, `สิทธิ์${lt.name}เหลือ ${lt.daysPerYear - Number(used)} วัน (ขอ ${days} วัน) — ลดจำนวนวัน หรือเลือกประเภทการลาอื่น`);

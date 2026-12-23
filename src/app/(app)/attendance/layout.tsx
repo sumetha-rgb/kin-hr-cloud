@@ -1,4 +1,5 @@
 import { RouteTabs } from "@/components/route-tabs";
+import { TrialBanner } from "@/components/trial";
 import { PageHeader } from "@/components/ui";
 import { requireUser } from "@/lib/auth";
 
@@ -23,6 +24,7 @@ export default async function AttendanceLayout({ children }: { children: React.R
           ]}
         />
       )}
+      <TrialBanner />
       {children}
     </>
   );

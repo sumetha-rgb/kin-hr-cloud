@@ -12,6 +12,7 @@ import { loadAttendance } from "@/lib/attendance-data";
 import { bkkDateStr, fmtMonth, monthRange } from "@/lib/time";
 import { cn, fmtMoney, fullName } from "@/lib/util";
 import { branchVisible } from "@/lib/staff";
+import { countsReal } from "@/lib/trial";
 
 export const metadata = { title: "แดชบอร์ด HR" };
 
@@ -47,13 +48,13 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
     db
       .select({ emp: requests.employeeId, days: sql<string>`coalesce(sum(${requests.days}), 0)` })
       .from(requests)
-      .where(and(eq(requests.type, "leave"), eq(requests.status, "approved"), gte(requests.startDate, yStart), lte(requests.startDate, end)))
+      .where(and(eq(requests.type, "leave"), eq(requests.status, "approved"), gte(requests.startDate, yStart), lte(requests.startDate, end), countsReal))
       .groupBy(requests.employeeId),
     // ชั่วโมง OT ที่อนุมัติในเดือน (ใช้เมื่อยังไม่มีงวดเงินเดือน)
     db
       .select({ emp: requests.employeeId, hours: sql<string>`coalesce(sum(${requests.otHours}), 0)` })
       .from(requests)
-      .where(and(eq(requests.type, "ot"), eq(requests.status, "approved"), gte(requests.otDate, start), lte(requests.otDate, end)))
+      .where(and(eq(requests.type, "ot"), eq(requests.status, "approved"), gte(requests.otDate, start), lte(requests.otDate, end), countsReal))
       .groupBy(requests.employeeId),
   ]);
   const deptName = new Map(depts.map((d) => [d.id, d.name]));

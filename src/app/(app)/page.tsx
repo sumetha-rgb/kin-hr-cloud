@@ -17,6 +17,8 @@ import { addDays, atBkk, bkkDateStr, bkkTimeStr, fmtDate, fmtMonth, isoWeekday, 
 import { cn, fmtMoney, fullName } from "@/lib/util";
 import { RequestSummary, TypeBadge } from "./requests/request-detail";
 import { activeStaff } from "@/lib/scope";
+import { TrialBanner } from "@/components/trial";
+import { stillOpen } from "@/lib/trial";
 
 export const metadata = { title: "หน้าหลัก" };
 
@@ -102,7 +104,7 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
       ? db
           .select({ n: count() })
           .from(requests)
-          .where(and(eq(requests.employeeId, user.employeeId), eq(requests.status, "pending")))
+          .where(and(eq(requests.employeeId, user.employeeId), eq(requests.status, "pending"), stillOpen))
       : Promise.resolve([{ n: 0 }]),
     user.employeeId
       ? db
@@ -150,6 +152,7 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
           <Icon name="chevronRight" className="ml-auto size-5 shrink-0 text-rose-400" />
         </Link>
       )}
+      <TrialBanner />
       {settings.announcement && (
         <div role="status" className="mb-5 flex items-start gap-3 rounded-3xl border border-amber-200 bg-gradient-to-r from-amber-50 to-white p-4 shadow-card">
           <span className="flex size-9 shrink-0 items-center justify-center rounded-2xl bg-amber-100 text-amber-700">

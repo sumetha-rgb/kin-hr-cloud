@@ -5,6 +5,7 @@ import { effectiveMode, loadRoster, type AttendanceMode } from "./roster";
 import { branchVisible } from "./staff";
 import { summarizeDays, totals, type DayRecord, type ExemptSpan, type LeaveSpan, type Punch } from "./attendance";
 import { addDays, atBkk } from "./time";
+import { countsReal } from "./trial";
 import { holidayModeOf, withWorkDays } from "./holiday-rules";
 
 export type EmployeeAttendance = {
@@ -53,6 +54,7 @@ export async function loadAttendance(opts: { start: string; end: string; employe
           eq(requests.status, "approved"),
           lte(requests.startDate, end),
           gte(requests.endDate, start),
+          countsReal,
           employeeIds ? inArray(requests.employeeId, employeeIds) : undefined,
         ),
       ),

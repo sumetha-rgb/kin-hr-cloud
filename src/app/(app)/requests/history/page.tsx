@@ -8,6 +8,7 @@ import { historyWhere } from "@/lib/approval";
 import { requireUser } from "@/lib/auth";
 import { fmtDateTime } from "@/lib/time";
 import { fullName } from "@/lib/util";
+import { TrialTag } from "@/components/trial";
 import { RequestSummary, StatusBadge, TypeBadge } from "../request-detail";
 
 export const metadata = { title: "ประวัติการอนุมัติ" };
@@ -58,7 +59,7 @@ export default async function History() {
               <RequestSummary r={r} leaveName={leaveName} />
             </td>
             <td>
-              <StatusBadge r={r} />
+              <StatusBadge r={r} /> <TrialTag r={r} />
               {r.decisionNote && <div className="text-xs text-stone-400">{r.decisionNote}</div>}
             </td>
             <td className="text-sm text-stone-600">

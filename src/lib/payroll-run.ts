@@ -6,6 +6,7 @@ import { loadAttendance } from "./attendance-data";
 import { lineHours } from "./ot";
 import { calcPay, type Ytd } from "./payroll";
 import { eachDate, monthRange } from "./time";
+import { countsReal } from "./trial";
 
 export async function getSettings() {
   const [s] = await db.select().from(companySettings).where(eq(companySettings.id, 1));
@@ -27,7 +28,7 @@ export async function calculateRun(runId: number) {
     db
       .select({ employeeId: requests.employeeId, hours: requests.otHours, rate: requests.otRate })
       .from(requests)
-      .where(and(eq(requests.type, "ot"), eq(requests.status, "approved"), gte(requests.otDate, start), lte(requests.otDate, end))),
+      .where(and(eq(requests.type, "ot"), eq(requests.status, "approved"), gte(requests.otDate, start), lte(requests.otDate, end), countsReal)),
     db.select().from(payrollItems).where(eq(payrollItems.runId, runId)),
     // ยอดสะสมต้นปีจากงวดที่ปิดแล้ว (ใช้หักภาษีแบบสะสม)
     db

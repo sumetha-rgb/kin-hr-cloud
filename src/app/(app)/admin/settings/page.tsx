@@ -41,18 +41,18 @@ export default async function SystemSettings({ searchParams }: { searchParams: P
           </form>
         </Card>
 
-        <Card title="วันเริ่มใช้ระบบลงเวลาจริง" subtitle="ก่อนวันนี้ วันที่ไม่มีเวลาลงไว้จะแสดง “-” ไม่นับเป็นขาดงาน และไม่หักเงินเดือน (เวลาที่สแกนไว้ก่อนหน้ายังแสดงตามปกติ)">
+        <Card title="วันเริ่มใช้งานจริง" subtitle="ก่อนวันนี้เป็นช่วงทดลองใช้: ไม่นับขาดงาน และคำขอ ลา OT แก้เวลา ที่ส่งก่อนวันนี้ไม่นับจริง (ไม่ตัดสิทธิ์วันลา ไม่เข้าเงินเดือน ไม่ขึ้นรายงาน) · ข้อมูลส่วนตัว รูปภาพ ตารางเวร และใบลาที่นำเข้าจากทะเบียน เก็บจริงตามปกติ">
           <div className="mb-3 rounded-2xl border border-brand-100 bg-brand-50/60 p-3.5 text-sm text-brand-800">
             {s.attendanceFrom ? (
               <>
-                ตอนนี้: เริ่มนับขาดงานตั้งแต่ <b>{fmtDateLong(s.attendanceFrom)}</b>
+                ตอนนี้: เริ่มนับจริงตั้งแต่ <b>{fmtDateLong(s.attendanceFrom)}</b>
               </>
             ) : (
               "ตอนนี้: ยังไม่ได้ตั้ง — นับขาดงานทุกวันตั้งแต่วันเริ่มงานของพนักงาน"
             )}
           </div>
           <form action={saveAttendanceFrom} className="flex flex-wrap items-end gap-3" key={`af-${s.updatedAt.getTime()}`}>
-            <Field label="เริ่มนับขาดงานตั้งแต่วันที่" hint="เว้นว่าง = นับทุกวัน" className="min-w-56 flex-1">
+            <Field label="เริ่มนับจริงตั้งแต่วันที่" hint="เว้นว่าง = นับทุกอย่างทุกวัน" className="min-w-56 flex-1">
               <DateInput name="attendanceFrom" defaultValue={s.attendanceFrom ?? undefined} />
             </Field>
             <SubmitButton>บันทึก</SubmitButton>

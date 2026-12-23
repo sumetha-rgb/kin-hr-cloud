@@ -11,6 +11,7 @@ import { isHR, requireUser } from "@/lib/auth";
 import { addDays, bkkDateStr, eachDate, fmtDate, fmtDateLong, fmtMonth, isoWeekday, monthRange } from "@/lib/time";
 import { cn, fullName } from "@/lib/util";
 import { branchVisible } from "@/lib/staff";
+import { countsReal } from "@/lib/trial";
 
 export const metadata = { title: "ปฏิทินการลา" };
 
@@ -42,6 +43,7 @@ export default async function LeaveCalendar({ searchParams }: { searchParams: Pr
           inArray(requests.status, ["approved", "pending"]),
           lte(requests.startDate, end),
           gte(requests.endDate, start),
+          countsReal,
           scope ? inArray(requests.employeeId, scope.length ? scope : [-1]) : undefined,
           deptId ? eq(employees.departmentId, deptId) : undefined,
           branchVisible,

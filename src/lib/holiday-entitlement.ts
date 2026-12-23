@@ -1,6 +1,7 @@
 import { and, eq, gte, inArray, lte, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { departments, employees, leaveTypes, requests } from "@/db/schema";
+import { countsReal } from "./trial";
 import { effectiveHoliday, PH_CODE } from "./holiday-rules";
 
 export * from "./holiday-rules";
@@ -28,6 +29,7 @@ export async function holidayUsage(year: number, employeeIds?: number[]) {
         inArray(requests.status, ["approved", "pending"]),
         gte(requests.startDate, `${year}-01-01`),
         lte(requests.startDate, `${year}-12-31`),
+        countsReal,
         employeeIds ? inArray(requests.employeeId, employeeIds) : undefined,
       ),
     )

@@ -10,6 +10,7 @@ import { bkkDateStr, monthRange } from "@/lib/time";
 import { fullName, STATUS_LABEL } from "@/lib/util";
 import { branchVisible } from "@/lib/staff";
 import { isFinanceAll } from "@/lib/finance";
+import { countsReal } from "@/lib/trial";
 
 /** รายงานที่มีตัวเงิน: เฉพาะคนที่มีสิทธิ์การเงินทุกสาขา */
 const MONEY_REPORTS = new Set(["payroll", "bank", "pnd1", "sso", "pnd1k", "wcf", "sso-movement"]);
@@ -130,7 +131,7 @@ export async function GET(req: Request, ctx: { params: Promise<{ type: string }>
         .from(requests)
         .innerJoin(employees, eq(requests.employeeId, employees.id))
         .innerJoin(leaveTypes, eq(requests.leaveTypeId, leaveTypes.id))
-        .where(and(eq(requests.type, "leave"), eq(requests.status, "approved"), gte(requests.startDate, `${year}-01-01`), lte(requests.startDate, `${year}-12-31`)))
+        .where(and(eq(requests.type, "leave"), eq(requests.status, "approved"), gte(requests.startDate, `${year}-01-01`), lte(requests.startDate, `${year}-12-31`), countsReal))
         .groupBy(employees.id, leaveTypes.id)
         .orderBy(asc(employees.code));
       return csvResponse(`leave-${year}.csv`, [["รหัส", "ชื่อ-สกุล", "ประเภทการลา", "จำนวนวัน"], ...rows.map((r) => [r.code, fullName(r), r.leave, Number(r.days)])]);

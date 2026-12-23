@@ -14,6 +14,7 @@ import { bkkDateStr, fmtMonth, monthRange } from "@/lib/time";
 import { fmtMoney, fullName } from "@/lib/util";
 import { saveOtSettings, savePaySettings } from "../actions";
 import { PayrollTabs } from "../payroll-tabs";
+import { countsReal } from "@/lib/trial";
 import { IncomeCatalog } from "./income-catalog";
 
 export const metadata = { title: "ตั้งค่าเงินเดือน" };
@@ -37,7 +38,7 @@ export default async function PayrollSettingsPage({ searchParams }: { searchPara
     db
       .select({ employeeId: requests.employeeId, hours: requests.otHours, rate: requests.otRate, status: requests.status })
       .from(requests)
-      .where(and(eq(requests.type, "ot"), inArray(requests.status, ["approved", "pending"]), gte(requests.otDate, start), lte(requests.otDate, end))),
+      .where(and(eq(requests.type, "ot"), inArray(requests.status, ["approved", "pending"]), gte(requests.otDate, start), lte(requests.otDate, end), countsReal)),
     db.select().from(incomeCategories).orderBy(asc(incomeCategories.sort), asc(incomeCategories.name)),
     db.select().from(incomeItems).orderBy(asc(incomeItems.sort), asc(incomeItems.name)),
   ]);

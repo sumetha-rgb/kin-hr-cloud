@@ -10,6 +10,7 @@ import { isHR, requireUser } from "@/lib/auth";
 import { fmtDate, fmtDateTime } from "@/lib/time";
 import { fullName } from "@/lib/util";
 import { decideRequest } from "../actions";
+import { TrialTag } from "@/components/trial";
 import { RequestSummary, TypeBadge } from "../request-detail";
 
 export const metadata = { title: "รออนุมัติ" };
@@ -64,7 +65,7 @@ export default async function Inbox({ searchParams }: { searchParams: Promise<{ 
                 <div className="flex flex-wrap items-start justify-between gap-2">
                   <div className="min-w-0">
                     <div className="flex flex-wrap items-center gap-2">
-                      <TypeBadge type={r.type} />
+                      <TypeBadge type={r.type} /> <TrialTag r={r} />
                       <span className="font-semibold text-brand-900">{fullName(e)}</span>
                       <span className="text-xs text-stone-400">{e.code}</span>
                     </div>
@@ -144,7 +145,7 @@ export default async function Inbox({ searchParams }: { searchParams: Promise<{ 
           <ul className="divide-y divide-brand-100">
             {waitingHead.map(({ r, e, leaveName, headId }) => (
               <li key={r.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 py-2.5 text-sm">
-                <TypeBadge type={r.type} />
+                <TypeBadge type={r.type} /> <TrialTag r={r} />
                 <span className="font-medium text-brand-900">{fullName(e)}</span>
                 <span className="text-stone-600">
                   <RequestSummary r={r} leaveName={leaveName} />
