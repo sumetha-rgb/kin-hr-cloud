@@ -50,6 +50,7 @@ export const companySettings = pgTable("company_settings", {
   // ซิงก์รหัสพนักงานจาก Google Sheet ทะเบียนพนักงาน (lib/sheet-codes) · เก็บเฉพาะ SHA-256 ของกุญแจ · null = ยังไม่เชื่อมต่อ
   sheetKeyHash: text("sheet_key_hash"),
   sheetSyncedAt: timestamp("sheet_synced_at", { withTimezone: true }), // ชีตส่งรหัสมาล่าสุดเมื่อ
+  sheetHookUrl: text("sheet_hook_url"), // ลิงก์เว็บแอปของสคริปต์ในชีต — ปลุกให้มาดึงคนสมัครใหม่ทันที · null = รอรอบทุกชั่วโมง
   // ลิงก์ YouTube ของคลิปสอนแต่ละตัว (checkin / roster-nurse / roster-pt / roster-head) — ฝังในหน้า /help/video
   tutorialVideos: jsonb("tutorial_videos").$type<Record<string, string>>(),
   tutorialVideoUrl: text("tutorial_video_url"), // ลิงก์วิดีโอสอนใช้งาน (เช่น YouTube ไม่เป็นสาธารณะ) — แสดงปุ่มที่หน้า login

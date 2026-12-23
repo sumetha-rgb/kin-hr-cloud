@@ -12,11 +12,11 @@ import { disconnectSheet, releaseSheetCode } from "../actions";
 import { SheetSync } from "./sheet-sync";
 
 /** การ์ดเชื่อมต่อ Google Sheet ทะเบียนพนักงาน — แสดงให้ผู้ดูแลระบบเท่านั้น */
-export async function SheetCard({ keySet, syncedAt }: { keySet: boolean; syncedAt: Date | null }) {
+export async function SheetCard({ keySet, syncedAt, hookUrl }: { keySet: boolean; syncedAt: Date | null; hookUrl: string | null }) {
   const [[sheet], conflicts, held] = await Promise.all([db.select({ n: count() }).from(sheetCodes).where(isNull(sheetCodes.goneAt)), sheetConflicts(), heldCodes()]);
   const stale = !!syncedAt && Date.now() - syncedAt.getTime() > SHEET_STALE_DAYS * 86_400_000;
   return (
-    <Card title="รหัสพนักงานจาก Google Sheet" subtitle="ชีตทะเบียนพนักงานส่งรหัสที่ใช้ไปแล้วมาให้ระบบเอง ทุกชั่วโมงและทันทีที่แก้ช่องรหัส คนสมัครใหม่จึงได้เลขที่ไม่ซ้ำทั้งใน HR และในชีต">
+    <Card title="รหัสพนักงานจาก Google Sheet" subtitle="ชีตทะเบียนพนักงานส่งรหัสที่ใช้ไปแล้วมาให้ระบบเอง ทุกชั่วโมงและทันทีที่แก้ช่องรหัส คนสมัครใหม่จึงได้เลขที่ไม่ซ้ำทั้งใน HR และในชีต · คนที่สมัครผ่านเว็บถูกเพิ่มลงแท็บที่ถูกแผนกในชีตให้เอง">
       <div className="flex flex-wrap items-center gap-3 rounded-2xl border border-brand-100 bg-brand-50/60 p-3.5 text-sm text-brand-800">
         <span className="min-w-0 flex-1">
           {!keySet ? (
@@ -30,7 +30,7 @@ export async function SheetCard({ keySet, syncedAt }: { keySet: boolean; syncedA
             </>
           ) : (
             <>
-              <b className={stale ? "text-red-600" : undefined}>{stale ? `ชีตไม่ได้ส่งมาเกิน ${SHEET_STALE_DAYS} วัน` : "เชื่อมต่ออยู่"}</b> · {sheet.n} รหัส · ล่าสุด {fmtDateTime(syncedAt)}
+              <b className={stale ? "text-red-600" : undefined}>{stale ? `ชีตไม่ได้ส่งมาเกิน ${SHEET_STALE_DAYS} วัน` : "เชื่อมต่ออยู่"}</b> · {sheet.n} รหัส · ล่าสุด {fmtDateTime(syncedAt)} · คนสมัครใหม่ลงชีต{hookUrl ? "ทันที" : "ภายใน 1 ชั่วโมง"}
             </>
           )}
         </span>
@@ -82,7 +82,7 @@ export async function SheetCard({ keySet, syncedAt }: { keySet: boolean; syncedA
           </div>
         </details>
       )}
-      <SheetSync script={sheetScript(`https://${process.env.VERCEL_PROJECT_PRODUCTION_URL ?? "kin-hr-cloud.vercel.app"}`)} connected={keySet} />
+      <SheetSync script={sheetScript(`https://${process.env.VERCEL_PROJECT_PRODUCTION_URL ?? "kin-hr-cloud.vercel.app"}`)} connected={keySet} hookUrl={hookUrl} />
     </Card>
   );
 }

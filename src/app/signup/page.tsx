@@ -9,6 +9,7 @@ import { getSettings } from "@/lib/payroll-run";
 import { SignupForm } from "./signup-form";
 
 export const metadata = { title: "สมัครใช้งาน" };
+export const maxDuration = 60; // เผื่อเวลาปลุก Google Sheet หลังสมัครเสร็จ
 
 /** ตำแหน่งที่ไม่เปิดให้สมัครเอง (หัวหน้า/ผู้บริหาร — HR ตั้งให้) */
 const NOT_SELF = /^(หัวหน้า|ผู้ดำเนินการ|ผู้จัดการ)/;

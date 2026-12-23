@@ -115,7 +115,7 @@ export default async function SystemSettings({ searchParams }: { searchParams: P
         </Card>
 
         {/* กุญแจเชื่อมต่อชีต: ผู้ดูแลระบบเท่านั้น HR ไม่เห็น (action ใน ../actions ตรวจสิทธิ์ซ้ำ) */}
-        {u.role === "admin" && <SheetCard keySet={!!s.sheetKeyHash} syncedAt={s.sheetSyncedAt} />}
+        {u.role === "admin" && <SheetCard keySet={!!s.sheetKeyHash} syncedAt={s.sheetSyncedAt} hookUrl={s.sheetHookUrl} />}
 
         <Card title="การเข้าสู่ระบบ">
           <div className="rounded-2xl border border-brand-100 bg-brand-50/60 p-4 text-sm text-brand-800">

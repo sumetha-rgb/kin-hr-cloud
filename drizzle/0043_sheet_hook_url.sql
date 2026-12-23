@@ -1,0 +1,1 @@
+ALTER TABLE "company_settings" ADD COLUMN "sheet_hook_url" text;

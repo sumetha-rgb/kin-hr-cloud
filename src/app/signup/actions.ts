@@ -3,12 +3,14 @@
 import bcrypt from "bcryptjs";
 import { and, eq, gt, ne, sql } from "drizzle-orm";
 import { redirect } from "next/navigation";
+import { after } from "next/server";
 import { db } from "@/db";
 import { auditLogs, branches, companySettings, departments, employees, positions, users } from "@/db/schema";
 import { audit } from "@/lib/audit";
 import { nextEmployeeCode, sharedNumberPattern } from "@/lib/employee-code";
 import { hrUserIds, notify } from "@/lib/notify";
 import { createSession } from "@/lib/session";
+import { wakeSheet } from "@/lib/sheet-hook";
 import { bkkDateStr } from "@/lib/time";
 import { checkSignup, cleanPhone, type SignupProblem } from "@/lib/signup-check";
 
@@ -167,6 +169,9 @@ export async function signup(prev: SignupState, fd: FormData): Promise<SignupSta
     body: `${pos.name} · ${dept.name} · ${br.name} · รหัส ${code}\nตรวจข้อมูล ตั้งเงินเดือนและบัญชีธนาคาร`,
     href: `/personnel/${emp.id}`,
   });
+
+  // ลง Google Sheet ทันที (ทำหลังตอบผู้สมัครแล้ว ไม่ทำให้หน้าสมัครช้า)
+  after(wakeSheet);
 
   await createSession(user.id, true);
   redirect("/signup/done"); // หน้าแจ้งว่าสมัครสำเร็จ พร้อมรหัสพนักงาน

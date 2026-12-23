@@ -13,6 +13,7 @@ import { parseForm } from "@/lib/form";
 import { notify } from "@/lib/notify";
 import { getSettings } from "@/lib/payroll-run";
 import { newSheetKey } from "@/lib/sheet-codes";
+import { callSheet, SHEET_HOOK } from "@/lib/sheet-hook";
 import { withMsg } from "@/lib/util";
 
 const back = (fd: FormData, fallback: string) => {
@@ -112,6 +113,25 @@ export async function createSheetKey(): Promise<{ key?: string; error?: string }
   await db.update(companySettings).set({ sheetKeyHash: hash, updatedAt: new Date() }).where(eq(companySettings.id, 1));
   await audit(u.id, "sheet_key", "settings", 1);
   return { key };
+}
+
+/** ลิงก์เว็บแอปของสคริปต์ในชีต: ลองเรียกจริงก่อนบันทึก · เว้นว่าง = กลับไปรอรอบทุกชั่วโมง */
+export async function saveSheetHook(_prev: { ok?: string; error?: string }, fd: FormData): Promise<{ ok?: string; error?: string }> {
+  const u = await requireRole("admin");
+  const url = String(fd.get("url") ?? "").trim();
+  const s = await getSettings();
+  let put = 0;
+  if (url) {
+    if (!SHEET_HOOK.test(url)) return { error: "ลิงก์ต้องขึ้นต้นด้วย https://script.google.com/macros/s/ และลงท้ายด้วย /exec" };
+    if (!s.sheetKeyHash) return { error: "สร้างกุญแจและเชื่อมต่อชีตก่อน" };
+    const r = await callSheet(url, s.sheetKeyHash);
+    if (!r.ok) return { error: `เรียกชีตไม่สำเร็จ: ${r.error ?? "ไม่ทราบสาเหตุ"}` };
+    put = r.put ?? 0;
+  }
+  await db.update(companySettings).set({ sheetHookUrl: url || null, updatedAt: new Date() }).where(eq(companySettings.id, 1));
+  await audit(u.id, "sheet_hook", "settings", 1, { on: !!url });
+  revalidatePath("/admin/settings");
+  return { ok: url ? `ใช้งานได้แล้ว คนที่สมัครใหม่จะลงชีตทันที${put ? ` · เพิ่งเพิ่มให้ ${put} คน` : ""}` : "ปิดแล้ว ชีตจะมาดึงเองทุกชั่วโมง" };
 }
 
 /** ปล่อยเลขที่กันไว้ (หายจากชีตเพราะพิมพ์ผิด ไม่ใช่คนลาออก) ให้แจกใหม่ได้ */
