@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { Icon } from "@/components/icons";
+import { ManualDownload } from "@/components/manual-download";
 import { PageHeader, btn } from "@/components/ui";
 import { getCurrentUser } from "@/lib/auth";
 import { PUNCH_PHOTO_DAYS } from "@/lib/device";
@@ -60,6 +61,8 @@ export default async function CheckinHelpPage() {
             </li>
           ))}
         </ol>
+
+        <ManualDownload className="mt-6" />
 
         <section className="mt-6">
           <h2 className="mb-3 text-lg font-semibold text-brand-900">คำถามที่พบบ่อย</h2>

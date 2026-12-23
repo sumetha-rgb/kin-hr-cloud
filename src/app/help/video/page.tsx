@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { Icon } from "@/components/icons";
+import { ManualDownload } from "@/components/manual-download";
 import { btn } from "@/components/ui";
 import { getCurrentUser } from "@/lib/auth";
 import { getSettings } from "@/lib/payroll-run";
@@ -95,6 +96,8 @@ export default async function TutorialVideoPage({ searchParams }: { searchParams
             <Icon name="chevronLeft" className="size-4" /> {u ? "กลับหน้าหลัก" : "กลับไปหน้าเข้าสู่ระบบ"}
           </Link>
         </div>
+
+        <ManualDownload className="mb-5" />
 
         <nav className="-mx-4 mb-5 flex gap-2 overflow-x-auto px-4 pb-1 sm:mx-0 sm:flex-wrap sm:px-0" aria-label="เลือกคลิป">
           {(Object.keys(VIDEOS) as Key[]).map((k) => (
