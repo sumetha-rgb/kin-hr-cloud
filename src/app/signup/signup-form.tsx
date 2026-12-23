@@ -100,7 +100,7 @@ export function SignupForm({ depts, branches }: { depts: Dept[]; branches: Array
             {code ? <span className="font-mono text-[17px] font-semibold tracking-wide text-brand-900">{code}</span> : <span className="text-sm text-stone-400">เลือกแผนกและตำแหน่งก่อน</span>}
             <span className="ml-auto shrink-0 rounded-full bg-white px-2 py-0.5 text-xs text-stone-500 ring-1 ring-brand-100">ระบบออกให้</span>
           </div>
-          <p className="mt-1 text-xs text-stone-500">รันต่อจากรหัสล่าสุดของตำแหน่งนี้ · ถ้ามีคนได้เลขนี้ไปก่อน ระบบจะเลื่อนเป็นเลขถัดไปให้ · แก้เองไม่ได้</p>
+          <p className="mt-1 text-xs text-stone-500">รันต่อจากรหัสล่าสุดในทะเบียนพนักงาน · ถ้ามีคนได้เลขนี้ไปก่อน ระบบจะเลื่อนเป็นเลขถัดไปให้ · แก้เองไม่ได้</p>
         </div>
 
         <Field label="สาขาที่ทำงาน" className="mt-4">

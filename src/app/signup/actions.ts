@@ -6,7 +6,7 @@ import { redirect } from "next/navigation";
 import { db } from "@/db";
 import { auditLogs, branches, companySettings, departments, employees, positions, users } from "@/db/schema";
 import { audit } from "@/lib/audit";
-import { nextEmployeeCode } from "@/lib/employee-code";
+import { nextEmployeeCode, sharedNumberPattern } from "@/lib/employee-code";
 import { hrUserIds, notify } from "@/lib/notify";
 import { createSession } from "@/lib/session";
 import { bkkDateStr } from "@/lib/time";
@@ -106,7 +106,7 @@ export async function signup(prev: SignupState, fd: FormData): Promise<SignupSta
   const d = await defaultsFor(positionId, departmentId);
   const opt = (x: string) => x || null;
   const insertWith = async (code: string) => {
-    const [row] = await db
+    const insert = db
       .insert(employees)
       .values({
         code,
@@ -143,7 +143,21 @@ export async function signup(prev: SignupState, fd: FormData): Promise<SignupSta
       })
       .onConflictDoNothing({ target: employees.code })
       .returning({ id: employees.id });
-    return row;
+    const shared = sharedNumberPattern(code);
+    if (!shared) return (await insert)[0];
+    // แผนก 01–05 ใช้ลำดับชุดเดียวกัน: เข้าคิวทีละคน แล้วถ้ามีแผนกอื่นได้ลำดับนี้ไปก่อน ให้ยกเลิกทั้งชุด (หารด้วย 0) และลองเลขถัดไป
+    try {
+      const [, rows] = await db.batch([
+        db.execute(sql`select pg_advisory_xact_lock(hashtext('employee-code'))`),
+        insert,
+        db.execute(sql`select 1 / (case when exists (select 1 from ${employees} where ${employees.code} ~ ${shared} and ${employees.code} <> ${code}) then 0 else 1 end)`),
+      ]);
+      return rows[0];
+    } catch (e) {
+      const err = e as { code?: string; cause?: { code?: string } };
+      if ((err.code ?? err.cause?.code) === "22012") return undefined;
+      throw e;
+    }
   };
   // รหัสพนักงานรันต่อจากเลขล่าสุดของ HR และ Google Sheet (lib/employee-code) · มีคนได้เลขนี้ไปก่อน (สมัครพร้อมกัน) → ใช้เลขถัดไป
   let code = "";
