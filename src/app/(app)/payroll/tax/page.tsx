@@ -71,6 +71,8 @@ export default async function TaxYearPage({ searchParams }: { searchParams: Prom
       </Card>
       )}
 
+      {/* พนักงานไม่มีปุ่มแจ้งเองแล้ว: แสดงเฉพาะปีที่เคยมีคนแจ้ง */}
+      {claims.length > 0 && (
       <Card
         className="mb-5 scroll-mt-6"
         title={<span id="allowance">แบบแจ้งค่าลดหย่อน (ล.ย.01) ปี {year + 543}</span>}
@@ -78,9 +80,6 @@ export default async function TaxYearPage({ searchParams }: { searchParams: Prom
         actions={pendingClaims > 0 ? <Badge tone="amber">{`รอตรวจ ${pendingClaims}`}</Badge> : undefined}
         padded={false}
       >
-        {claims.length === 0 ? (
-          <p className="px-5 pb-5 text-sm text-stone-500">ยังไม่มีพนักงานแจ้ง · พนักงานแจ้งได้ที่ สลิปเงินเดือน › แจ้งค่าลดหย่อนภาษี</p>
-        ) : (
           <div className="divide-y divide-brand-100 border-t border-brand-100">
             {claims.map(({ c, e }) => {
               const st = CLAIM_STATUS[c.status];
@@ -141,8 +140,8 @@ export default async function TaxYearPage({ searchParams }: { searchParams: Prom
               );
             })}
           </div>
-        )}
       </Card>
+      )}
 
       <Card className="mb-5" title="ระบบหักภาษีอย่างไร">
         <ul className="list-disc space-y-1 pl-5 text-sm text-stone-600">

@@ -27,12 +27,8 @@ export default async function MySlips() {
       <PageHeader
         title="สลิปเงินเดือนของฉัน"
         actions={
-          u.employeeId && (
+          years.length > 0 && (
             <div className="flex flex-wrap gap-2">
-              <Link href="/payroll/allowance" className={btn.secondary}>
-                <Icon name="document" className="size-4" />
-                แจ้งค่าลดหย่อนภาษี (ล.ย.01)
-              </Link>
               {years.map((y) => (
                 <Link key={y} href={`/payroll/tax/${y}/${u.employeeId}`} className={btn.secondary}>
                   <Icon name="printer" className="size-4" />
