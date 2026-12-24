@@ -1,7 +1,7 @@
 import { asc, eq, ne } from "drizzle-orm";
 import Link from "next/link";
 import { db } from "@/db";
-import { departments, employees, positions, users } from "@/db/schema";
+import { branches, departments, employees, positions, users } from "@/db/schema";
 import { EmployeePicker } from "@/components/employee-picker";
 import { SelectAll } from "@/components/select-all";
 import { SubmitButton } from "@/components/submit-button";
@@ -10,7 +10,7 @@ import { actingMap, headSource, hrApprovedHeads, type HeadSource } from "@/lib/a
 import { bkkDateStr, fmtDate } from "@/lib/time";
 import { cn, fullName } from "@/lib/util";
 import { assignHeads, saveHrApprovesTeam } from "../actions";
-import { activeStaff } from "@/lib/scope";
+import { activeStaff, branchDeptHead } from "@/lib/scope";
 
 export const metadata = { title: "สายการอนุมัติ" };
 
@@ -37,10 +37,11 @@ export default async function ApprovalChainPage({ searchParams }: { searchParams
   const sp = await searchParams;
   const [rows, allEmps, accounts, depts, acting, skip] = await Promise.all([
     db
-      .select({ e: employees, dept: departments.name, deptHead: departments.headEmployeeId, deptHr: departments.hrIsHead, pos: positions.name })
+      .select({ e: employees, dept: departments.name, deptHead: branchDeptHead, anyHead: departments.headEmployeeId, branch: branches.name, deptHr: departments.hrIsHead, pos: positions.name })
       .from(employees)
       .leftJoin(departments, eq(employees.departmentId, departments.id))
       .leftJoin(positions, eq(employees.positionId, positions.id))
+      .leftJoin(branches, eq(employees.branchId, branches.id))
       .where(activeStaff)
       .orderBy(asc(departments.name), asc(employees.code)),
     db.select().from(employees),
@@ -54,7 +55,7 @@ export default async function ApprovalChainPage({ searchParams }: { searchParams
   const deptHeadIds = new Set(depts.map((d) => d.headEmployeeId).filter((v): v is number => !!v));
   const today = bkkDateStr();
 
-  const people = rows.map(({ e, dept, deptHead, deptHr, pos }) => {
+  const people = rows.map(({ e, dept, deptHead, anyHead, branch, deptHr, pos }) => {
     const { headId, source, skippedHeadId } = headSource(e, deptHead, skip);
     const skipped = skippedHeadId ? empById.get(skippedHeadId) : undefined;
     const head = headId ? empById.get(headId) : undefined;
@@ -66,7 +67,7 @@ export default async function ApprovalChainPage({ searchParams }: { searchParams
     else if (acc && acc.role === "employee") issues.push("หัวหน้ายังไม่เห็นเมนูอนุมัติ");
     const actingId = headId ? acting.get(headId) : undefined;
     const actingEmp = actingId && actingId !== e.id ? empById.get(actingId) : undefined;
-    const noneReason = source === "none" ? (e.noHead ? "ตั้งไว้ว่าไม่มีหัวหน้า" : deptHr ? "หัวหน้าแผนกคือฝ่ายบุคคล (HR)" : deptHeadIds.has(e.id) ? "เป็นหัวหน้าแผนกเอง" : e.departmentId ? "แผนกยังไม่ได้ตั้งหัวหน้า" : "ยังไม่ได้ระบุแผนก") : null;
+    const noneReason = source === "none" ? (e.noHead ? "ตั้งไว้ว่าไม่มีหัวหน้า" : deptHr ? "หัวหน้าแผนกคือฝ่ายบุคคล (HR)" : deptHeadIds.has(e.id) ? "เป็นหัวหน้าแผนกเอง" : anyHead ? `หัวหน้าแผนกอยู่คนละสาขา (คนนี้อยู่ ${branch ?? "ยังไม่ระบุสาขา"}) ตั้งหัวหน้ารายคนได้` : e.departmentId ? "แผนกยังไม่ได้ตั้งหัวหน้า" : "ยังไม่ได้ระบุแผนก") : null;
     return { e, dept, pos, source, head, skipped, issues, actingEmp, actingUntil: head?.actingUntil ?? null, noneReason, hrHead: source === "none" && (!!e.noHead || !!deptHr) };
   });
 
@@ -108,7 +109,7 @@ export default async function ApprovalChainPage({ searchParams }: { searchParams
         <Stat label="ต้องแก้ไข" value={warnCount} tone={warnCount ? "bad" : "good"} hint={warnCount ? "หัวหน้าลาออก / ไม่มีบัญชี" : "ไม่มีปัญหา"} />
       </div>
 
-      <Card title="กติกาการอนุมัติ" subtitle="หัวหน้า = หัวหน้าที่ตั้งรายคน ถ้าไม่ได้ตั้งใช้หัวหน้าแผนก ถ้าไม่มีทั้งคู่ ตั้งว่าไม่มีหัวหน้า หรือหัวหน้าให้ HR อนุมัติแทน → ลา/OT/แก้เวลา ส่งตรงถึง HR ขั้นเดียว · หัวหน้ายื่นเองข้ามขั้นหัวหน้า" className="mb-5">
+      <Card title="กติกาการอนุมัติ" subtitle="หัวหน้า = หัวหน้าที่ตั้งรายคน ถ้าไม่ได้ตั้งใช้หัวหน้าแผนกที่อยู่สาขาเดียวกัน ถ้าไม่มีทั้งคู่ ตั้งว่าไม่มีหัวหน้า หรือหัวหน้าให้ HR อนุมัติแทน → ลา/OT/แก้เวลา ส่งตรงถึง HR ขั้นเดียว · หัวหน้ายื่นเองข้ามขั้นหัวหน้า" className="mb-5">
         <Table head={["เรื่อง", "ขั้นที่ 1", "ขั้นที่ 2", "ขั้นสุดท้าย"]}>
           {RULES.map((r) => (
             <tr key={r.topic}>

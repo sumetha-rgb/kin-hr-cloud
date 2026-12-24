@@ -23,6 +23,9 @@ export default async function BoardPage({ searchParams }: { searchParams: Promis
   const r = parseRange(sp);
   const [ids, br] = await Promise.all([visibleEmployeeIds(u), db.select().from(branches).orderBy(asc(branches.code))]);
   let rows = await loadAttendance({ start: r.from, end: r.to, employeeIds: ids });
+  // หัวหน้า: ตัวเลือกสาขามีเฉพาะสาขาที่มีคนให้ดู (สาขาเดียว = ไม่ต้องแสดงตัวเลือก)
+  const mine = new Set(rows.map((x) => x.employee.branchId));
+  const brOptions = br.filter((b) => b.active && (ids === undefined || mine.has(b.id)));
   if (sp.branch) rows = rows.filter((x) => x.employee.branchId === Number(sp.branch));
   const branchName = new Map(br.map((b) => [b.id, b.name]));
 
@@ -38,13 +41,15 @@ export default async function BoardPage({ searchParams }: { searchParams: Promis
           label={r.label}
           sublabel={r.single ? (r.from === r.today ? "วันนี้" : undefined) : `${r.days} วัน`}
         />
-        <FilterSelect
-          param="branch"
-          value={sp.branch ?? ""}
-          label="สาขา"
-          options={br.filter((b) => b.active).map((b) => ({ value: b.id, label: b.name }))}
-          className="min-w-44 flex-1 sm:flex-none"
-        />
+        {(ids === undefined || brOptions.length > 1) && (
+          <FilterSelect
+            param="branch"
+            value={sp.branch ?? ""}
+            label="สาขา"
+            options={brOptions.map((b) => ({ value: b.id, label: b.name }))}
+            className="min-w-44 flex-1 sm:flex-none"
+          />
+        )}
         <span className="ml-auto hidden px-3 text-sm text-stone-500 md:inline">{rows.length} คน</span>
       </FilterBar>
 

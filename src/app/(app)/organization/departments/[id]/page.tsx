@@ -62,8 +62,9 @@ export default async function DepartmentDetail({ params, searchParams }: { param
   const approverOf = (r: (typeof members)[number]) => {
     if (r.e.id === dept.headEmployeeId) return { text: "ฝ่ายบุคคล (เป็นหัวหน้าเอง)", tone: "gray" as const };
     if (r.e.managerId && byId.get(r.e.managerId)) return { text: `${fullName(byId.get(r.e.managerId)!.e)} (หัวหน้ารายคน)`, tone: "blue" as const };
-    if (head) return { text: `${head.e.nickname || head.e.firstName} → ฝ่ายบุคคล (HR)`, tone: "green" as const };
+    if (head && head.e.branchId === r.e.branchId) return { text: `${head.e.nickname || head.e.firstName} → ฝ่ายบุคคล (HR)`, tone: "green" as const };
     if (dept.hrIsHead) return { text: "ฝ่ายบุคคล (HR)", tone: "green" as const };
+    if (head) return { text: "ฝ่ายบุคคล (หัวหน้าแผนกอยู่คนละสาขา)", tone: "amber" as const };
     return { text: "ฝ่ายบุคคล (ยังไม่มีหัวหน้า)", tone: "amber" as const };
   };
 
@@ -85,7 +86,7 @@ export default async function DepartmentDetail({ params, searchParams }: { param
 
       <div className="mb-5 grid gap-5 lg:grid-cols-[1.1fr_1fr]">
         {/* หัวหน้าแผนก */}
-        <Card title="หัวหน้าแผนก" subtitle={dept.hrIsHead ? "ผู้อนุมัติคำขอของคนในแผนกนี้" : "อนุมัติขั้นที่ 1 แล้วส่งต่อฝ่ายบุคคล (HR) คนไหนก็ได้ อนุมัติขั้นสุดท้าย"}>
+        <Card title="หัวหน้าแผนก" subtitle={dept.hrIsHead ? "ผู้อนุมัติคำขอของคนในแผนกนี้" : "ดูแลและเห็นเฉพาะคนสาขาเดียวกับหัวหน้า · อนุมัติขั้นที่ 1 แล้วส่งต่อฝ่ายบุคคล (HR)"}>
           {head ? (
             <div className="flex items-center gap-4 rounded-2xl bg-emerald-50/60 p-4 ring-1 ring-emerald-100">
               <Avatar name={fullName(head.e)} employeeId={head.e.id} version={head.photoAt?.getTime()} size={56} />

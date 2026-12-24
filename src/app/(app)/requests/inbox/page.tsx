@@ -42,7 +42,7 @@ export default async function Inbox({ searchParams }: { searchParams: Promise<{ 
   const overlaps = await leaveOverlaps(
     mine
       .filter((x) => x.r.type === "leave")
-      .map((x) => ({ id: x.r.id, employeeId: x.e.id, departmentId: x.e.departmentId, startDate: x.r.startDate, endDate: x.r.endDate })),
+      .map((x) => ({ id: x.r.id, employeeId: x.e.id, departmentId: x.e.departmentId, branchId: x.e.branchId, startDate: x.r.startDate, endDate: x.r.endDate })),
   );
   const approverName = new Map(approvers.map((a) => [a.id, a.first ? `${a.first} ${a.last}` : a.username]));
 

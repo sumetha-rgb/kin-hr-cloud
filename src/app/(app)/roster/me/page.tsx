@@ -97,7 +97,7 @@ export default async function MyRoster({
       ? db
           .select()
           .from(employees)
-          .where(and(eq(employees.departmentId, me.departmentId), ne(employees.id, me.id), activeStaff))
+          .where(and(eq(employees.departmentId, me.departmentId), ne(employees.id, me.id), activeStaff, me.branchId ? eq(employees.branchId, me.branchId) : undefined))
           .orderBy(asc(employees.code))
       : Promise.resolve([]),
   ]);

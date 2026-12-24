@@ -2,7 +2,7 @@ import { and, asc, eq, gte, inArray, isNotNull, lte, ne, or, type SQL } from "dr
 import { db } from "@/db";
 import { departments, employeePhotos, employees, leaveTypes, requests, rosterEditors, users } from "@/db/schema";
 import { isHR, type CurrentUser } from "./auth";
-import { branchVisible } from "./staff";
+import { branchDeptHead, branchVisible } from "./staff";
 import { bkkDateStr } from "./time";
 import { countsReal, stillOpen } from "./trial";
 
@@ -13,6 +13,7 @@ import { countsReal, stillOpen } from "./trial";
  *  - ไม่มีหัวหน้า (แผนกยังไม่ตั้ง / ผู้ยื่นเป็นหัวหน้าเอง) → ส่งตรงถึง HR
  *  - HR ข้ามขั้นหัวหน้าไม่ได้ (เว้นแต่ HR เป็นหัวหน้าของคนนั้นเอง)
  * หัวหน้า = "หัวหน้างาน" ที่ตั้งรายคน (ถ้ามี) มิฉะนั้นใช้หัวหน้าแผนก
+ *  - หัวหน้าแผนกดูแลเฉพาะคนสาขาเดียวกับตัวเอง (branchDeptHead) · คนแผนกเดียวกันที่อยู่สาขาอื่น → ตั้งหัวหน้ารายคน ไม่ตั้ง = ส่งตรงถึง HR
  *  - พนักงานที่ตั้ง "ไม่มีหัวหน้า" (noHead) → ส่งตรงถึง HR ทุกเรื่อง
  *  - หัวหน้าที่ตั้ง "ให้ HR อนุมัติแทน" (hrApprovesTeam) → คำขอ ลา/OT/แก้เวลา ของลูกทีมส่งตรงถึง HR
  *    (เรื่องตารางเวร แลกเวร วันหยุด ยังเป็นของหัวหน้าคนนั้นตามเดิม)
@@ -80,7 +81,7 @@ export async function headOf(employeeId: number, forRequests = false): Promise<n
         managerId: employees.managerId,
         departmentId: employees.departmentId,
         noHead: employees.noHead,
-        deptHead: departments.headEmployeeId,
+        deptHead: branchDeptHead,
       })
       .from(employees)
       .leftJoin(departments, eq(employees.departmentId, departments.id))
@@ -143,7 +144,7 @@ function pendingRows() {
       r: requests,
       e: employees,
       leaveName: leaveTypes.name,
-      deptHead: departments.headEmployeeId,
+      deptHead: branchDeptHead,
       photoAt: employeePhotos.updatedAt,
     })
     .from(requests)
@@ -201,21 +202,25 @@ export async function namesOf(ids: { users?: (number | null)[]; employees?: (num
   };
 }
 
-/** พนักงานที่ผู้ใช้เป็นหัวหน้า (รายคน + ทั้งแผนกที่เป็นหัวหน้าแผนก) */
+/** พนักงานที่ผู้ใช้เป็นหัวหน้า (รายคน + คนในแผนกที่เป็นหัวหน้าแผนก เฉพาะสาขาเดียวกับหัวหน้า) */
 export async function teamOf(employeeId: number): Promise<number[]> {
-  const depts = (await db.select({ id: departments.id }).from(departments).where(eq(departments.headEmployeeId, employeeId))).map((d) => d.id);
+  const [heads, [me]] = await Promise.all([
+    db.select({ id: departments.id }).from(departments).where(eq(departments.headEmployeeId, employeeId)),
+    db.select({ branchId: employees.branchId }).from(employees).where(eq(employees.id, employeeId)),
+  ]);
+  const deptTeam = heads.length && me?.branchId ? and(inArray(employees.departmentId, heads.map((d) => d.id)), eq(employees.branchId, me.branchId)) : undefined;
   const rows = await db
     .select({ id: employees.id })
     .from(employees)
-    .where(and(ne(employees.id, employeeId), branchVisible, or(eq(employees.managerId, employeeId), depts.length ? inArray(employees.departmentId, depts) : undefined)));
+    .where(and(ne(employees.id, employeeId), branchVisible, or(eq(employees.managerId, employeeId), deptTeam)));
   return rows.map((r) => r.id);
 }
 
 /**
- * ใบลาของคนแผนกเดียวกันที่วันทับกับใบลาที่รออนุมัติ (อนุมัติแล้ว + รออนุมัติ)
+ * ใบลาของคนแผนกเดียวกัน สาขาเดียวกัน ที่วันทับกับใบลาที่รออนุมัติ (อนุมัติแล้ว + รออนุมัติ)
  * ใช้เตือนหัวหน้า/HR ก่อนกดอนุมัติ ว่าวันนั้นแผนกจะขาดคนกี่คน
  */
-export async function leaveOverlaps(items: Array<{ id: number; employeeId: number; departmentId: number | null; startDate: string | null; endDate: string | null }>) {
+export async function leaveOverlaps(items: Array<{ id: number; employeeId: number; departmentId: number | null; branchId: number | null; startDate: string | null; endDate: string | null }>) {
   const leaves = items.filter((x) => x.startDate && x.endDate && x.departmentId);
   const out = new Map<number, Array<{ name: string; startDate: string; endDate: string; status: string }>>();
   if (!leaves.length) return out;
@@ -237,7 +242,7 @@ export async function leaveOverlaps(items: Array<{ id: number; employeeId: numbe
     );
   for (const x of leaves) {
     const hits = others.filter(
-      (o) => o.id !== x.id && o.employeeId !== x.employeeId && o.e.departmentId === x.departmentId && o.startDate! <= x.endDate! && o.endDate! >= x.startDate!,
+      (o) => o.id !== x.id && o.employeeId !== x.employeeId && o.e.departmentId === x.departmentId && o.e.branchId === x.branchId && o.startDate! <= x.endDate! && o.endDate! >= x.startDate!,
     );
     if (hits.length)
       out.set(

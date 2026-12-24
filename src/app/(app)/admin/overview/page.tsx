@@ -9,7 +9,7 @@ import { lockEnabled, lockedUsernames, LOCK_MAX, LOCK_MIN } from "@/lib/lockout"
 import { getSettings } from "@/lib/payroll-run";
 import { bkkDateStr, fmtDateTime } from "@/lib/time";
 import { cn } from "@/lib/util";
-import { activeStaff } from "@/lib/scope";
+import { activeStaff, branchDeptHead } from "@/lib/scope";
 import { usageSummary } from "@/lib/usage-status";
 
 export const metadata = { title: "ดูแลระบบ · ภาพรวม" };
@@ -55,7 +55,7 @@ export default async function AdminOverview() {
     db.select({ n: count() }).from(holidays).where(and(gte(holidays.date, `${year}-01-01`), sql`${holidays.date} <= ${`${year}-12-31`}`)),
     // ไม่มีหัวหน้าจริง ๆ = ไม่มีทั้งหัวหน้ารายคนและหัวหน้าแผนก (คำขอส่งตรงถึง HR)
     db
-      .select({ id: employees.id, managerId: employees.managerId, departmentId: employees.departmentId, noHead: employees.noHead, deptHead: departments.headEmployeeId, deptHr: departments.hrIsHead })
+      .select({ id: employees.id, managerId: employees.managerId, departmentId: employees.departmentId, noHead: employees.noHead, deptHead: branchDeptHead, deptHr: departments.hrIsHead })
       .from(employees)
       .leftJoin(departments, eq(employees.departmentId, departments.id))
       .where(active)

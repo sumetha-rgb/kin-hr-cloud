@@ -341,7 +341,7 @@ export async function requestSwap(fd: FormData) {
     db.select().from(employees).where(eq(employees.id, u.employeeId)),
     db.select().from(employees).where(eq(employees.id, partnerId)),
   ]).then((r) => r.map((x) => x[0]));
-  if (!partner || partner.departmentId !== me.departmentId) return fail(P, "แลกเวรได้เฉพาะคนในแผนกเดียวกัน");
+  if (!partner || partner.departmentId !== me.departmentId || partner.branchId !== me.branchId) return fail(P, "แลกเวรได้เฉพาะคนในแผนกและสาขาเดียวกัน");
 
   const [roster, byId] = await Promise.all([
     loadRoster(requesterDate < partnerDate ? requesterDate : partnerDate, requesterDate > partnerDate ? requesterDate : partnerDate, [me.id, partner.id]),
