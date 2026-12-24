@@ -26,7 +26,7 @@ export async function calculateRun(runId: number) {
     getSettings(),
     loadAttendance({ start, end }),
     db
-      .select({ employeeId: requests.employeeId, hours: requests.otHours, rate: requests.otRate })
+      .select({ employeeId: requests.employeeId, hours: requests.otHours, rate: requests.otRate, price: requests.otPrice, date: requests.otDate })
       .from(requests)
       .where(and(eq(requests.type, "ot"), eq(requests.status, "approved"), gte(requests.otDate, start), lte(requests.otDate, end), countsReal)),
     db.select().from(payrollItems).where(eq(payrollItems.runId, runId)),
@@ -69,10 +69,10 @@ export async function calculateRun(runId: number) {
     };
   };
 
-  const otBy = new Map<number, { lines: Array<{ rate: string; hours: string }>; hours: Decimal }>();
+  const otBy = new Map<number, { lines: Array<{ rate: string; hours: string; price: string | null; date: string | null }>; hours: Decimal }>();
   for (const o of ots) {
     const cur = otBy.get(o.employeeId) ?? { lines: [], hours: new Decimal(0) };
-    cur.lines.push({ rate: o.rate ?? "1.5", hours: o.hours ?? "0" });
+    cur.lines.push({ rate: o.rate ?? "1.5", hours: o.hours ?? "0", price: o.price, date: o.date });
     cur.hours = cur.hours.plus(o.hours ?? 0);
     otBy.set(o.employeeId, cur);
   }

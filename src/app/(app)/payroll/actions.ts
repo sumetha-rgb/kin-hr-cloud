@@ -9,7 +9,8 @@ import { requireRole } from "@/lib/auth";
 import { filterFinanceScope, inFinanceScope, requireFinanceAll, requireFinanceEdit } from "@/lib/finance";
 import { notify, userIdsOfEmployees } from "@/lib/notify";
 import { calculateRun, getSettings, setBonuses } from "@/lib/payroll-run";
-import { DEFAULT_OT_OPTIONS, lineAmount, normRate, type OtOption } from "@/lib/ot";
+import { DEFAULT_OT_OPTIONS, lineAmount, normRate, otPricer, type OtOption } from "@/lib/ot";
+import { otDaysOfRun, planOtDayPrices, saveOtDayPrices } from "@/lib/ot-day-price";
 import { bkkDateStr, fmtMonth } from "@/lib/time";
 import { withMsg } from "@/lib/util";
 
@@ -284,7 +285,7 @@ export async function savePayLines(fd: FormData) {
   if (!(await inFinanceScope(scope, employeeId))) return fail(P, "แก้ได้เฉพาะพนักงานในสาขาของคุณ");
   const [item] = await db.select({ id: payrollItems.id }).from(payrollItems).where(and(eq(payrollItems.runId, runId), eq(payrollItems.employeeId, employeeId)));
   if (!item) return fail(P, "ไม่พบพนักงานในงวดนี้");
-  const [[emp], settings] = await Promise.all([db.select({ otDayHours: employees.otDayHours }).from(employees).where(eq(employees.id, employeeId)), getSettings()]);
+  const [[emp], settings] = await Promise.all([db.select({ payType: employees.payType, baseSalary: employees.baseSalary, otPrices: employees.otPrices, otDayHours: employees.otDayHours }).from(employees).where(eq(employees.id, employeeId)), getSettings()]);
   const dayHours = emp?.otDayHours && Number(emp.otDayHours) > 0 ? emp.otDayHours : settings.otHoursPerDay;
 
   let raw: LineIn[];
@@ -333,6 +334,18 @@ export async function savePayLines(fd: FormData) {
   if (!(otherDeduction >= 0)) return fail(P, "รายหักไม่ถูกต้อง");
   const deductionNote = otherDeduction > 0 ? String(fd.get("otherDeductionNote") ?? "").trim().slice(0, 100) || null : null;
   const income = rows.filter((r) => r.kind === "income").reduce((a, r) => a + Number(r.amount), 0);
+
+  // ราคา OT เฉพาะวัน (คำขอในแอปที่อนุมัติแล้ว) — ตรวจให้ผ่านก่อนเขียนข้อมูลใดๆ
+  let input: unknown;
+  try {
+    input = JSON.parse(String(fd.get("otDays") || "[]"));
+  } catch {
+    return fail(P, "ข้อมูลราคา OT ไม่ถูกต้อง");
+  }
+  const plan = planOtDayPrices(await otDaysOfRun(run, [employeeId]), input, otPricer(emp, settings));
+  if ("error" in plan) return fail(P, plan.error);
+  await saveOtDayPrices(employeeId, plan.changes);
+  for (const c of plan.changes) await audit(u.id, "ot_day_price", "request", c.id, { employeeId, date: c.date, from: c.from, to: c.to, note: c.note });
 
   await db.delete(payrollLines).where(and(eq(payrollLines.runId, runId), eq(payrollLines.employeeId, employeeId)));
   if (rows.length) await db.insert(payrollLines).values(rows);

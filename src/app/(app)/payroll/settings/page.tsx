@@ -7,7 +7,7 @@ import { SubmitButton } from "@/components/submit-button";
 import { Badge, Card, Field, Flash, Input, PageHeader, SectionHeader, Stat, Table } from "@/components/ui";
 import { Icon } from "@/components/icons";
 import { requireFinanceAll } from "@/lib/finance";
-import { hourlyRate, normRate, otLinesAmount, otOptionsOf, otPricer } from "@/lib/ot";
+import { hourlyRate, normRate, otDetailLines, otLinesAmount, otOptionsOf, otPricer, type OtLine } from "@/lib/ot";
 import { getSettings } from "@/lib/payroll-run";
 import { activeStaff } from "@/lib/staff";
 import { bkkDateStr, fmtMonth, monthRange } from "@/lib/time";
@@ -36,7 +36,7 @@ export default async function PayrollSettingsPage({ searchParams }: { searchPara
       .where(activeStaff)
       .orderBy(asc(employees.code)),
     db
-      .select({ employeeId: requests.employeeId, hours: requests.otHours, rate: requests.otRate, status: requests.status })
+      .select({ employeeId: requests.employeeId, hours: requests.otHours, rate: requests.otRate, price: requests.otPrice, date: requests.otDate, status: requests.status })
       .from(requests)
       .where(and(eq(requests.type, "ot"), inArray(requests.status, ["approved", "pending"]), gte(requests.otDate, start), lte(requests.otDate, end), countsReal)),
     db.select().from(incomeCategories).orderBy(asc(incomeCategories.sort), asc(incomeCategories.name)),
@@ -49,10 +49,10 @@ export default async function PayrollSettingsPage({ searchParams }: { searchPara
   const hoursPerDay = Number(s.otHoursPerDay);
 
   // OT เดือนที่เลือก รายคน
-  const byEmp = new Map<number, { approved: Array<{ rate: string; hours: string }>; pending: Decimal }>();
+  const byEmp = new Map<number, { approved: OtLine[]; pending: Decimal }>();
   for (const o of ots) {
     const cur = byEmp.get(o.employeeId) ?? { approved: [], pending: new Decimal(0) };
-    if (o.status === "approved") cur.approved.push({ rate: o.rate ?? "1.5", hours: o.hours ?? "0" });
+    if (o.status === "approved") cur.approved.push({ rate: o.rate ?? "1.5", hours: o.hours ?? "0", price: o.price, date: o.date });
     else cur.pending = cur.pending.plus(o.hours ?? 0);
     byEmp.set(o.employeeId, cur);
   }
@@ -189,7 +189,7 @@ export default async function PayrollSettingsPage({ searchParams }: { searchPara
               </td>
               <td className="tabular-nums">{fmtMoney(otPricer(e, s).hourly.toDecimalPlaces(2))}</td>
               <td className="tabular-nums">
-                {detail.length ? detail.map((d) => <span key={d.rate} className="block">{`${Number(d.hours)} ชม. × ${Number(d.rate)} เท่า = ${fmtMoney(d.amount)}`}</span>) : "-"}
+                {detail.length ? detail.flatMap(otDetailLines).map((t) => <span key={t} className="block">{t}</span>) : "-"}
               </td>
               <td className="font-semibold text-brand-900 tabular-nums">{fmtMoney(total)}</td>
               <td>{pending.gt(0) ? <Badge tone="amber">{`${Number(pending)} ชม.`}</Badge> : <span className="text-stone-400">-</span>}</td>

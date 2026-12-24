@@ -1,5 +1,5 @@
 import Decimal from "decimal.js";
-import { otLinesAmount, otPricer } from "./ot";
+import { otLinesAmount, otPricer, type OtLine } from "./ot";
 
 Decimal.set({ precision: 20, rounding: Decimal.ROUND_HALF_UP });
 
@@ -128,8 +128,8 @@ export type PayInput = {
   absentDays: number;
   paidHolidays: number;
   lateMinutes: number;
-  /** OT ที่อนุมัติแล้ว แยกตามอัตรา */
-  otLines: Array<{ rate: Decimal.Value; hours: Decimal.Value }>;
+  /** OT ที่อนุมัติแล้ว แยกตามอัตรา (price = HR แก้ราคาเฉพาะวัน) */
+  otLines: OtLine[];
   /** ตัวหารค่าจ้างต่อชั่วโมง (ตั้งค่า OT) — ค่าเริ่มต้น 30 วัน × 8 ชม. */
   otDivisorDays?: number;
   otHoursPerDay?: Decimal.Value;

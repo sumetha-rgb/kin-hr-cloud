@@ -10,12 +10,13 @@ import { SearchBox } from "@/components/search-box";
 import { SubmitButton } from "@/components/submit-button";
 import { Badge, Flash, PageHeader, Stat, Table, btn } from "@/components/ui";
 import { financeWhere, requireFinance } from "@/lib/finance";
-import { fmtDateTime, fmtMonth } from "@/lib/time";
+import { fmtDate, fmtDateTime, fmtMonth } from "@/lib/time";
 import { fmtMoney, fullName } from "@/lib/util";
 import { getSettings } from "@/lib/payroll-run";
 import { normRate, otOptionsOf, otPricer } from "@/lib/ot";
+import { otDaysOfRun } from "@/lib/ot-day-price";
 import { deleteRun, finalizeRun, recalcRun, reopenRun } from "../actions";
-import { PayLinesEditor, type EditorCat, type EditorLine, type LockedLine } from "./pay-lines-editor";
+import { PayLinesEditor, type EditorCat, type EditorDay, type EditorLine, type LockedLine } from "./pay-lines-editor";
 
 export default async function RunPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ ok?: string; error?: string; q?: string; dept?: string }> }) {
   const { u, scope } = await requireFinance();
@@ -55,11 +56,12 @@ export default async function RunPage({ params, searchParams }: { params: Promis
   const back = new URLSearchParams(Object.entries({ q: sp.q ?? "", dept: deptSel }).filter(([, v]) => v)).toString();
 
   // บรรทัด OT / รายได้เพิ่ม ที่ HR ใส่ในงวด + รายการรายได้ (หมวด > รายการย่อย) + ราคา OT ของแต่ละคน
-  const [lineRows, st, cats, catItems] = await Promise.all([
+  const [lineRows, st, cats, catItems, otDays] = await Promise.all([
     db.select().from(payrollLines).where(eq(payrollLines.runId, run.id)).orderBy(asc(payrollLines.sort), asc(payrollLines.id)),
     getSettings(),
     draft ? db.select().from(incomeCategories).where(eq(incomeCategories.active, true)).orderBy(asc(incomeCategories.sort), asc(incomeCategories.name)) : [],
     draft ? db.select().from(incomeItems).where(eq(incomeItems.active, true)).orderBy(asc(incomeItems.sort), asc(incomeItems.name)) : [],
+    draft ? otDaysOfRun(run, shown.map(({ e }) => e.id)) : [],
   ]);
   const linesBy = new Map<number, typeof lineRows>();
   for (const l of lineRows) linesBy.set(l.employeeId, [...(linesBy.get(l.employeeId) ?? []), l]);
@@ -209,9 +211,15 @@ export default async function RunPage({ params, searchParams }: { params: Promis
                     const locked: LockedLine[] = (i.otDetail ?? [])
                       .map((d) => {
                         const x = extra.get(normRate(d.rate));
-                        return { label: otLabel(normRate(d.rate)), hours: new Decimal(d.hours).minus(x?.h ?? 0).toFixed(2), amount: new Decimal(d.amount).minus(x?.a ?? 0).toFixed(2) };
+                        return { label: otLabel(normRate(d.rate)), hours: new Decimal(d.hours).minus(x?.h ?? 0).toFixed(2), amount: new Decimal(d.amount).minus(x?.a ?? 0).toFixed(2), adj: d.adj?.length ?? 0 };
                       })
                       .filter((l) => Number(l.hours) > 0 && Number(l.amount) > 0);
+                    const days: EditorDay[] = otDays
+                      .filter((d) => d.employeeId === e.id)
+                      .map((d) => {
+                        const rate = normRate(d.rate ?? "1.5");
+                        return { id: d.id, dateText: fmtDate(d.date), label: otLabel(rate), reason: d.reason ?? "", rate, hours: Number(d.hours), normal: pr.price(rate).toString(), price: d.price ? String(Number(d.price)) : "", note: d.note ?? "" };
+                      });
                     const initial: EditorLine[] = mine.map((l) => ({
                       kind: l.kind === "ot" ? "ot" : "income",
                       label: l.label,
@@ -234,6 +242,7 @@ export default async function RunPage({ params, searchParams }: { params: Promis
                         cats={editorCats}
                         dayHours={Number(pr.dayHours)}
                         locked={locked}
+                        days={days}
                         initial={initial}
                         otherDeduction={i.otherDeduction}
                         otherDeductionNote={i.otherDeductionNote ?? ""}

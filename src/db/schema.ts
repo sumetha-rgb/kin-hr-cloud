@@ -15,6 +15,7 @@ import {
   index,
   type AnyPgColumn,
 } from "drizzle-orm/pg-core";
+import type { OtDetail } from "../lib/ot";
 
 const money = (name: string) => numeric(name, { precision: 12, scale: 2 }).notNull().default("0");
 const createdAt = () => timestamp("created_at", { withTimezone: true }).notNull().defaultNow();
@@ -386,6 +387,9 @@ export const requests = pgTable(
     otDate: date("ot_date"),
     otHours: numeric("ot_hours", { precision: 5, scale: 2 }),
     otRate: numeric("ot_rate", { precision: 3, scale: 1 }),
+    // ราคา OT เฉพาะวันนี้ (บาท/ชม.) ที่ HR แก้ในงวดเงินเดือน · null = ราคาปกติของพนักงาน
+    otPrice: numeric("ot_price", { precision: 10, scale: 2 }),
+    otPriceNote: text("ot_price_note"),
     // time correction
     correctionAt: timestamp("correction_at", { withTimezone: true }),
     correctionType: punchTypeEnum("correction_type"),
@@ -452,7 +456,7 @@ export const payrollItems = pgTable(
     bonus: money("bonus"),
     bonusNote: text("bonus_note"),
     bonusTax: money("bonus_tax"), // ภาษีส่วนที่เกิดจากโบนัส + รายได้อื่น (รายได้ครั้งเดียว) — รวมอยู่ใน tax แล้ว
-    otDetail: jsonb("ot_detail").$type<Array<{ rate: string; hours: string; amount: string }>>(),
+    otDetail: jsonb("ot_detail").$type<OtDetail[]>(),
     // ฐานคิดภาษีทั้งปี (ไม่รวมรายได้ครั้งเดียว) — ใช้ประมาณภาษีโบนัสก่อนบันทึก
     taxBasis: jsonb("tax_basis").$type<{ annual: string; sso: string; extra: string; flat?: string }>(),
     lateDeduction: money("late_deduction"),

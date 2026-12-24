@@ -316,6 +316,13 @@
       "when": 1798024120004,
       "tag": "0044_nationality",
       "breakpoints": true
+    },
+    {
+      "idx": 45,
+      "version": "7",
+      "when": 1798081568779,
+      "tag": "0045_ot_day_price",
+      "breakpoints": true
     }
   ]
 }

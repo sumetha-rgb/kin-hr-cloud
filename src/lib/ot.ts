@@ -1,4 +1,6 @@
 import Decimal from "decimal.js";
+import { fmtDate } from "./time";
+import { fmtMoney } from "./util";
 
 export type OtOption = { rate: string; label: string; enabled: boolean };
 
@@ -45,31 +47,56 @@ export function otPricer(
   };
 }
 
+/** วันที่ HR แก้ราคาเฉพาะวัน (รวมอยู่ในชั่วโมง/ยอดของอัตรานั้นแล้ว) */
+export type OtDayAdj = { date: string; hours: string; price: string; amount: string };
+export type OtDetail = { rate: string; hours: string; amount: string; adj?: OtDayAdj[] };
+export type OtLine = { rate: Decimal.Value; hours: Decimal.Value; /** ราคาเฉพาะวัน (บาท/ชม.) */ price?: Decimal.Value | null; date?: string | null };
+
 /**
  * ค่า OT แยกตามอัตรา (ปัดทีละอัตรา ยอดรวม = ผลรวมบรรทัด)
  * pricing = ค่าจ้างต่อชั่วโมง (คิดแบบเดิม) หรือ OtPricer (ใช้ราคาเฉพาะคน)
+ * บรรทัดที่มี price = HR แก้ราคาเฉพาะวันนั้น ใช้ราคานั้นแทน (ปัดทีละวัน) วันอื่นไม่เปลี่ยน
  * extra = OT ที่ HR ใส่เองในงวด (คิดเงินไว้แล้ว) — รวมเข้าอัตราเดียวกัน
  */
 export function otLinesAmount(
   pricing: Decimal | OtPricer,
-  lines: Array<{ rate: Decimal.Value; hours: Decimal.Value }>,
+  lines: OtLine[],
   extra: Array<{ rate: Decimal.Value; hours: Decimal.Value; amount: Decimal.Value }> = [],
 ) {
   const price = (r: string) => (pricing instanceof Decimal ? pricing.mul(r) : pricing.price(r));
   const byRate = new Map<string, Decimal>();
-  for (const l of lines) byRate.set(normRate(l.rate as string), (byRate.get(normRate(l.rate as string)) ?? new Decimal(0)).plus(l.hours));
-  const rows = new Map<string, { hours: Decimal; amount: Decimal }>();
+  const special = lines.filter((l) => l.price != null);
+  for (const l of lines) if (l.price == null) byRate.set(normRate(l.rate as string), (byRate.get(normRate(l.rate as string)) ?? new Decimal(0)).plus(l.hours));
+  const rows = new Map<string, { hours: Decimal; amount: Decimal; adj?: OtDayAdj[] }>();
   for (const [rate, hours] of byRate) if (hours.gt(0)) rows.set(rate, { hours, amount: price(rate).mul(hours).toDecimalPlaces(2, Decimal.ROUND_HALF_UP) });
+  for (const l of special) {
+    const rate = normRate(l.rate as string);
+    const cur = rows.get(rate) ?? { hours: new Decimal(0), amount: new Decimal(0) };
+    const amount = new Decimal(l.price!).mul(l.hours).toDecimalPlaces(2, Decimal.ROUND_HALF_UP);
+    const adj = { date: l.date ?? "", hours: new Decimal(l.hours).toFixed(2), price: new Decimal(l.price!).toFixed(2), amount: amount.toFixed(2) };
+    rows.set(rate, { hours: cur.hours.plus(l.hours), amount: cur.amount.plus(amount), adj: [...(cur.adj ?? []), adj].sort((a, b) => a.date.localeCompare(b.date)) });
+  }
   for (const x of extra) {
     const rate = normRate(x.rate as string);
     const cur = rows.get(rate) ?? { hours: new Decimal(0), amount: new Decimal(0) };
-    rows.set(rate, { hours: cur.hours.plus(x.hours), amount: cur.amount.plus(x.amount) });
+    rows.set(rate, { ...cur, hours: cur.hours.plus(x.hours), amount: cur.amount.plus(x.amount) });
   }
-  const detail = [...rows]
+  const detail: OtDetail[] = [...rows]
     .sort(([a], [b]) => Number(a) - Number(b))
-    .map(([rate, v]) => ({ rate, hours: v.hours.toFixed(2), amount: v.amount.toFixed(2) }));
+    .map(([rate, v]) => ({ rate, hours: v.hours.toFixed(2), amount: v.amount.toFixed(2), ...(v.adj ? { adj: v.adj } : {}) }));
   const total = detail.reduce((a, d) => a.plus(d.amount), new Decimal(0));
   return { detail, total };
+}
+
+/** ข้อความแจกแจงค่า OT 1 อัตรา: ส่วนราคาปกติ แล้วต่อด้วยวันที่แก้ราคา (ใช้ในสลิปและสรุป OT) */
+export function otDetailLines(d: OtDetail): string[] {
+  const adj = d.adj ?? [];
+  const hours = adj.reduce((a, x) => a.minus(x.hours), new Decimal(d.hours));
+  const amount = adj.reduce((a, x) => a.minus(x.amount), new Decimal(d.amount));
+  return [
+    ...(hours.gt(0) ? [`${hours.toNumber()} ชม. × ${Number(d.rate)} เท่า = ${fmtMoney(amount)}`] : []),
+    ...adj.map((x) => `${fmtDate(x.date)}: ${Number(x.hours)} ชม. × ${fmtMoney(x.price)} บาท = ${fmtMoney(x.amount)}`),
+  ];
 }
 
 /** เงินของ 1 บรรทัดในงวด: ราคา × จำนวน (× ชม./วัน ถ้าใส่เป็นวัน) · ยอดเงิน = ราคา */

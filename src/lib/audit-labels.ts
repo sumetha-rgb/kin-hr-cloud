@@ -34,6 +34,7 @@ export const AUDIT_ACTION: Record<string, string> = {
   update_warning_subject: "แก้หัวข้อใบเตือน",
   import: "นำเข้าข้อมูล",
   ot_price_change: "เปลี่ยนราคา OT รายคน",
+  ot_day_price: "แก้ราคา OT เฉพาะวัน",
   update_holiday: "ตั้งสิทธิ์วันหยุดนักขัตฤกษ์",
   view_as: "ผู้ดูแลระบบดูในมุมมองผู้อื่น",
   signup: "พนักงานสมัครใช้งานเอง",

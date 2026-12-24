@@ -10,7 +10,10 @@ import { savePayLines } from "../actions";
 export type EditorOt = { rate: string; label: string; price: string; custom: boolean };
 export type EditorCat = { id: number; name: string; items: Array<{ id: number; name: string; unit: Unit; price: string }> };
 export type EditorLine = { kind: "ot" | "income"; label: string; otRate: string | null; itemId: number | null; unitPrice: string; qty: string; unit: Unit };
-export type LockedLine = { label: string; hours: string; amount: string };
+/** ยอด OT จากแอปในงวดที่คำนวณล่าสุด (สรุปในแถว) · adj = จำนวนวันที่แก้ราคา */
+export type LockedLine = { label: string; hours: string; amount: string; adj: number };
+/** OT ที่อนุมัติในแอป 1 วัน · normal = ราคาปกติไม่ปัดเศษ · price ว่าง = ใช้ราคาปกติ */
+export type EditorDay = { id: number; dateText: string; label: string; reason: string; rate: string; hours: number; normal: string; price: string; note: string };
 type Unit = "h" | "d" | "time" | "amount";
 
 const UNIT: Record<Unit, string> = { h: "ชม.", d: "วัน", time: "ครั้ง", amount: "ยอดเงิน" };
@@ -18,6 +21,19 @@ const money = (n: number) => n.toLocaleString("th-TH", { minimumFractionDigits: 
 const r2 = (n: number) => Math.round((n + Number.EPSILON) * 100) / 100;
 const amountOf = (l: EditorLine, dayHours: number) =>
   l.unit === "amount" ? r2(Number(l.unitPrice) || 0) : r2((Number(l.unitPrice) || 0) * (Number(l.qty) || 0) * (l.unit === "d" ? dayHours : 1));
+const priceOf = (d: EditorDay) => (d.price.trim() === "" ? Number(d.normal) : Number(d.price) || 0);
+const changed = (d: EditorDay) => d.price.trim() !== "" && r2(Number(d.price) || 0) !== r2(Number(d.normal));
+/** ยอด OT ทุกวัน — ปัดเศษแบบเดียวกับ otLinesAmount: ราคาปกติรวมชั่วโมงต่ออัตราก่อน วันที่แก้ราคาปัดทีละวัน */
+function daysTotal(days: EditorDay[]) {
+  const byRate = new Map<string, number>();
+  let sum = 0;
+  for (const d of days) {
+    if (changed(d)) sum += r2(priceOf(d) * d.hours);
+    else byRate.set(d.rate, (byRate.get(d.rate) ?? 0) + d.hours);
+  }
+  for (const [rate, hours] of byRate) sum += r2(Number(days.find((d) => d.rate === rate)!.normal) * hours);
+  return r2(sum);
+}
 const inputCls = "w-full min-w-0 rounded-lg border border-brand-200 bg-white px-2 py-1.5 text-sm focus:border-brand-400 focus:outline-none disabled:bg-stone-50 disabled:text-stone-500";
 
 /** ใส่ OT / รายได้เพิ่ม ทีละบรรทัด (ราคา × จำนวน ชม./วัน/ครั้ง) และรายหักอื่น ของพนักงาน 1 คนในงวด */
@@ -31,12 +47,14 @@ export function PayLinesEditor(p: {
   cats: EditorCat[];
   dayHours: number;
   locked: LockedLine[];
+  days: EditorDay[];
   initial: EditorLine[];
   otherDeduction: string;
   otherDeductionNote: string;
 }) {
   const [open, setOpen] = useState(false);
   const [lines, setLines] = useState<EditorLine[]>(p.initial);
+  const [days, setDays] = useState<EditorDay[]>(p.days);
   const [ded, setDed] = useState(Number(p.otherDeduction) ? p.otherDeduction : "");
   const [dedNote, setDedNote] = useState(p.otherDeductionNote);
   const [focusLast, setFocusLast] = useState(false);
@@ -45,18 +63,20 @@ export function PayLinesEditor(p: {
   useEffect(() => {
     setOpen(false);
     setLines(p.initial);
+    setDays(p.days);
     setDed(Number(p.otherDeduction) ? p.otherDeduction : "");
     setDedNote(p.otherDeductionNote);
-  }, [p.initial, p.otherDeduction, p.otherDeductionNote]);
+  }, [p.initial, p.days, p.otherDeduction, p.otherDeductionNote]);
   function cancel() {
     setOpen(false);
     setLines(p.initial);
+    setDays(p.days);
     setDed(Number(p.otherDeduction) ? p.otherDeduction : "");
     setDedNote(p.otherDeductionNote);
   }
 
-  const lockedTotal = p.locked.reduce((a, l) => a + Number(l.amount), 0);
-  const total = useMemo(() => lines.reduce((a, l) => a + amountOf(l, p.dayHours), 0) + lockedTotal, [lines, p.dayHours, lockedTotal]);
+  const setDay = (i: number, patch: Partial<EditorDay>) => setDays((xs) => xs.map((d, j) => (j === i ? { ...d, ...patch } : d)));
+  const total = useMemo(() => lines.reduce((a, l) => a + amountOf(l, p.dayHours), 0) + daysTotal(days), [lines, p.dayHours, days]);
 
   function add(key: string) {
     let l: EditorLine | null = null;
@@ -119,7 +139,10 @@ export function PayLinesEditor(p: {
         <button type="button" onClick={() => setOpen(true)} className="block w-full rounded-lg px-1 py-0.5 text-left text-[13px] hover:bg-brand-50" title="แก้ไขรายการ">
           {p.locked.map((l, i) => (
             <span key={`k${i}`} className="flex justify-between gap-2 text-stone-500">
-              <span className="truncate">{l.label} · {Number(l.hours)} ชม. (แอป)</span>
+              <span className="min-w-0">
+                <span className="block truncate">{l.label} · {Number(l.hours)} ชม. (แอป)</span>
+                {l.adj > 0 && <span className="block text-xs text-amber-800">แก้ราคาเฉพาะวัน {l.adj} วัน</span>}
+              </span>
               <span className="tabular-nums">{money(Number(l.amount))}</span>
             </span>
           ))}
@@ -168,6 +191,7 @@ export function PayLinesEditor(p: {
                 <input type="hidden" name="employeeId" value={p.employeeId} />
                 <input type="hidden" name="back" value={p.back ?? ""} />
                 <input type="hidden" name="lines" value={JSON.stringify(lines)} />
+                <input type="hidden" name="otDays" value={JSON.stringify(days.map((d) => ({ id: d.id, price: d.price, note: d.note })))} />
                 <div className="sticky top-0 z-10 flex items-center justify-between bg-white/95 px-5 pt-4 pb-3 backdrop-blur">
                   <div>
                     <h2 className="text-lg font-semibold text-brand-900">OT / รายได้เพิ่ม / รายหัก</h2>
@@ -192,20 +216,68 @@ export function PayLinesEditor(p: {
                     <span />
                   </div>
 
-                  {p.locked.map((l, i) => (
-                    <div key={`k${i}`} className="grid grid-cols-[1fr_auto] items-center gap-1.5 rounded-xl bg-stone-50 px-2 py-1.5 text-sm text-stone-500 sm:grid-cols-[1fr_88px_12px_64px_76px_12px_88px_28px]">
-                      <span className="truncate">{l.label}</span>
-                      <span className="hidden text-right tabular-nums sm:block">{money(Number(l.amount) / Number(l.hours || 1))}</span>
-                      <span className="hidden text-center sm:block">×</span>
-                      <span className="hidden text-right tabular-nums sm:block">{Number(l.hours)}</span>
-                      <span className="hidden sm:block">ชม.</span>
-                      <span className="hidden text-center sm:block">=</span>
-                      <span className="text-right tabular-nums">{money(Number(l.amount))}</span>
-                      <span className="hidden text-[11px] sm:block" title="จากคำขอ OT ที่อนุมัติแล้ว แก้ไม่ได้">
-                        แอป
-                      </span>
-                    </div>
-                  ))}
+                  {days.length > 0 && (
+                    <fieldset className="rounded-xl bg-stone-50 px-2 py-2">
+                      <legend className="sr-only">OT ที่อนุมัติในแอป แยกตามวัน</legend>
+                      <p className="px-0.5 pb-1 text-xs text-stone-500">
+                        <b className="font-medium text-stone-700">OT ที่อนุมัติในแอป</b> · แก้ราคาวันไหน เปลี่ยนเฉพาะวันนั้น
+                      </p>
+                      <ul className="divide-y divide-stone-200">
+                        {days.map((d, i) => {
+                          const on = changed(d);
+                          return (
+                            <li key={d.id} className="py-2">
+                              <div className="grid grid-cols-[88px_12px_1fr_12px_88px] items-center gap-1.5 text-sm sm:grid-cols-[1fr_88px_12px_64px_76px_12px_88px_28px]">
+                                <span className="col-span-5 min-w-0 sm:col-span-1">
+                                  <span className="block font-medium text-brand-900">{d.dateText}</span>
+                                  <span className="block truncate text-xs text-stone-500" title={d.reason}>
+                                    {d.label}
+                                    {d.reason && ` · ${d.reason}`}
+                                  </span>
+                                </span>
+                                <input
+                                  value={d.price}
+                                  onChange={(e) => setDay(i, { price: e.target.value })}
+                                  type="number"
+                                  inputMode="decimal"
+                                  step="0.01"
+                                  min={0.01}
+                                  max={100000}
+                                  placeholder={money(Number(d.normal))}
+                                  aria-label={`ราคา OT ต่อชั่วโมง วันที่ ${d.dateText}`}
+                                  className={cn(inputCls, "text-right tabular-nums", on && "border-amber-400! bg-amber-50! font-semibold text-amber-900")}
+                                />
+                                <span className="text-center text-stone-400">×</span>
+                                <span className="text-right tabular-nums">
+                                  {d.hours} <span className="sm:hidden">ชม.</span>
+                                </span>
+                                <span className="hidden sm:block">ชม.</span>
+                                <span className="text-center text-stone-400">=</span>
+                                <span className="text-right font-medium text-brand-900 tabular-nums">{money(r2(priceOf(d) * d.hours))}</span>
+                              </div>
+                              {on && (
+                                <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1.5">
+                                  <input
+                                    value={d.note}
+                                    onChange={(e) => setDay(i, { note: e.target.value })}
+                                    required
+                                    maxLength={200}
+                                    placeholder="เหตุผลที่แก้ราคา เช่น คนไข้เพิ่ม งานเยอะกว่าปกติ"
+                                    aria-label={`เหตุผลที่แก้ราคา วันที่ ${d.dateText}`}
+                                    className={cn(inputCls, "min-w-48 flex-1")}
+                                  />
+                                  <button type="button" onClick={() => setDay(i, { price: "", note: "" })} className="text-xs font-medium text-brand-700 underline underline-offset-2 hover:text-brand-900">
+                                    ใช้ราคาปกติ {money(Number(d.normal))}
+                                  </button>
+                                  {priceOf(d) < Number(d.normal) && <span className="basis-full text-xs text-rose-700">ราคานี้ต่ำกว่าราคาปกติของพนักงาน</span>}
+                                </div>
+                              )}
+                            </li>
+                          );
+                        })}
+                      </ul>
+                    </fieldset>
+                  )}
 
                   {lines.map((l, i) => {
                     const amt = amountOf(l, p.dayHours);
@@ -293,7 +365,7 @@ export function PayLinesEditor(p: {
                   })}
 
                   <div className="max-w-96">{picker}</div>
-                  {p.locked.length === 0 && lines.length === 0 && <p className="text-sm text-stone-400">ยังไม่มีรายการ เลือกจากช่องด้านบน</p>}
+                  {days.length === 0 && lines.length === 0 && <p className="text-sm text-stone-400">ยังไม่มีรายการ เลือกจากช่องด้านบน</p>}
 
                   <div className="flex items-center justify-between border-t border-brand-100 pt-2 text-sm">
                     <span className="text-stone-600">รวม OT + รายได้เพิ่ม</span>
@@ -323,7 +395,7 @@ export function PayLinesEditor(p: {
                     />
                   </div>
                   <p className="text-xs text-stone-500">
-                    บรรทัดสีเทา = OT ที่ขอผ่านแอปและอนุมัติแล้ว (คำนวณให้อัตโนมัติ แก้ไม่ได้) · OT คิดภาษีแต่ไม่คิดประกันสังคม · บรรทัดที่ยังไม่ใส่จำนวนจะไม่ถูกบันทึก
+                    OT คิดภาษีแต่ไม่คิดประกันสังคม · บรรทัดที่ยังไม่ใส่จำนวนจะไม่ถูกบันทึก
                   </p>
                 </div>
 
