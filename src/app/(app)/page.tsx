@@ -16,7 +16,7 @@ import { loadAttendance } from "@/lib/attendance-data";
 import { openIn, punchLookback } from "@/lib/punch";
 import { getSettings } from "@/lib/payroll-run";
 import { addDays, atBkk, bkkDateStr, bkkTimeStr, fmtDate, fmtMonth, isoWeekday, WEEKDAY_TH } from "@/lib/time";
-import { cn, fmtMoney, fullName } from "@/lib/util";
+import { cn, fullName } from "@/lib/util";
 import { RequestSummary, TypeBadge } from "./requests/request-detail";
 import { activeStaff } from "@/lib/scope";
 import { TrialBanner } from "@/components/trial";
@@ -111,7 +111,7 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
       : Promise.resolve([{ n: 0 }]),
     user.employeeId
       ? db
-          .select({ i: payrollItems, run: payrollRuns })
+          .select({ run: payrollRuns })
           .from(payrollItems)
           .innerJoin(payrollRuns, eq(payrollItems.runId, payrollRuns.id))
           .where(and(eq(payrollItems.employeeId, user.employeeId), eq(payrollRuns.status, "finalized")))
@@ -230,8 +230,9 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
               </span>
             </Link>
             <Link href="/payroll/my" className="rounded-3xl bg-white/[.08] p-4 ring-1 ring-white/15 backdrop-blur transition hover:bg-white/[.12] sm:p-5">
-              <span className="block text-sm text-brand-200/90">สลิปล่าสุด {lastSlip ? fmtMonth(lastSlip.run.year, lastSlip.run.month) : ""}</span>
-              <span className="mt-0.5 block text-[26px] font-semibold tabular-nums">{lastSlip ? `${fmtMoney(lastSlip.i.net)} ฿` : "—"}</span>
+              {/* ไม่แสดงยอดเงินในหน้าหลัก — คนข้างๆ อาจเห็น ดูยอดได้ในสลิป */}
+              <span className="block text-sm text-brand-200/90">สลิปล่าสุด</span>
+              <span className="mt-0.5 block text-[26px] font-semibold tabular-nums">{lastSlip ? fmtMonth(lastSlip.run.year, lastSlip.run.month) : "—"}</span>
               <span className="inline-flex items-center gap-0.5 text-sm text-brand-200">
                 ดูสลิปเงินเดือน <Icon name="chevronRight" className="size-4" />
               </span>

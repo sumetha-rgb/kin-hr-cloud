@@ -100,10 +100,3 @@ export function otSplit(kind: OtDayKind, hours: number, payType: "monthly" | "da
   if (hours > normal) lines.push({ rate: "3.0", hours: Math.round((hours - normal) * 100) / 100 });
   return lines;
 }
-
-export const OT_RATE_TEXT: Record<string, string> = {
-  "1.5": "หลังเลิกงานในวันทำงาน",
-  "1.0": "ทำงานในวันหยุด (รายเดือน)",
-  "2.0": "ทำงานในวันหยุด (รายวัน)",
-  "3.0": "ทำเกินเวลาในวันหยุด",
-};

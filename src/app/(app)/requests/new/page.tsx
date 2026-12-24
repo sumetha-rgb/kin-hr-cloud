@@ -1,15 +1,11 @@
-import { asc, eq } from "drizzle-orm";
+import { asc } from "drizzle-orm";
 import { db } from "@/db";
-import { employees, leaveTypes } from "@/db/schema";
-import { otPricer } from "@/lib/ot";
-import { otDayKinds } from "@/lib/ot-day";
-import { getSettings } from "@/lib/payroll-run";
-import { OtEstimate } from "./ot-estimate";
+import { leaveTypes } from "@/db/schema";
 import { DateInput, TimeInput } from "@/components/date-time-input";
 import { SubmitButton } from "@/components/submit-button";
 import { Card, Checkbox, Field, Flash, Input, Select, Tabs, Textarea } from "@/components/ui";
 import { requireUser } from "@/lib/auth";
-import { addDays, bkkDateStr } from "@/lib/time";
+import { bkkDateStr } from "@/lib/time";
 import { holidayBalance, PH_CODE } from "@/lib/holiday-entitlement";
 import { createRequest } from "../actions";
 
@@ -21,23 +17,13 @@ export default async function NewRequest({ searchParams }: { searchParams: Promi
   if (!u.employeeId) return <p className="text-stone-500">บัญชีนี้ไม่ได้ผูกกับพนักงาน</p>;
   const type = sp.type === "ot" || sp.type === "time_correction" ? sp.type : "leave";
   const today = bkkDateStr();
-  const [allLts, settings, [me], hb, dayKinds] = await Promise.all([
+  const [allLts, hb] = await Promise.all([
     db.select().from(leaveTypes).orderBy(asc(leaveTypes.id)),
-    getSettings(),
-    db
-      .select({ payType: employees.payType, baseSalary: employees.baseSalary, otPrices: employees.otPrices, otDayHours: employees.otDayHours })
-      .from(employees)
-      .where(eq(employees.id, u.employeeId)),
-    holidayBalance(u.employeeId, Number(bkkDateStr().slice(0, 4))),
-    // วันทำงาน/วันหยุดของตัวเอง ย้อนหลัง 2 เดือน ล่วงหน้า 1 เดือน ให้หน้าฟอร์มบอกอัตรา OT ได้ทันที
-    type === "ot" ? otDayKinds(u.employeeId, addDays(today, -62), addDays(today, 31)) : Promise.resolve({}),
+    holidayBalance(u.employeeId, Number(today.slice(0, 4))),
   ]);
   // ใช้สิทธิ์วันหยุดนักขัตฤกษ์ (PH): เฉพาะคนที่ได้สิทธิ์ตามจำนวน เลือกวันเอง
   const hasPH = hb?.mode === "quota" && hb.quota > 0;
   const lts = allLts.filter((l) => l.code !== PH_CODE || hasPH);
-  // ราคา OT ต่อชั่วโมงของคนนี้ แยกตามอัตรา (ราคาที่ HR ตั้งเฉพาะคน หรือ ค่าจ้าง/ชม. × อัตรา)
-  const pricer = me ? otPricer(me, settings) : null;
-  const prices = Object.fromEntries(["1.0", "1.5", "2.0", "3.0"].map((r) => [r, pricer ? pricer.price(r).toDecimalPlaces(2).toNumber() : 0]));
 
   return (
     <div className="max-w-xl">
@@ -95,13 +81,10 @@ export default async function NewRequest({ searchParams }: { searchParams: Promi
                   <Input type="number" name="otHours" step="0.5" min={0.5} max={16} required defaultValue={2} />
                 </Field>
               </div>
-              {/* อัตราเลือกให้อัตโนมัติจากวันที่ (วันทำงาน 1.5 เท่า · วันหยุด 1/2 เท่า ส่วนเกินชม.ปกติ 3 เท่า) */}
-              <OtEstimate
-                prices={prices}
-                dayKinds={dayKinds}
-                payType={me?.payType ?? "monthly"}
-                dayHours={pricer ? pricer.dayHours.toNumber() : Number(settings.otHoursPerDay) || 8}
-              />
+              {/* ไม่แสดงอัตราและจำนวนเงินให้พนักงาน — ระบบเลือกอัตราจากวันที่ตอนส่งคำขอ (requests/actions.ts) */}
+              <p className="text-xs text-stone-500">
+                กรอกเฉพาะชั่วโมงที่ทำเกินเวลางาน ไม่รวมพักเที่ยง เช่น กะ 08:00–17:00 แล้วอยู่ต่อถึง 19:00 = 2 ชม. · ถ้ามาทำในวันหยุด กรอกชั่วโมงที่ทำจริงทั้งหมด
+              </p>
               <Field label="งานที่ทำ">
                 <Textarea name="reason" required />
               </Field>

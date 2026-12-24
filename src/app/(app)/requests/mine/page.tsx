@@ -111,7 +111,7 @@ export default async function MyRequests({ searchParams }: { searchParams: Promi
               </span>
             </div>
             <div className="mt-2 text-[15px] text-brand-900">
-              <RequestSummary r={r} leaveName={leaveName} />
+              <RequestSummary r={r} leaveName={leaveName} hideRate />
             </div>
             <ApprovalTrail r={r} headName={headName} userName={names.user} />
             {r.reason && <div className="mt-1 text-sm text-stone-500">“{r.reason}”</div>}
@@ -139,7 +139,7 @@ export default async function MyRequests({ searchParams }: { searchParams: Promi
                 <TypeBadge type={r.type} />
               </td>
               <td>
-                <RequestSummary r={r} leaveName={leaveName} />
+                <RequestSummary r={r} leaveName={leaveName} hideRate />
               </td>
               <td className="max-w-56 truncate text-stone-500">{r.reason}</td>
               <td>

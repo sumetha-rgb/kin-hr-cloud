@@ -6,7 +6,8 @@ import { REQUEST_STATUS_LABEL, REQUEST_TYPE_LABEL } from "@/lib/util";
 
 type Req = typeof requests.$inferSelect;
 
-export function RequestSummary({ r, leaveName }: { r: Req; leaveName?: string | null }) {
+/** hideRate = หน้าที่พนักงานดูคำขอของตัวเอง ไม่แสดงอัตรา OT (หัวหน้า/HR ยังเห็น) */
+export function RequestSummary({ r, leaveName, hideRate }: { r: Req; leaveName?: string | null; hideRate?: boolean }) {
   if (r.type === "leave")
     return (
       <span>
@@ -17,7 +18,7 @@ export function RequestSummary({ r, leaveName }: { r: Req; leaveName?: string | 
   if (r.type === "ot")
     return (
       <span>
-        {fmtDate(r.otDate)} · {Number(r.otHours)} ชม. × {Number(r.otRate)} เท่า
+        {fmtDate(r.otDate)} · {Number(r.otHours)} ชม.{!hideRate && ` × ${Number(r.otRate)} เท่า`}
       </span>
     );
   return (
