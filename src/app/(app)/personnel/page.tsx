@@ -70,12 +70,12 @@ export default async function PersonnelPage({ searchParams }: { searchParams: Pr
     );
   };
 
-  /** สถานะ: พ้นสภาพแสดงหมายเหตุ + วันที่สีแดง */
+  /** สถานะ: พ้นสภาพแสดงหมายเหตุ + วันที่สีเทา (สีแดงทำให้เข้าใจว่ามีปัญหาต้องแก้) */
   const StatusTag = ({ e }: { e: (typeof rows)[number]["e"] }) =>
     e.status === "resigned" ? (
       <span className="inline-flex flex-col items-start gap-0.5">
-        <Badge tone="red">{e.endNote || STATUS_LABEL.resigned}</Badge>
-        <span className="text-xs font-semibold whitespace-nowrap text-rose-600">{e.endDate ? fmtDate(e.endDate) : "ไม่ระบุวันที่"}</span>
+        <Badge>{e.endNote || STATUS_LABEL.resigned}</Badge>
+        <span className="text-xs whitespace-nowrap text-stone-500">{e.endDate ? fmtDate(e.endDate) : "ไม่ระบุวันที่"}</span>
       </span>
     ) : (
       <Badge tone={e.status === "active" ? "green" : "blue"}>{STATUS_LABEL[e.status]}</Badge>
@@ -148,7 +148,7 @@ export default async function PersonnelPage({ searchParams }: { searchParams: Pr
       <DesktopOnly>
         <Table head={["รหัส", "ชื่อ-สกุล", "สาขา", "แผนก / ตำแหน่ง", "เริ่มงาน", "สถานะ", "บัญชีผู้ใช้"]} empty={!rows.length}>
           {rows.map(({ e, branch, dept, pos, role, photoAt }) => (
-            <tr key={e.id} data-href={`/personnel/${e.id}`} className={e.status === "resigned" ? "bg-rose-50/50" : rowTone(e.id)}>
+            <tr key={e.id} data-href={`/personnel/${e.id}`} className={e.status === "resigned" ? undefined : rowTone(e.id)}>
               <td>
                 <Link href={`/personnel/${e.id}`} className="font-medium text-brand-600">
                   {e.code}

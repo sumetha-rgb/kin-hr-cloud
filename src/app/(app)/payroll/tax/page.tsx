@@ -5,7 +5,7 @@ import { employees, taxAllowanceClaims } from "@/db/schema";
 import { Icon } from "@/components/icons";
 import { SubmitButton } from "@/components/submit-button";
 import { StepNav } from "@/components/filter-bar";
-import { Badge, Card, Flash, PageHeader } from "@/components/ui";
+import { Badge, Card, Flash, PageHeader, btn } from "@/components/ui";
 import { PayrollTabs } from "../payroll-tabs";
 import { financeWhere, requireFinanceEdit } from "@/lib/finance";
 import { annualTaxSummary } from "@/lib/payroll-run";
@@ -57,7 +57,7 @@ export default async function TaxYearPage({ searchParams }: { searchParams: Prom
           {[
             { href: `/api/reports/pnd1k?year=${year}`, t: "ภ.ง.ด.1ก", d: "สรุปเงินได้และภาษีที่หักทั้งปี ของพนักงานทุกคน (ไฟล์ Excel)" },
             { href: `/api/reports/wcf?year=${year}`, t: "ค่าจ้างทั้งปี กท.20ก", d: "ยอดค่าจ้างรายคนและรวม สำหรับกองทุนเงินทดแทน (ไม่เกิน 240,000/คน)" },
-            { href: "#employees", t: "50 ทวิ รายคน", d: "พิมพ์จากตารางด้านล่าง หรือพนักงานพิมพ์เองที่หน้าสลิปเงินเดือน" },
+            { href: `/payroll/tax/${year}/all`, t: "50 ทวิ ทุกคน", d: "พิมพ์รวดเดียวทุกคน เลือกสาขาได้ · รายคนพิมพ์จากตารางด้านล่าง" },
           ].map((x) => (
             <a key={x.t} href={x.href} className="rounded-2xl border border-brand-200 px-4 py-3 transition hover:border-brand-300 hover:bg-brand-50">
               <span className="flex items-center gap-1.5 font-semibold text-brand-900">
@@ -167,7 +167,13 @@ export default async function TaxYearPage({ searchParams }: { searchParams: Prom
               รวมทั้งปี: เงินได้ <b className="tabular-nums text-brand-900">{fmtMoney(totals.income)}</b> · ภาษีหักแล้ว{" "}
               <b className="tabular-nums text-brand-900">{fmtMoney(totals.tax)}</b>
             </p>
-            <SubmitButton>บันทึกยอดยกมา</SubmitButton>
+            <div className="flex flex-wrap items-center gap-2">
+              <Link href={`/payroll/tax/${year}/all`} className={btn.secondary}>
+                <Icon name="printer" className="size-4" />
+                พิมพ์ 50 ทวิ ทุกคน
+              </Link>
+              <SubmitButton>บันทึกยอดยกมา</SubmitButton>
+            </div>
           </div>
           <div className="divide-y divide-brand-100">
             <div className="hidden grid-cols-[minmax(0,1.6fr)_repeat(3,minmax(0,1fr))_minmax(0,1.3fr)_auto] gap-3 bg-brand-50/60 px-5 py-2 text-xs font-medium text-brand-700 lg:grid">

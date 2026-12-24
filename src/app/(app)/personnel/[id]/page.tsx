@@ -57,7 +57,7 @@ export default async function EmployeePage({ params, searchParams }: { params: P
       />
       <Flash ok={sp.ok} error={sp.error} />
       {e.status === "resigned" && (
-        <div className="mb-5 flex flex-wrap items-center gap-3 rounded-3xl border border-rose-200 bg-rose-50 px-4 py-3 text-rose-800 shadow-card">
+        <div className="mb-5 flex flex-wrap items-center gap-3 rounded-3xl border border-stone-200 bg-stone-50 px-4 py-3 text-stone-700 shadow-card">
           <Icon name="alert" className="size-5 shrink-0" />
           <span className="min-w-0 flex-1 text-[15px] sm:text-sm">
             <b className="font-semibold">ปิดการใช้งานแล้ว · {e.endNote || "พ้นสภาพ"}</b>

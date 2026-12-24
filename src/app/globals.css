@@ -295,6 +295,22 @@ body {
     margin: 0 !important;
     padding: 14mm 16mm !important;
   }
+  /* เอกสารที่ 1 แผ่น = 1 หน้า A4 พอดี (50 ทวิ): แผ่นใส่ขอบกระดาษเอง ทุกหน้าจึงมีขอบเท่ากัน */
+  main:has(.a4-sheet) {
+    padding: 0 !important;
+  }
+  .a4-sheet {
+    box-sizing: border-box;
+    width: 210mm !important;
+    max-width: none !important;
+    height: 296mm;
+    overflow: hidden;
+    padding: 9mm 13mm !important;
+    break-inside: avoid;
+  }
+  .a4-sheet:not(.a4-first) {
+    break-before: page;
+  }
   .animate-in,
   .bar-reveal {
     animation: none !important;

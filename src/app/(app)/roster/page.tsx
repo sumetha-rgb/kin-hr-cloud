@@ -62,27 +62,25 @@ export default async function RosterPage({
   ]);
   // คนที่ไม่ต้องลงเวลา (เช่น ผู้จัดการ) ไม่ต้องจัดเวร
   const nonExempt = empRows.filter((x) => effectiveMode(x.e, x.noClock) !== "exempt");
-  // ส่งทุกคนไปหน้าเว็บ แล้วให้หัวหน้าติ๊กเลือกคนที่จะแสดง (ค่าเริ่มต้น = คนทำงานตามตารางเวร + คนที่มีเวรจัดไว้ในรอบนี้)
+  // ส่งทุกคนไปหน้าเว็บ แล้วให้หัวหน้าค้นหาและติ๊กเลือกคนที่จะแสดง (ค่าเริ่มต้น = คนที่มีเวร)
   const emps = nonExempt;
   // คนทำ 2 ฝ่ายที่มาจากแผนกคู่: ในตารางนี้จัด "เวรที่ทำให้แผนกนี้" (ไม่ทับเวรแผนกตัวเอง) · ทุกแผนกของ HR = จัดเวรแผนกตัวเอง
   const homeDepts = new Set(emps.filter((x) => !x.e.dualTeam || x.e.id === u.employeeId).map((x) => x.e.departmentId));
   const asPair = (e: (typeof emps)[number]["e"]) => e.dualTeam && (deptId ? e.departmentId !== deptId : !hr && !homeDepts.has(e.departmentId));
   const dualIds = emps.filter((x) => x.e.dualTeam).map((x) => x.e.id);
-  const [pairRoster, prevPair] = await Promise.all([loadPairRoster(start, end, dualIds), showTable ? loadPairRoster(addDays(start, -28), addDays(start, -1), dualIds) : Promise.resolve(new Map() as Awaited<ReturnType<typeof loadPairRoster>>)]);
+  const [pairRoster, prevPair] = await Promise.all([loadPairRoster(start, end, dualIds), loadPairRoster(addDays(start, -28), addDays(start, -1), dualIds)]);
   const [roster, prevRoster, offRows] = await Promise.all([
     loadRoster(
       start,
       end,
       emps.map((x) => x.e.id),
     ),
-    // เวร 4 สัปดาห์ก่อน (ไว้คัดลอกมาเป็นตั้งต้น เทียบวันเดียวกันของสัปดาห์) — ใช้เฉพาะตารางทั้งรอบ
-    showTable
-      ? loadRoster(
-          addDays(start, -28),
-          addDays(start, -1),
-          emps.filter((x) => x.e.attendanceMode === "roster").map((x) => x.e.id),
-        )
-      : Promise.resolve(new Map() as Awaited<ReturnType<typeof loadRoster>>),
+    // เวร 4 สัปดาห์ก่อน: ไว้คัดลอกมาเป็นตั้งต้น (เทียบวันเดียวกันของสัปดาห์) และดูว่าใครยังทำงานอยู่จริงตอนเริ่มจัดรอบใหม่
+    loadRoster(
+      addDays(start, -28),
+      addDays(start, -1),
+      emps.filter((x) => x.e.attendanceMode === "roster").map((x) => x.e.id),
+    ),
     loadDayOffs(
       start,
       end,
@@ -142,7 +140,7 @@ export default async function RosterPage({
     code: e.code,
     search: [e.code, e.firstName, e.lastName, e.nickname, pos, dept].filter(Boolean).join(" ").toLowerCase().replace(/\s+/g, "").replace(/[่้๊๋์]/g, ""),
     roster: e.attendanceMode === "roster",
-    assigned: rows[k].cells.some((c) => c.assigned),
+    busy: rows[k].cells.some((c) => c.shift || c.value || c.off || c.other) || !!prevRoster.get(e.id)?.size || !!prevPair.get(e.id)?.size,
   }));
   const dayHref = (d: string) => q(cyc.ym, `&day=${d}${showTable ? "&view=table" : ""}`);
   const perDay = dates.map((_, i) => rows.filter((r) => r.cells[i]?.shift).length);
@@ -233,12 +231,10 @@ export default async function RosterPage({
           <FilterSelect param="dept" value={sp.dept ?? ""} label="แผนก" placeholder="ทุกแผนก" options={depts.map((d) => ({ value: d.id, label: d.name }))} className="min-w-44" />
         )}
       </FilterBar>
-      <PeopleProvider people={people} storageKey={`kin-roster-people:${u.id}:${deptId ?? "all"}`}>
-      {/* แถวเครื่องมือ: เลือกคนในตาราง · วันหยุดที่ขอ (ดำ/เทา) + วันปิดรับ */}
-      <div className={cn("mb-4 grid items-start gap-3", showDayOff && "lg:grid-cols-2")}>
-        <PeoplePicker />
+      <PeopleProvider key={deptId ?? "all"} people={people} storageKey={`kin-roster-pick:${u.id}:${deptId ?? "all"}`}>
+      {/* วันหยุดที่ขอ (ดำ/เทา) + วันปิดรับ */}
         {showDayOff && (
-          <section id="dayoff" className="scroll-mt-20">
+          <section id="dayoff" className="mb-4 scroll-mt-20">
             <details className="group rounded-2xl border border-brand-200/80 bg-white shadow-card" open={offPending > 0}>
               <summary className="flex cursor-pointer list-none items-center gap-3 px-4 py-3">
                 <span className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-stone-900 text-sm font-bold text-white">{offPending || offPeople.length}</span>
@@ -319,7 +315,7 @@ export default async function RosterPage({
             </details>
           </section>
         )}
-      </div>
+      <PeoplePicker />
       {showTable && !mobile && (
         <div className="mb-3">
           <RosterLegend shifts={allShifts} />

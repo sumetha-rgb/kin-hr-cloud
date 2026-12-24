@@ -5,7 +5,7 @@ import { createPortal } from "react-dom";
 import { SubmitButton } from "@/components/submit-button";
 import { cn } from "@/lib/util";
 import { saveRoster } from "./actions";
-import { useShown } from "./roster-people";
+import { useShown, useUnticked } from "./roster-people";
 
 /** กะแบบย่อที่ส่งมาหน้าเว็บ (ไม่ต้องส่งทั้งแถวจากฐานข้อมูล) */
 export type EdShift = { id: number; label: string; time: string; tone: string };
@@ -44,10 +44,13 @@ export function RosterEditor({
   const byId = useMemo(() => new Map(shifts.map((s) => [String(s.id), s])), [shifts]);
   // คนที่ติ๊กให้แสดง (ซ่อนแค่การแสดงผล — ช่องที่แก้ไว้ของคนที่ซ่อนยังส่งไปบันทึกตามปกติ)
   const shownIds = useShown();
-  const vis = (r: number) => !shownIds || shownIds.has(rows[r].id);
+  const unticked = useUnticked();
   const [changes, setChanges] = useState<Record<string, string>>({});
   // วันหยุดดำ/เทาที่หัวหน้าใส่/เปลี่ยน/ล้าง (ยังไม่บันทึก)
   const [offChanges, setOffChanges] = useState<Record<string, OffPick>>({});
+  // แก้ช่องของคนที่ยังไม่มีเวรค้างไว้ แล้วกลับไปแสดงเฉพาะคนที่มีเวร → แถวนั้นยังต้องเห็น จนกว่าจะบันทึกหรือยกเลิก
+  const edited = new Set([...Object.keys(changes), ...Object.keys(offChanges)].map((k) => Number(k.split("_")[0])));
+  const vis = (r: number) => !shownIds || shownIds.has(rows[r].id) || (edited.has(rows[r].id) && !unticked.has(rows[r].id));
   // ช่องที่กำลังเลือกเวร + ตำแหน่งช่องบนจอ (ใช้วางเมนูให้ติดช่องที่กด)
   const [open, setOpen] = useState<{ r: number; i: number; rect: { top: number; bottom: number; left: number } } | null>(null);
   const [pos, setPos] = useState<{ left: number; top: number } | null>(null);
@@ -281,7 +284,7 @@ export function RosterEditor({
             )}
           </tbody>
         </table>
-        {!nVisible && <p className="p-6 text-center text-sm text-stone-500">{rows.length ? "ยังไม่ได้เลือกใคร — กด “เลือกคน” ด้านบนแล้วติ๊กชื่อคนที่จะจัดเวร" : "ไม่มีพนักงานในตารางนี้"}</p>}
+        {!nVisible && <p className="p-6 text-center text-sm text-stone-500">{rows.length ? "ยังไม่ได้เลือกใคร — กดช่องค้นหาด้านบนแล้วติ๊กชื่อคนที่จะจัดเวร" : "ไม่มีพนักงานในตารางนี้"}</p>}
       </div>
 
       {/* เมนูเลือกเวร: วางที่ document.body (ไม่ให้ transform/overflow ของหน้าทำตำแหน่งเพี้ยน) */}
