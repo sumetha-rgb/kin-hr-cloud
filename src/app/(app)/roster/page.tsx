@@ -2,7 +2,7 @@ import { and, asc, eq, inArray } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { redirect } from "next/navigation";
 import { db } from "@/db";
-import { departments, employees, holidays, positions, shiftSwaps, shifts } from "@/db/schema";
+import { branches, departments, employees, holidays, positions, shiftSwaps, shifts } from "@/db/schema";
 import { FilterBar, FilterSelect, StepNav } from "@/components/filter-bar";
 import { SubmitButton } from "@/components/submit-button";
 import { Badge, Flash, Input, PageHeader, SectionHeader, Tabs } from "@/components/ui";
@@ -11,6 +11,8 @@ import { isHR, requireUser } from "@/lib/auth";
 import { deptCells, effectiveMode, loadPairRoster, loadRoster, MODE_LABEL, rosterCycle, shiftShort, shiftTone } from "@/lib/roster";
 import { addDays, bkkDateStr, eachDate, fmtDate, fmtMonth, isoWeekday, WEEKDAY_TH } from "@/lib/time";
 import { cn, fullName, rosterName } from "@/lib/util";
+import { loadLeaveDays, loadPairWards, loadRosterWards, loadWards, wardScopes } from "@/lib/ward";
+import { shiftHalves } from "@/lib/ward-rules";
 import { decideDayOff, decideSwap, saveDayOffCutoff, saveRoster } from "./actions";
 import { dayOffDeadlineInfo, dayOffMap, loadDayOffs } from "@/lib/dayoff";
 import { RosterLegend } from "./roster-grid";
@@ -27,7 +29,7 @@ export const metadata = { title: "จัดตารางเวร" };
 export default async function RosterPage({
   searchParams,
 }: {
-  searchParams: Promise<{ ym?: string; dept?: string; day?: string; view?: string; ok?: string; error?: string }>;
+  searchParams: Promise<{ ym?: string; dept?: string; branch?: string; day?: string; view?: string; ok?: string; error?: string }>;
 }) {
   const u = await requireUser();
   if (u.role === "employee") redirect("/roster/me");
@@ -48,18 +50,29 @@ export default async function RosterPage({
   const grantDepts = !hr && u.employeeId ? await rosterGrantDepts(u.employeeId) : [];
   // เลือกแผนกการพยาบาล/วิชาชีพ = รวมคนแผนกคู่ที่ติ๊ก "ทำงานได้ทั้ง 2 ฝ่าย" ด้วย
   const inDept = deptId ? await inRosterDept(deptId) : undefined;
-  const [empRows, allShifts, hol, depts] = await Promise.all([
+  const [scopes, allDepts, branchRows, [mine]] = await Promise.all([
+    wardScopes(u),
+    db.select({ id: departments.id, name: departments.name }).from(departments).orderBy(asc(departments.name)),
+    db.select({ id: branches.id, name: branches.name }).from(branches).where(eq(branches.active, true)).orderBy(asc(branches.id)),
+    u.employeeId ? db.select({ departmentId: employees.departmentId }).from(employees).where(eq(employees.id, u.employeeId)) : Promise.resolve([]),
+  ]);
+  // แยกวอร์ดเฉพาะตารางของแผนกการพยาบาลแผนกเดียว (เปิดหลายแผนกพร้อมกันนับคนต่อวอร์ดไม่ครบ เพราะไม่เห็นเวรของคนที่มาช่วย)
+  const viewDept = deptId ?? (!hr && !grantDepts.length ? (mine?.departmentId ?? null) : null);
+  const nurseDept = scopes.some((s) => s.deptId === viewDept) ? viewDept : null;
+  // HR ดูแผนกการพยาบาลได้ทีละสาขา
+  const branchId = hr && nurseDept && branchRows.some((b) => b.id === Number(sp.branch)) ? Number(sp.branch) : null;
+  const [empRows, allShifts, hol] = await Promise.all([
     db
       .select({ e: employees, dept: departments.name, planning: departments.dayOffPlanning, simple: departments.dayOffSimple, pos: positions.name, noClock: positions.noClock })
       .from(employees)
       .leftJoin(departments, eq(employees.departmentId, departments.id))
       .leftJoin(positions, eq(employees.positionId, positions.id))
-      .where(and(activeStaff, team ? inArray(employees.id, team.length ? team : [-1]) : undefined, inDept))
+      .where(and(activeStaff, team ? inArray(employees.id, team.length ? team : [-1]) : undefined, inDept, branchId ? eq(employees.branchId, branchId) : undefined))
       .orderBy(asc(employees.departmentId), asc(employees.attendanceMode), asc(employees.positionId), asc(employees.code)),
     db.select().from(shifts).orderBy(asc(shifts.startTime), asc(shifts.code)),
     db.select().from(holidays),
-    hr ? db.select({ id: departments.id, name: departments.name }).from(departments).orderBy(asc(departments.name)) : Promise.resolve(grantDepts),
   ]);
+  const depts = hr ? allDepts : grantDepts;
   // คนที่ไม่ต้องลงเวลา (เช่น ผู้จัดการ) ไม่ต้องจัดเวร
   const nonExempt = empRows.filter((x) => effectiveMode(x.e, x.noClock) !== "exempt");
   // ส่งทุกคนไปหน้าเว็บ แล้วให้หัวหน้าค้นหาและติ๊กเลือกคนที่จะแสดง (ค่าเริ่มต้น = คนที่มีเวร)
@@ -88,6 +101,22 @@ export default async function RosterPage({
     ),
   ]);
   const offs = dayOffMap(offRows);
+  // วอร์ดของแต่ละเวร (รอบนี้ + 4 สัปดาห์ก่อนไว้คัดลอก) และใบลาที่อนุมัติแล้ว
+  const empIds = emps.map((x) => x.e.id);
+  const from = addDays(start, -28);
+  const [wardList, ownWards, pairWards, leaves] = await Promise.all([
+    nurseDept ? loadWards([nurseDept], branchId) : Promise.resolve([]),
+    nurseDept ? loadRosterWards(from, end, empIds) : Promise.resolve(new Map() as Awaited<ReturnType<typeof loadRosterWards>>),
+    nurseDept ? loadPairWards(from, end, dualIds) : Promise.resolve(new Map() as Awaited<ReturnType<typeof loadPairWards>>),
+    loadLeaveDays(start, end, empIds),
+  ]);
+  const empBranches = new Set(emps.map((x) => x.e.branchId));
+  const wards = wardList.filter((w) => empBranches.has(w.branchId));
+  const wardOn = wards.some((w) => w.active);
+  const branchName = Object.fromEntries(branchRows.filter((b) => empBranches.has(b.id)).map((b) => [b.id, b.name]));
+  const myScopes = scopes.filter((s) => !nurseDept || s.deptId === nurseDept);
+  const setScope = myScopes.find((s) => s.branchId === branchId) ?? myScopes[0];
+  const wardsHref = setScope ? `/roster/wards?dept=${setScope.deptId}&branch=${setScope.branchId}` : undefined;
   const byId = new Map(allShifts.map((s) => [s.id, s]));
   const holiday = new Map(hol.map((h) => [h.date, h.name]));
   const rows = emps.map(({ e, dept, pos }) => ({
@@ -95,7 +124,11 @@ export default async function RosterPage({
     name: rosterName(e),
     sub: [pos ?? dept ?? "-", e.attendanceMode === "roster" ? MODE_LABEL.roster : null, e.dualTeam ? "2 ฝ่าย" : null].filter(Boolean).join(" · "),
     pair: asPair(e),
-    cells: deptCells(e, dates, roster, pairRoster, byId, asPair(e)).map((c, i) => ({ ...c, off: offs.get(e.id)?.get(dates[i]) })),
+    home: wardList.find((w) => w.id === e.wardId && w.active && w.branchId === e.branchId)?.id ?? null,
+    lead: e.wardLead,
+    branch: e.branchId,
+    pos: pos ?? undefined,
+    cells: deptCells(e, dates, roster, pairRoster, byId, asPair(e)).map((c, i) => ({ ...c, off: offs.get(e.id)?.get(dates[i]), ward: (asPair(e) ? pairWards : ownWards).get(e.id)?.get(dates[i]) ?? "", leave: leaves.get(e.id)?.get(dates[i]) })),
   }));
   // วันหยุดที่พนักงานขอมาในรอบนี้ (รายคน)
   const offPeople = emps
@@ -132,7 +165,7 @@ export default async function RosterPage({
     if (headId ? u.employeeId === headId || u.employeeId === actingId : hr) mySwaps.push(x);
   }
 
-  const q = (ym: string, extra = "") => `?ym=${ym}${deptId ? `&dept=${deptId}` : ""}${extra}`;
+  const q = (ym: string, extra = "") => `?ym=${ym}${deptId ? `&dept=${deptId}` : ""}${branchId ? `&branch=${branchId}` : ""}${extra}`;
   const people: Person[] = emps.map(({ e, dept, pos }, k) => ({
     id: e.id,
     name: rows[k].name,
@@ -155,6 +188,12 @@ export default async function RosterPage({
       p[i] = prev.has(s) ? (prev.get(s) === null ? "off" : String(prev.get(s))) : undefined;
     });
     return p;
+  };
+  /** วอร์ดที่คัดลอกมาพร้อมเวร (วอร์ดที่เลิกใช้แล้วไม่เอามา) */
+  const liveWard = new Set(wards.filter((w) => w.active).map((w) => String(w.id)));
+  const copyWard = (empId: number, pair: boolean, i: number) => {
+    const w = (pair ? pairWards : ownWards).get(empId)?.get(addDays(dates[i >= 28 ? i - 28 : i], -28));
+    return w && w.split("-").every((x) => x === "0" || liveWard.has(x)) ? w : undefined;
   };
 
   return (
@@ -230,7 +269,30 @@ export default async function RosterPage({
         {depts.length > 0 && (
           <FilterSelect param="dept" value={sp.dept ?? ""} label="แผนก" placeholder="ทุกแผนก" options={depts.map((d) => ({ value: d.id, label: d.name }))} className="min-w-44" />
         )}
+        {hr && nurseDept && branchRows.length > 1 && (
+          <FilterSelect param="branch" value={branchId ? String(branchId) : ""} label="สาขา" placeholder="ทุกสาขา" options={branchRows.map((b) => ({ value: b.id, label: b.name }))} className="min-w-44" />
+        )}
       </FilterBar>
+      {/* ยังไม่ได้ตั้งวอร์ด / เปิดหลายแผนกพร้อมกัน → บอกทางไปหน้าแยกวอร์ด */}
+      {!wardOn && myScopes.length > 0 && (
+        <p className="-mt-2 mb-4 flex flex-wrap items-center gap-x-3 gap-y-1 rounded-2xl border border-brand-200/80 bg-white px-4 py-3 text-sm text-stone-700">
+          {nurseDept ? (
+            <>
+              ตารางนี้ยังไม่แยกวอร์ด
+              <Link href={wardsHref!} className="font-medium text-brand-700 underline underline-offset-4">
+                ตั้งวอร์ดของแผนกการพยาบาล
+              </Link>
+            </>
+          ) : (
+            <>
+              ตารางการพยาบาลแยกวอร์ดได้
+              <Link href={`?ym=${cyc.ym}&dept=${myScopes[0].deptId}`} className="font-medium text-brand-700 underline underline-offset-4">
+                เปิดตารางการพยาบาล
+              </Link>
+            </>
+          )}
+        </p>
+      )}
       <PeopleProvider key={deptId ?? "all"} people={people} storageKey={`kin-roster-pick:${u.id}:${deptId ?? "all"}`}>
       {/* วันหยุดที่ขอ (ดำ/เทา) + วันปิดรับ */}
         {showDayOff && (
@@ -340,7 +402,7 @@ export default async function RosterPage({
               {WEEKDAY_TH[isoWeekday(day)]} {fmtDate(day)}
               {holiday.get(day) && <span className="ml-2 text-xs font-normal text-rose-600">{holiday.get(day)}</span>}
             </p>
-            <DayEditor rows={rows} dates={dates} date={day} shifts={allShifts} />
+            <DayEditor rows={rows} dates={dates} date={day} shifts={allShifts} wards={wardOn ? wards : []} wardsHref={wardsHref} />
             <div className="sticky bottom-24 z-10 flex items-center justify-between gap-2 rounded-2xl border border-brand-200/80 bg-white/95 p-2 pl-3 shadow-lift backdrop-blur">
               <span className="text-xs leading-snug text-stone-500">ระบบแจ้งคนที่เวรเปลี่ยนให้เอง</span>
               <SubmitButton className="shrink-0 whitespace-nowrap">บันทึกเวรวันนี้</SubmitButton>
@@ -366,15 +428,23 @@ export default async function RosterPage({
                 id: r.id,
                 name: r.name,
                 sub: r.sub,
+                home: r.home,
+                branch: r.branch,
+                pos: r.pos,
+                scope: `${r.pair ? "pair" : x.e.departmentId}-${r.branch}`,
+                ...(r.lead ? { lead: true } : {}),
                 ...(r.pair ? { pair: true } : {}),
                 ...(x.planning && !r.pair && x.e.attendanceMode === "roster" ? { dk: x.simple ? ("simple" as const) : ("full" as const) } : {}),
-                cells: r.cells.map((c, i) => ({ v: c.value, r: c.regular?.id ?? null, ...(c.off ? { o: c.off } : {}), ...(p?.[i] ? { p: p[i] } : {}), ...(c.other ? { x: shiftShort(c.other) } : {}) })),
+                cells: r.cells.map((c, i) => ({ v: c.value, r: c.regular?.id ?? null, ...(c.off ? { o: c.off } : {}), ...(p?.[i] ? { p: p[i], ...(copyWard(r.id, r.pair, i) ? { pw: copyWard(r.id, r.pair, i) } : {}) } : {}), ...(c.ward ? { w: c.ward } : {}), ...(c.leave ? { l: c.leave.name, ...(c.leave.full ? {} : { lh: true as const }) } : {}), ...(c.other ? { x: shiftShort(c.other) } : {}) })),
               };
             })}
             dates={dates}
             today={today}
             holidays={Object.fromEntries(holiday)}
-            shifts={allShifts.map((s) => ({ id: s.id, label: shiftShort(s), time: `${s.startTime}–${s.endTime}`, tone: shiftTone(s) }))}
+            shifts={allShifts.map((s) => ({ id: s.id, label: shiftShort(s), time: `${s.startTime}–${s.endTime}`, tone: shiftTone(s), h: shiftHalves(s) }))}
+            wards={wardOn ? wards : []}
+            branchNames={branchName}
+            wardsHref={wardsHref}
             back={`/roster${q(cyc.ym, sp.view ? `&view=${sp.view}` : "")}`}
           />
         </>

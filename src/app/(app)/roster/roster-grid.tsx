@@ -2,6 +2,8 @@ import type { Shift } from "@/db/schema";
 import { offBarTone, offTitle, offTone, shiftShort, shiftTone } from "@/lib/roster";
 import { isoWeekday, WEEKDAY_TH } from "@/lib/time";
 import { cn } from "@/lib/util";
+import type { WardLite } from "@/lib/ward-rules";
+import { WardChip } from "./ward-chip";
 
 export type RosterCell = {
   /** กะที่ต้องทำวันนั้น (null = หยุด) */
@@ -16,6 +18,14 @@ export type RosterCell = {
   off?: "must" | "prefer";
   /** คนทำ 2 ฝ่าย: เวรของอีกแผนกในวันเดียวกัน (แสดงต่อท้าย ไม่นับรวมในจำนวนคนของแผนกนี้) */
   other?: Shift | null;
+  /** วอร์ดของเวรนี้ (รูปแบบใน ward-rules · "" = วอร์ดประจำ) — ใช้ในหน้าจัดเวร */
+  ward?: string;
+  /** ใบลาที่อนุมัติแล้ว */
+  leave?: { name: string; full: boolean };
+  /** วอร์ดที่ต้องไป (แสดงเฉพาะเมื่อไม่ใช่วอร์ดประจำ) — ใช้ในหน้าตารางเวรของพนักงาน */
+  at?: WardLite[];
+  /** วอร์ดของเวรนี้ทั้งหมด รวมวอร์ดประจำ (รายชื่อรายวัน) */
+  wards?: WardLite[];
 };
 
 /** ป้ายเวรของอีกแผนก: กรอบเส้นประ แยกจากเวรของแผนกที่กำลังดู */
@@ -42,7 +52,7 @@ export function OwnShifts({ c, className }: { c: RosterCell; className?: string 
   );
 }
 
-export type RosterRow = { id: number; name: string; sub: string; highlight?: boolean; pair?: boolean; cells: RosterCell[] };
+export type RosterRow = { id: number; name: string; sub: string; highlight?: boolean; pair?: boolean; /** วอร์ดประจำ */ home?: number | null; lead?: boolean; branch?: number | null; pos?: string; cells: RosterCell[] };
 
 /**
  * ตารางเวรแบบตาราง (คน × วัน) — ใช้ทั้งหน้าจัดเวร (แก้ได้) และหน้าดูตารางของแผนก (ดูอย่างเดียว)
@@ -147,6 +157,7 @@ export function RosterGrid({
                       </span>
                     )}
                     {c.other && !(r.highlight && !editable && !c.off) && <OtherShift s={c.other} className="mt-0.5 py-0.5 text-[10px]" />}
+                    {!editable && !!c.at?.length && <CellWards at={c.at} />}
                   </td>
                 );
               })}
@@ -179,6 +190,17 @@ export function RosterGrid({
       </table>
       {!rows.length && <p className="p-6 text-center text-sm text-stone-500">ไม่มีพนักงานในตารางนี้</p>}
     </div>
+  );
+}
+
+/** ป้ายวอร์ดใต้เวรในช่องเล็ก */
+export function CellWards({ at, className }: { at: WardLite[]; className?: string }) {
+  return (
+    <span className={cn("mt-0.5 grid gap-px", className)}>
+      {at.map((w) => (
+        <WardChip key={w.id} ward={w} short className="min-w-0 rounded-[4px] px-0 text-[10px] leading-[1.35]" />
+      ))}
+    </span>
   );
 }
 

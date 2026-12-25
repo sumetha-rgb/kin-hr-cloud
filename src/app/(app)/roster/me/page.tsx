@@ -9,15 +9,18 @@ import { FilterBar, StepNav } from "@/components/filter-bar";
 import { CsvIcon, Icon } from "@/components/icons";
 import { SubmitButton } from "@/components/submit-button";
 import { Badge, Card, Field, Flash, Input, PageHeader, SectionHeader, Tabs } from "@/components/ui";
-import { inRosterDept, myRosterDept } from "@/lib/approval";
+import { deptSide, inRosterDept, myRosterDept } from "@/lib/approval";
 import { requireUser } from "@/lib/auth";
 import { dayOffDeadlineInfo, dayOffMap, dayOffQuota, loadDayOffs } from "@/lib/dayoff";
 import { deptCells, effectiveMode, effectiveShiftId, loadPairRoster, loadRoster, type rosterCells, rosterCycle, shiftShort, shiftTone } from "@/lib/roster";
 import { activeStaff } from "@/lib/scope";
 import { addDays, bkkDateStr, eachDate, fmtDate, fmtMonth, isoWeekday, WEEKDAY_TH } from "@/lib/time";
 import { cn, fullName, rosterName } from "@/lib/util";
+import { loadPairWards, loadRosterWards, loadWards, wardsOfShift } from "@/lib/ward";
+import type { WardLite } from "@/lib/ward-rules";
 import { cancelSwap, requestSwap, respondSwap } from "../actions";
 import { RosterGrid } from "../roster-grid";
+import { WardChip } from "../ward-chip";
 import { DayList, DayStrip, HeatLegend, MonthHeat, MyCalendar, WeekGrid } from "../roster-views";
 
 export const metadata = { title: "ตารางเวร" };
@@ -115,21 +118,42 @@ export default async function MyRoster({
   // คำขอหยุด (ดำ/เทา) ของทุกคนในทีม — ทุกคนเห็นเหมือนกัน (ช่องสีดำ/เทา) หัวหน้าเป็นคนอนุมัติ
   // คนทำ 2 ฝ่ายมีเวรได้ 2 ชุด: เวรแผนกตัวเอง + เวรที่ทำให้อีกฝ่าย
   const dualIds = [...new Set([...(me.dualTeam ? [me.id] : []), ...team.filter((x) => x.e.dualTeam).map((x) => x.e.id)])];
-  const [roster, pairRoster, offRows] = await Promise.all([loadRoster(minD, maxD, teamIds), loadPairRoster(minD, maxD, dualIds), loadDayOffs(minD, maxD, teamIds)]);
+  // วอร์ดมีเฉพาะเวรของแผนกการพยาบาล
+  const nurseDept = myDepts.find((d) => deptSide(d.name) === "nurse")?.id ?? null;
+  const [roster, pairRoster, offRows, wardList, ownWards, pairWards] = await Promise.all([
+    loadRoster(minD, maxD, teamIds),
+    loadPairRoster(minD, maxD, dualIds),
+    loadDayOffs(minD, maxD, teamIds),
+    nurseDept ? loadWards([nurseDept], me.branchId) : Promise.resolve([]),
+    nurseDept ? loadRosterWards(minD, maxD, teamIds) : Promise.resolve(new Map() as Awaited<ReturnType<typeof loadRosterWards>>),
+    nurseDept ? loadPairWards(minD, maxD, dualIds) : Promise.resolve(new Map() as Awaited<ReturnType<typeof loadPairWards>>),
+  ]);
+  const wardById = new Map(wardList.map((w) => [w.id, w]));
+  const homeWard = (e: { wardId: number | null }) => (e.wardId && wardById.get(e.wardId)?.active ? wardById.get(e.wardId)! : null);
+  /** วอร์ดของเวรพยาบาลวันนั้น (เวรแผนกตัวเอง หรือเวรที่ไปช่วยการพยาบาลของคนวิชาชีพ) */
+  const wardsOn = (e: (typeof me), d: string) => {
+    if (!nurseDept) return [];
+    const own = e.departmentId === nurseDept;
+    const sid = own ? effectiveShiftId(e, d, roster, byId) : pairRoster.get(e.id)?.get(d);
+    return wardsOfShift(sid ? byId.get(sid) : null, (own ? ownWards : pairWards).get(e.id)?.get(d), homeWard(e)?.id ?? null, wardById);
+  };
+  /** เฉพาะวันที่ต้องไปวอร์ดอื่น (ไม่ประจำวอร์ด = ทุกวันที่มีเวร) */
+  const awayOn = (e: (typeof me), d: string) => { const l = wardsOn(e, d); return l.some((w) => w.id !== homeWard(e)?.id) ? l : []; };
   const cellsOf = (e: (typeof team)[number]["e"], ds: string[]) => deptCells(e, ds, roster, pairRoster, byId, e.dualTeam && e.departmentId !== deptId);
   const offs = dayOffMap(offRows);
-  const withOff = (id: number, ds: string[], cells: ReturnType<typeof deptCells>) => cells.map((c, i) => ({ ...c, off: offs.get(id)?.get(ds[i]) }));
+  const withOff = (e: (typeof team)[number]["e"], ds: string[], cells: ReturnType<typeof deptCells>) =>
+    cells.map((c, i) => ({ ...c, off: offs.get(e.id)?.get(ds[i]), ...(deptId === nurseDept && c.shift ? { wards: wardsOn(e, ds[i]), at: awayOn(e, ds[i]) } : {}) }));
   const allRows = team.map(({ e, pos }) => ({
     id: e.id,
     name: rosterName(e),
     sub: pos ?? "-",
     highlight: e.id === me.id,
-    cells: withOff(e.id, dates, cellsOf(e, dates)),
+    cells: withOff(e, dates, cellsOf(e, dates)),
   }));
 
   const allWeekRows = team.map(({ e }, i) => ({
     ...allRows[i],
-    cells: withOff(e.id, weekDates, cellsOf(e, weekDates)),
+    cells: withOff(e, weekDates, cellsOf(e, weekDates)),
   }));
   // แสดงเฉพาะคนที่มีเวรจัดไว้ (หรือขอหยุดดำ/เทา) ในรอบ/สัปดาห์นี้ — ใครยังไม่ได้จัดเวรไม่แสดง (ไฟล์ CSV ใช้กติกาเดียวกัน)
   const planned = new Set([...allRows, ...allWeekRows].filter((r) => r.cells.some((c) => c.assigned || c.off)).map((r) => r.id));
@@ -301,12 +325,12 @@ export default async function MyRoster({
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,400px)_minmax(0,1fr)] lg:grid-rows-[auto_1fr] lg:items-start xl:grid-cols-[440px_minmax(0,1fr)]">
         <section className="min-w-0 lg:col-start-1 lg:row-start-1">
           <div className="mb-5 grid grid-cols-2 gap-3">
-            <NextCard label="วันนี้" date={today} shifts={allOf(today)} />
-            <NextCard label="เวรถัดไป" date={nextDate} shifts={nextDate ? allOf(nextDate) : []} />
+            <NextCard label="วันนี้" date={today} shifts={allOf(today)} wards={wardsOn(me, today)} />
+            <NextCard label="เวรถัดไป" date={nextDate} shifts={nextDate ? allOf(nextDate) : []} wards={nextDate ? wardsOn(me, nextDate) : []} />
           </div>
           <SectionHeader
             title={rosterMe ? "เวรของฉัน" : "วันทำงานของฉัน"}
-            subtitle={`รอบนี้${rosterMe ? "มีเวร" : "ทำงาน"} ${pairCount ? `${homeName} ${myCount} เวร และ${pairName} ${pairCount} เวร` : `${myCount} วัน`} · กดที่วันเพื่อดูว่าใครทำงานวันนั้นบ้าง`}
+            subtitle={`${homeWard(me) ? `ประจำ ${homeWard(me)!.name} · ` : ""}รอบนี้${rosterMe ? "มีเวร" : "ทำงาน"} ${pairCount ? `${homeName} ${myCount} เวร และ${pairName} ${pairCount} เวร` : `${myCount} วัน`} · กดที่วันเพื่อดูว่าใครทำงานวันนั้นบ้าง`}
           />
           {changed.size > 0 && (
             <div role="status" className="mb-3 rounded-2xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900">
@@ -326,7 +350,7 @@ export default async function MyRoster({
               </ul>
             </div>
           )}
-          <MyCalendar dates={dates} shifts={myShifts} extra={myPairs} today={today} selected={day} holiday={holiday} hrefFor={whoHref} changed={changed} />
+          <MyCalendar dates={dates} shifts={myShifts} extra={myPairs} today={today} selected={day} holiday={holiday} hrefFor={whoHref} changed={changed} at={dates.map((d) => awayOn(me, d))} />
         </section>
 
         <section id="team" className="min-w-0 scroll-mt-20 lg:col-start-2 lg:row-span-2 lg:row-start-1 lg:rounded-3xl lg:border lg:border-brand-200/70 lg:bg-white/60 lg:p-5">
@@ -384,7 +408,7 @@ export default async function MyRoster({
                   ปิด
                 </Link>
               </div>
-              <MyCalendar dates={dates} shifts={who.cells.map((c) => c.shift)} extra={who.cells.map((c) => c.other)} today={today} selected="" holiday={holiday} hrefFor={dayHref} />
+              <MyCalendar dates={dates} shifts={who.cells.map((c) => c.shift)} extra={who.cells.map((c) => c.other)} at={who.cells.map((c) => c.at ?? [])} today={today} selected="" holiday={holiday} hrefFor={dayHref} />
             </div>
           )}
 
@@ -566,7 +590,7 @@ export default async function MyRoster({
   );
 }
 
-function NextCard({ label, date, shifts }: { label: string; date?: string; shifts: Array<{ id: number; code: string | null; startTime: string; endTime: string }> }) {
+function NextCard({ label, date, shifts, wards = [] }: { label: string; date?: string; wards?: WardLite[]; shifts: Array<{ id: number; code: string | null; startTime: string; endTime: string }> }) {
   return (
     <div className="rounded-3xl border border-brand-200/80 bg-white p-3.5 shadow-card sm:p-4">
       <p className="text-xs text-stone-500">
@@ -584,6 +608,13 @@ function NextCard({ label, date, shifts }: { label: string; date?: string; shift
         ))
       ) : (
         <p className="mt-1.5 text-lg font-semibold text-stone-400">{date || label === "วันนี้" ? "หยุด" : "ยังไม่มีเวร"}</p>
+      )}
+      {wards.length > 0 && (
+        <p className="mt-1.5 flex flex-wrap gap-1">
+          {wards.map((w) => (
+            <WardChip key={w.id} ward={w} className="px-2 py-0.5 text-sm" />
+          ))}
+        </p>
       )}
     </div>
   );

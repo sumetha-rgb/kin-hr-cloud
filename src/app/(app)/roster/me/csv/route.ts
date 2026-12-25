@@ -1,7 +1,7 @@
 import { and, asc, eq } from "drizzle-orm";
 import { db } from "@/db";
 import { departments, employees, holidays, positions, shifts } from "@/db/schema";
-import { inRosterDept, myRosterDept } from "@/lib/approval";
+import { deptSide, inRosterDept, myRosterDept } from "@/lib/approval";
 import { getCurrentUser } from "@/lib/auth";
 import { csvResponse } from "@/lib/csv";
 import { dayOffMap, loadDayOffs } from "@/lib/dayoff";
@@ -9,6 +9,7 @@ import { deptCells, effectiveMode, loadPairRoster, loadRoster, rosterCycle } fro
 import { activeStaff } from "@/lib/scope";
 import { bkkDateStr, eachDate, fmtDate, isoWeekday, WEEKDAY_TH } from "@/lib/time";
 import { rosterName } from "@/lib/util";
+import { loadPairWards, loadRosterWards, loadWards, wardsOfShift } from "@/lib/ward";
 
 /**
  * ดาวน์โหลดตารางเวรทั้งแผนก (รอบที่เลือก) เป็น CSV แบบตาราง: แถว = คน · คอลัมน์ = วันที่ · ช่อง = รหัสเวร
@@ -39,13 +40,25 @@ export async function GET(req: Request) {
   ).filter((x) => effectiveMode(x.e, x.noClock) !== "exempt");
 
   const ids = rows.map((x) => x.e.id);
-  const [roster, pairRoster, offRows] = await Promise.all([
+  const dualIds = rows.filter((x) => x.e.dualTeam).map((x) => x.e.id);
+  const nurse = deptSide(dept?.name) === "nurse";
+  const [roster, pairRoster, offRows, wardList, ownWards, pairWards] = await Promise.all([
     loadRoster(cyc.start, cyc.end, ids),
-    loadPairRoster(cyc.start, cyc.end, rows.filter((x) => x.e.dualTeam).map((x) => x.e.id)),
+    loadPairRoster(cyc.start, cyc.end, dualIds),
     loadDayOffs(cyc.start, cyc.end, ids),
+    nurse ? loadWards([deptId], me.branchId) : Promise.resolve([]),
+    nurse ? loadRosterWards(cyc.start, cyc.end, ids) : null,
+    nurse ? loadPairWards(cyc.start, cyc.end, dualIds) : null,
   ]);
   const offs = dayOffMap(offRows);
   const byId = new Map(allShifts.map((s) => [s.id, s]));
+  // วอร์ด: ต่อท้ายรหัสเวรเฉพาะวันที่ไม่ได้อยู่วอร์ดประจำ เช่น "D · Ward 3"
+  const wardById = new Map(wardList.map((w) => [w.id, w]));
+  const wardNote = (e: (typeof rows)[number]["e"], i: number, s: (typeof allShifts)[number]) => {
+    const home = e.wardId && wardById.get(e.wardId)?.active ? e.wardId : null;
+    const at = wardsOfShift(s, (e.departmentId === deptId ? ownWards : pairWards)?.get(e.id)?.get(dates[i]), home, wardById);
+    return at.some((w) => w.id !== home) ? ` · ${at.map((w) => w.name).join(" / ")}` : "";
+  };
   const holiday = new Map(hol.map((h) => [h.date, h.name]));
 
   // เฉพาะคนที่จัดเวรแล้ว (หรือขอหยุดดำ/เทา) ในรอบนี้ — กติกาเดียวกับหน้า "ตารางเวร"
@@ -58,7 +71,7 @@ export async function GET(req: Request) {
     const label = (s: { code: string | null; startTime: string; endTime: string }) => s.code || `${s.startTime}-${s.endTime}`;
     const out = cells.map((c, i) => {
       // คนทำ 2 ฝ่าย: เวรของอีกแผนกในวงเล็บ เช่น "Kn3 [N]" (ใช้ [ ] เพราะ Excel อ่าน (…) ของตัวเลขเป็นค่าติดลบ)
-      if (c.shift || c.other) return [c.shift && label(c.shift), c.other && `[${label(c.other)}]`].filter(Boolean).join(" ");
+      if (c.shift || c.other) return [c.shift && label(c.shift) + wardNote(e, i, c.shift), c.other && `[${label(c.other)}]`].filter(Boolean).join(" ");
       const k = off?.get(dates[i]);
       return k === "must" ? "หยุด (ดำ)" : k === "prefer" ? "หยุด (เทา)" : "หยุด";
     });

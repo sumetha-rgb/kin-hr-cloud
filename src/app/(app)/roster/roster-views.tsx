@@ -4,7 +4,9 @@ import type { Shift } from "@/db/schema";
 import { offBarTone, offChipTone, offTitle, offTone, shiftShort, shiftTone } from "@/lib/roster";
 import { fmtDate, isoWeekday, WEEKDAY_TH } from "@/lib/time";
 import { cn } from "@/lib/util";
-import { OtherShift, OwnShifts, type RosterRow } from "./roster-grid";
+import { formatWard, parseWard, resolveWard, shiftHalves, type WardLite } from "@/lib/ward-rules";
+import { CellWards, OtherShift, OwnShifts, type RosterRow } from "./roster-grid";
+import { WardChip } from "./ward-chip";
 import { ScrollSelected } from "./scroll-selected";
 import { ShownLi } from "./roster-people";
 
@@ -22,6 +24,7 @@ export function MyCalendar({
   hrefFor,
   legend = true,
   changed,
+  at,
 }: {
   dates: string[];
   shifts: Array<Shift | null>;
@@ -35,6 +38,8 @@ export function MyCalendar({
   legend?: boolean;
   /** วันที่เวรเปลี่ยน (จากแจ้งเตือน) → กรอบสีส้ม + เวรเดิม */
   changed?: Map<string, string>;
+  /** วอร์ดที่ต้องไปของแต่ละวัน (เฉพาะวันที่ไม่ใช่วอร์ดประจำ) */
+  at?: WardLite[][];
 }) {
   const lead = dates.length ? isoWeekday(dates[0]) - 1 : 0;
   const used = [...new Map([...shifts, ...(extra ?? [])].filter((s): s is Shift => !!s).map((s) => [s.id, s])).values()].sort((a, b) => a.startTime.localeCompare(b.startTime));
@@ -79,6 +84,7 @@ export function MyCalendar({
                   {shiftShort(s)}
                 </span>
               ))}
+              {!!at?.[i]?.length && at[i].map((w) => <WardChip key={w.id} ward={w} short className="w-full px-0.5 text-[10px]" />)}
               {!day.length && <span className="text-[11px] text-stone-300">หยุด</span>}
               {chg !== undefined && <span className="w-full truncate text-[9.5px] leading-tight text-amber-700">{chg.split(" · ")[0] || "เปลี่ยน"}</span>}
             </Link>
@@ -159,6 +165,9 @@ function NameGrid({ people, i, meId }: { people: RosterRow[]; i: number; meId?: 
         return (
           <li key={p.id} className={cn("flex items-baseline gap-2 py-1 text-[13px] leading-snug", p.id === meId ? "font-semibold text-brand-900" : "text-stone-700")}>
             <span className="min-w-0 break-words">{p.id === meId ? `${p.name} · คุณ` : p.name}</span>
+            {(p.cells[i]?.wards ?? []).map((w) => (
+              <WardChip key={w.id} ward={w} className="shrink-0 self-center text-[11px]" />
+            ))}
             {other &&
               (p.id === meId ? (
                 <span className={cn("shrink-0 rounded-md px-1.5 text-[11px] font-semibold", shiftTone(other))}>{shiftShort(other)}</span>
@@ -255,12 +264,67 @@ export function DayList({ rows, dates, date, holiday, meId }: { rows: RosterRow[
 }
 
 /** จัดเวรทีละวัน (มือถือ) — เลือกเวรของแต่ละคนในวันนั้น */
-export function DayEditor({ rows, dates, date, shifts }: { rows: RosterRow[]; dates: string[]; date: string; shifts: Shift[] }) {
+export function DayEditor({ rows, dates, date, shifts, wards = [], wardsHref }: { rows: RosterRow[]; dates: string[]; date: string; shifts: Shift[]; wards?: WardLite[]; wardsHref?: string }) {
   const i = dates.indexOf(date);
+  const live = wards.filter((w) => w.active);
+  if (!live.length) return <DayEditorList rows={rows} i={i} date={date} shifts={shifts} wards={[]} />;
+  // แยกวอร์ด: จำนวนคนต่อกะนับจากเวรที่บันทึกแล้ว
+  const count = (id: number, h: "d" | "n") =>
+    rows.filter((r) => {
+      const c = r.cells[i];
+      return c.shift && !c.leave?.full && resolveWard(c.ward, r.home ?? null, shiftHalves(c.shift))[h] === id;
+    }).length;
+  const rest = rows.filter((r) => !r.home);
+  return (
+    <div className="space-y-4">
+      {live.map((w) => (
+        <section key={w.id}>
+          <div className="mb-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 px-1 text-sm">
+            <WardChip ward={w} className="px-2.5 py-0.5 text-[15px]" />
+            {(
+              [
+                ["เช้า", count(w.id, "d"), w.minDay],
+                ["ดึก", count(w.id, "n"), w.minNight],
+              ] as const
+            ).map(([t, n, m]) => (
+              <span key={t} className={cn("tabular-nums", n < m ? "font-semibold text-rose-700" : "text-stone-700")}>
+                {t} {n}
+                {m > 0 && `/${m}`}
+                {n < m && ` ขาด ${m - n}`}
+              </span>
+            ))}
+          </div>
+          {rows.some((r) => r.home === w.id) ? (
+            <DayEditorList rows={rows.filter((r) => r.home === w.id)} i={i} date={date} shifts={shifts} wards={live} />
+          ) : (
+            <p className="px-1 text-sm text-stone-500">ยังไม่มีคนประจำวอร์ดนี้</p>
+          )}
+        </section>
+      ))}
+      {rest.length > 0 && (
+        <section>
+          <p className="mb-1.5 px-1 text-[15px] font-medium text-brand-900">ไม่ประจำวอร์ด</p>
+          <DayEditorList rows={rest} i={i} date={date} shifts={shifts} wards={live} />
+        </section>
+      )}
+      {wardsHref && (
+        <Link href={wardsHref} className="inline-block px-1 text-sm font-medium text-brand-700 underline underline-offset-4">
+          ตั้งวอร์ดและคนประจำ
+        </Link>
+      )}
+    </div>
+  );
+}
+
+function DayEditorList({ rows, i, date, shifts, wards }: { rows: RosterRow[]; i: number; date: string; shifts: Shift[]; wards: WardLite[] }) {
   return (
     <ul className="divide-y divide-brand-100 rounded-2xl border border-brand-200/80 bg-white shadow-card">
       {rows.map((r) => {
         const c = r.cells[i];
+        const mine = wards.filter((w) => w.branchId === r.branch);
+        const home = mine.find((w) => w.id === r.home);
+        const saved = parseWard(c.ward);
+        const nameOf = (id: number | null) => wards.find((w) => w.id === id)?.name ?? home?.name ?? "วอร์ดเดิม";
         return (
           <ShownLi key={r.id} id={r.id} className="flex items-center gap-3 px-3 py-2">
             <input type="hidden" name={r.pair ? "pemp" : "emp"} value={r.id} />
@@ -273,13 +337,15 @@ export function DayEditor({ rows, dates, date, shifts }: { rows: RosterRow[]; da
                   {c.off === "must" ? "ขอหยุด · ดำ" : "ขอหยุด · เทา (สลับได้)"}
                 </span>
               )}
+              {c.leave && <span className="mt-0.5 block text-xs font-medium text-rose-700">อนุมัติลาแล้ว: {c.leave.name}{c.leave.full ? "" : " (บางช่วง)"}</span>}
             </span>
+            <span className="flex w-[9.5rem] shrink-0 flex-col gap-1.5">
             <select
               name={`${r.pair ? "pc" : "c"}_${r.id}_${date}`}
               defaultValue={c.value}
               aria-label={`เวรของ ${r.name}`}
               className={cn(
-                "w-[9.5rem] shrink-0 cursor-pointer rounded-xl border-0 py-2 pl-2.5 text-[13px] font-semibold",
+                "w-full cursor-pointer rounded-xl border-0 py-2 pl-2.5 text-[13px] font-semibold",
                 shiftTone(c.shift),
                 c.assigned && "ring-1 ring-brand-500",
               )}
@@ -292,6 +358,21 @@ export function DayEditor({ rows, dates, date, shifts }: { rows: RosterRow[]; da
               ))}
               {!r.pair && <option value="off">หยุด</option>}
             </select>
+            {mine.length > 0 && (
+              <select name={`${r.pair ? "pcw" : "cw"}_${r.id}_${date}`} defaultValue={c.ward ?? ""} aria-label={`วอร์ดของ ${r.name}`} className="w-full cursor-pointer rounded-xl border border-brand-200 bg-white py-1.5 pl-2.5 text-[13px]">
+                <option value="">{home ? `${home.name} (ประจำ)` : "เลือกวอร์ด"}</option>
+                {mine
+                  .filter((w) => w.id !== r.home)
+                  .map((w) => (
+                    <option key={w.id} value={w.id}>
+                      {w.name}
+                    </option>
+                  ))}
+                {/* เช้า/ดึกคนละวอร์ด (ตั้งจากมุมมองตาราง) หรือวอร์ดที่เลิกใช้: คงค่าเดิมไว้ */}
+                {(saved.n || (saved.d && !mine.some((w) => w.id === saved.d))) && <option value={formatWard(saved.d, saved.n)}>{saved.n ? `เช้า ${nameOf(saved.d)} ดึก ${nameOf(saved.n)}` : "วอร์ดเดิม"}</option>}
+              </select>
+            )}
+            </span>
           </ShownLi>
         );
       })}
@@ -359,6 +440,7 @@ export function WeekGrid({
                     !c.other && <span className="block py-1 text-center text-[10px] text-stone-300">-</span>
                   )}
                   {c.other && (r.id !== meId || c.off) && <OtherShift s={c.other} className="mt-0.5 py-0.5 text-[10px]" />}
+                  {!!c.at?.length && <CellWards at={c.at} />}
                 </td>
               ))}
             </tr>

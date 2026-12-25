@@ -127,6 +127,32 @@ export const positions = pgTable("positions", {
   createdAt: createdAt(),
 });
 
+/**
+ * วอร์ดของแผนกการพยาบาล (แยกตามสาขา) — ใช้จัดเวรแยกวอร์ด: คนประจำวอร์ด (employees.ward_id) + คนที่ไปลงเฉพาะวัน (shift_assignments.ward_id)
+ * min_day/min_night = จำนวนคนขั้นต่ำต่อกะ (0 = ไม่เตือน) · active=false = เลิกใช้แล้ว แต่ยังเก็บชื่อไว้ให้เวรเก่า
+ */
+export const wards = pgTable(
+  "wards",
+  {
+    id: serial("id").primaryKey(),
+    branchId: integer("branch_id")
+      .notNull()
+      .references(() => branches.id, { onDelete: "cascade" }),
+    departmentId: integer("department_id")
+      .notNull()
+      .references(() => departments.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    color: text("color").notNull(), // "#e06666"
+    patients: integer("patients"), // จำนวนคนไข้ (หัวหน้าใส่เอง · ว่าง = ไม่แสดง)
+    minDay: integer("min_day").notNull().default(0),
+    minNight: integer("min_night").notNull().default(0),
+    sort: integer("sort").notNull().default(0),
+    active: boolean("active").notNull().default(true),
+    createdAt: createdAt(),
+  },
+  (t) => [index("wards_scope_idx").on(t.branchId, t.departmentId)],
+);
+
 /** กะการทำงาน: workDays = "1,2,3,4,5" (1=จันทร์ ... 7=อาทิตย์) */
 export const shifts = pgTable("shifts", {
   id: serial("id").primaryKey(),
@@ -205,6 +231,10 @@ export const employees = pgTable(
     isTest: boolean("is_test").notNull().default(false),
     // ทำงานได้ทั้ง 2 ฝ่าย (การพยาบาล + ทีมฟื้นฟู/วิชาชีพ): อยู่ในตารางเวรของทั้งสองแผนก · KIN Care เปิดสิทธิ์ลงข้อมูลทั้งสองฝ่าย (21 ธ.ค. 2569)
     dualTeam: boolean("dual_team").notNull().default(false),
+    // วอร์ดประจำ (แผนกการพยาบาล) · ว่าง = ไม่ประจำวอร์ด เช่น Part Time ที่เลือกวอร์ดเป็นรายวัน
+    wardId: integer("ward_id").references((): AnyPgColumn => wards.id, { onDelete: "set null" }),
+    // หัวหน้าวอร์ด (IC) — แสดงป้ายในตารางเวรเท่านั้น ไม่เกี่ยวกับสายการอนุมัติ
+    wardLead: boolean("ward_lead").notNull().default(false),
     bankName: text("bank_name"),
     bankAccount: text("bank_account"),
     allowRemoteCheckin: boolean("allow_remote_checkin").notNull().default(false),
@@ -805,6 +835,10 @@ export const shiftAssignments = pgTable(
       .references(() => employees.id, { onDelete: "cascade" }),
     date: date("date").notNull(),
     shiftId: integer("shift_id").references(() => shifts.id, { onDelete: "set null" }),
+    // วอร์ดที่ไปลงเฉพาะวันนี้ · ว่าง = วอร์ดประจำของพนักงาน
+    wardId: integer("ward_id").references(() => wards.id, { onDelete: "set null" }),
+    // เฉพาะเวร 24 ชม. (D+N) ที่ช่วงดึกอยู่คนละวอร์ดกับช่วงเช้า · ว่าง = วอร์ดเดียวกับช่วงเช้า
+    nightWardId: integer("night_ward_id").references(() => wards.id, { onDelete: "set null" }),
     updatedBy: integer("updated_by").references(() => users.id, { onDelete: "set null" }),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
@@ -826,6 +860,9 @@ export const pairShiftAssignments = pgTable(
     shiftId: integer("shift_id")
       .notNull()
       .references(() => shifts.id, { onDelete: "cascade" }),
+    // วอร์ดที่ไปลง (ความหมายเดียวกับ shift_assignments)
+    wardId: integer("ward_id").references(() => wards.id, { onDelete: "set null" }),
+    nightWardId: integer("night_ward_id").references(() => wards.id, { onDelete: "set null" }),
     updatedBy: integer("updated_by").references(() => users.id, { onDelete: "set null" }),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },

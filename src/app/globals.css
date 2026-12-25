@@ -278,6 +278,30 @@ body {
   }
 }
 
+/* ตารางจัดเวร: ลากเวรไปวางช่องอื่น */
+.roster-dragging,
+.roster-dragging * {
+  cursor: grabbing !important;
+  user-select: none;
+}
+.roster-drop {
+  outline: 3px solid #0f766e;
+  outline-offset: 1px;
+}
+.roster-ghost {
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: 60;
+  pointer-events: none;
+  border-radius: 12px;
+  background: #2c1e0f;
+  color: #fff;
+  padding: 6px 12px;
+  font-size: 14px;
+  font-weight: 500;
+}
+
 /* พิมพ์: ระยะขอบ 0 = เบราว์เซอร์ไม่ใส่วันที่/ชื่อหน้า/ลิงก์ที่หัว-ท้ายกระดาษ แล้วเว้นขอบเองในเนื้อหา */
 @page {
   size: A4;
