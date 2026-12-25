@@ -5,7 +5,7 @@ import { db } from "@/db";
 import { branches, departments, employees, holidays, positions, shiftSwaps, shifts } from "@/db/schema";
 import { FilterBar, FilterSelect, StepNav } from "@/components/filter-bar";
 import { SubmitButton } from "@/components/submit-button";
-import { Badge, Flash, Input, PageHeader, SectionHeader, Tabs } from "@/components/ui";
+import { Badge, Flash, Input, LinkButton, PageHeader, SectionHeader, Tabs } from "@/components/ui";
 import { approversOf, deptSide, inRosterDept, rosterGrantDepts, rosterTeamOf } from "@/lib/approval";
 import { isHR, requireUser } from "@/lib/auth";
 import { deptCells, effectiveMode, loadPairRoster, loadRoster, MODE_LABEL, rosterCycle, shiftShort, shiftTone } from "@/lib/roster";
@@ -198,7 +198,17 @@ export default async function RosterPage({
 
   return (
     <>
-      <PageHeader title="จัดตารางเวร" subtitle="จัดเวรรอบ 26 – 25 · ระบบนับขาดและสายเฉพาะวันที่มีเวร วันที่ไม่ได้จัดถือว่าหยุด" />
+      <PageHeader
+        title="จัดตารางเวร"
+        subtitle="จัดเวรรอบ 26 – 25 · ระบบนับขาดและสายเฉพาะวันที่มีเวร วันที่ไม่ได้จัดถือว่าหยุด"
+        actions={
+          nurseDept && setScope ? (
+            <LinkButton href={`/roster/sheet?dept=${setScope.deptId}&branch=${setScope.branchId}&ym=${cyc.ym}`} variant="secondary">
+              <Icon name="refresh" className="size-4" /> อัพเดทตามชีต
+            </LinkButton>
+          ) : undefined
+        }
+      />
       <p className="-mt-3 mb-4 text-sm">
         <Link href="/help/video?v=roster-head" className="inline-flex items-center gap-1.5 font-medium text-brand-700 underline-offset-4 hover:underline">
           <Icon name="play" className="size-4" /> ดูคลิปสอนจัดตารางเวร (สำหรับหัวหน้า)

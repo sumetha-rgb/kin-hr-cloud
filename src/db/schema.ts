@@ -14,6 +14,7 @@ import {
   uniqueIndex,
   index,
   type AnyPgColumn,
+  primaryKey,
 } from "drizzle-orm/pg-core";
 import type { OtDetail } from "../lib/ot";
 
@@ -151,6 +152,27 @@ export const wards = pgTable(
     createdAt: createdAt(),
   },
   (t) => [index("wards_scope_idx").on(t.branchId, t.departmentId)],
+);
+
+/**
+ * ลิงก์ชีตตารางเวรของแผนก (แยกตามสาขา) — ปุ่ม "อัพเดทตามชีต" ในหน้าจัดเวรอ่านจากชีตนี้ (อ่านอย่างเดียว ดู lib/nurse-sheet)
+ * names = คนที่เลือกจับคู่เอง: ชื่อในชีต → id พนักงาน (0 = ข้ามแถวนี้)
+ */
+export const rosterSheets = pgTable(
+  "roster_sheets",
+  {
+    branchId: integer("branch_id")
+      .notNull()
+      .references(() => branches.id, { onDelete: "cascade" }),
+    departmentId: integer("department_id")
+      .notNull()
+      .references(() => departments.id, { onDelete: "cascade" }),
+    sheetId: text("sheet_id").notNull(),
+    names: jsonb("names").$type<Record<string, number>>().notNull().default({}),
+    syncedAt: timestamp("synced_at", { withTimezone: true }), // กดอัพเดทจากชีตล่าสุดเมื่อ
+    createdAt: createdAt(),
+  },
+  (t) => [primaryKey({ columns: [t.branchId, t.departmentId] })],
 );
 
 /** กะการทำงาน: workDays = "1,2,3,4,5" (1=จันทร์ ... 7=อาทิตย์) */

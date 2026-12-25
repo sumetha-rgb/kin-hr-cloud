@@ -3,7 +3,7 @@
 import { and, eq, gte, inArray, lte, sql } from "drizzle-orm";
 import { redirect } from "next/navigation";
 import { db } from "@/db";
-import { dayOffRequests, departments, employees, pairShiftAssignments, shiftAssignments, shiftSwaps, wards } from "@/db/schema";
+import { dayOffRequests, departments, employees, pairShiftAssignments, rosterSheets, shiftAssignments, shiftSwaps, wards } from "@/db/schema";
 import { dayOffDeadline, dayOffDeadlineInfo, dayOffQuota, dayOffTeam, loadDayOffs, maxOffPerDay, type DayOffKind } from "@/lib/dayoff";
 import { approversOf, deptSide, rosterTeamOf } from "@/lib/approval";
 import { audit } from "@/lib/audit";
@@ -13,7 +13,8 @@ import { effectiveShiftId, loadPairRoster, loadRoster, rosterCycle, shiftsById, 
 import { bkkDateStr, eachDate, fmtDate, fmtMonth } from "@/lib/time";
 import type { Shift } from "@/db/schema";
 import { fullName, withMsg } from "@/lib/util";
-import { loadPairWards, loadRosterWards, type WardMap } from "@/lib/ward";
+import { nameKey, SheetError, sheetIdOf, sheetTabs } from "@/lib/nurse-sheet";
+import { loadPairWards, loadRosterWards, wardScopes, type WardMap } from "@/lib/ward";
 import { carryWard, parseWard, resolveWard, shiftHalves, WARD_RE } from "@/lib/ward-rules";
 
 const back = (fd: FormData, def: string) => String(fd.get("back") || def);
@@ -256,9 +257,10 @@ async function saveRosterDelta(fd: FormData) {
   const [{ emps, before, byId }, ownWards, pairWards] = await Promise.all([loadBefore(start, end, ownIds, pairIds), loadRosterWards(start, end, ownIds), loadPairWards(start, end, pairIds)]);
   const clear = cells.filter((c) => c.v === "");
   const set = cells.filter((c) => c.v === "off" || (c.v !== "" && byId.has(Number(c.v))));
-  for (const c of clear) {
-    const t = c.pair ? pairShiftAssignments : shiftAssignments;
-    await db.delete(t).where(and(eq(t.employeeId, c.employeeId), eq(t.date, c.date)));
+  for (const pair of [false, true]) {
+    const t = pair ? pairShiftAssignments : shiftAssignments;
+    const gone = clear.filter((c) => c.pair === pair);
+    if (gone.length) await db.delete(t).where(sql`(${t.employeeId}, ${t.date}) in (${sql.join(gone.map((c) => sql`(${c.employeeId}::int, ${c.date}::date)`), sql`, `)})`);
   }
   // ช่องที่ไม่ได้ส่งวอร์ดมา: เปลี่ยนแค่เวร ไม่แตะวอร์ดที่บันทึกไว้
   for (const withWard of [true, false]) {
@@ -300,6 +302,81 @@ async function saveRosterDelta(fd: FormData) {
       ok: `บันทึกตารางเวรแล้ว (แก้ ${cells.length} ช่อง${offs.length ? ` · วันหยุดดำ/เทา ${offs.length} ช่อง` : ""})${notified || offNotified ? ` · แจ้งพนักงาน ${Math.max(notified, offNotified)} คน` : ""}`,
     }),
   );
+}
+
+/* ------------------------------ อัพเดทตามชีต ------------------------------ */
+/** แผนก-สาขาที่กำลังอัพเดท (สิทธิ์เดียวกับการตั้งวอร์ด) */
+async function sheetScope(fd: FormData) {
+  const u = await requireUser();
+  const deptId = Number(fd.get("dept"));
+  const branchId = Number(fd.get("branch"));
+  if (!(await wardScopes(u)).some((s) => s.deptId === deptId && s.branchId === branchId)) return fail("/roster", "คุณไม่มีสิทธิ์จัดเวรของแผนกหรือสาขานี้");
+  const ym = /^\d{4}-\d{2}$/.test(String(fd.get("ym"))) ? String(fd.get("ym")) : "";
+  const where = and(eq(rosterSheets.branchId, branchId), eq(rosterSheets.departmentId, deptId));
+  return { u, deptId, branchId, where, P: `/roster/sheet?dept=${deptId}&branch=${branchId}&ym=${ym}${fd.get("all") ? "&all=1" : ""}`, R: `/roster?dept=${deptId}&ym=${ym}${isHR(u) ? `&branch=${branchId}` : ""}` };
+}
+
+/** ตั้ง/เปลี่ยนลิงก์ชีตตารางเวร (ตรวจว่าเปิดได้ก่อนบันทึก) */
+export async function saveRosterSheet(fd: FormData) {
+  const { u, deptId, branchId, P } = await sheetScope(fd);
+  const id = sheetIdOf(String(fd.get("url") ?? ""));
+  if (!id) return fail(P, "วางลิงก์ Google Sheet ทั้งลิงก์ (ขึ้นต้นด้วย https://docs.google.com/spreadsheets/)");
+  try {
+    if (!(await sheetTabs(id)).length) throw new SheetError("อ่านรายชื่อแท็บในชีตไม่ได้");
+  } catch (e) {
+    if (e instanceof SheetError) return fail(P, e.message);
+    throw e;
+  }
+  await db.insert(rosterSheets).values({ branchId, departmentId: deptId, sheetId: id }).onConflictDoUpdate({ target: [rosterSheets.branchId, rosterSheets.departmentId], set: { sheetId: id } });
+  await audit(u.id, "update", "roster_sheet", undefined, { branchId, deptId });
+  redirect(withMsg(P, { ok: "บันทึกลิงก์ชีตแล้ว" }));
+}
+
+/** จำว่าชื่อในชีตคือพนักงานคนไหน: n_<i> = ชื่อในชีต · e_<i> = id พนักงาน (0 = ข้าม · ว่าง = ยังไม่เลือก) */
+export async function saveSheetNames(fd: FormData) {
+  const { where, P } = await sheetScope(fd);
+  const [row] = await db.select().from(rosterSheets).where(where);
+  if (!row) return fail(P, "ยังไม่ได้ตั้งลิงก์ชีต");
+  const names = { ...row.names };
+  for (const [k, v] of fd.entries()) {
+    const m = /^n_(\d+)$/.exec(k);
+    const to = m ? String(fd.get(`e_${m[1]}`) ?? "") : "";
+    if (m && /^\d+$/.test(to) && typeof v === "string") names[nameKey(v)] = Number(to);
+  }
+  if (Object.keys(names).length > 500) return fail(P, "จับคู่ไว้มากเกินไป");
+  await db.update(rosterSheets).set({ names }).where(where);
+  redirect(withMsg(P, { ok: "จำชื่อที่เลือกไว้แล้ว" }));
+}
+
+/** ล้างการจับคู่ชื่อหนึ่งแถว */
+export async function clearSheetName(fd: FormData) {
+  const { where, P } = await sheetScope(fd);
+  const [row] = await db.select().from(rosterSheets).where(where);
+  if (row) {
+    const { [nameKey(String(fd.get("name") ?? ""))]: _gone, ...names } = row.names;
+    await db.update(rosterSheets).set({ names }).where(where);
+  }
+  redirect(P);
+}
+
+/** บันทึกเวรตามชีตของคนที่ติ๊ก: emp = id · c_<id> = "2027-01-03=4@5-3,…" (วันที่=กะ@วอร์ด) · pair = คนที่มาช่วยจากอีกฝ่าย */
+export async function applyRosterSheet(fd: FormData) {
+  const { where, P, R } = await sheetScope(fd);
+  const out = new FormData();
+  out.set("back", R);
+  const pair = new Set(fd.getAll("pair").map(String));
+  for (const id of fd.getAll("emp").map(String)) {
+    if (!/^\d+$/.test(id)) continue;
+    for (const part of String(fd.get(`c_${id}`) ?? "").split(",")) {
+      const m = /^(\d{4}-\d{2}-\d{2})=(\d+|off|)@([\d-]*)$/.exec(part);
+      if (!m) continue;
+      out.set(`${pair.has(id) ? "px" : "x"}_${id}_${m[1]}`, m[2]);
+      out.set(`w_${id}_${m[1]}`, m[3]);
+    }
+  }
+  if (![...out.keys()].some((k) => /^p?x_/.test(k))) return fail(P, "ติ๊กเลือกคนที่จะอัพเดทก่อน");
+  await db.update(rosterSheets).set({ syncedAt: new Date() }).where(where);
+  return saveRosterDelta(out);
 }
 
 /**

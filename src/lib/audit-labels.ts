@@ -76,6 +76,7 @@ export const AUDIT_ENTITY: Record<string, string> = {
   license: "ใบอนุญาต/ใบรับรอง",
   certificate: "หนังสือรับรอง",
   roster: "ตารางเวร",
+  roster_sheet: "ลิงก์ชีตตารางเวร",
   ward: "วอร์ด",
   shift_swap: "แลกเวร",
   acting_approver: "ผู้อนุมัติแทน",
