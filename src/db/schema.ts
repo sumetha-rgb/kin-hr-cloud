@@ -3,6 +3,7 @@ import {
   boolean,
   date,
   doublePrecision,
+  foreignKey,
   integer,
   jsonb,
   numeric,
@@ -174,6 +175,35 @@ export const rosterSheets = pgTable(
     createdAt: createdAt(),
   },
   (t) => [primaryKey({ columns: [t.branchId, t.departmentId] })],
+);
+
+/** เวรก่อนแก้ของคนที่ยังไม่ได้แจ้ง: id พนักงาน → pair = เวรที่ทำให้อีกฝ่าย · d = วันที่ → [เวร, วอร์ด] ("" = ไม่มีแถว · "off" · id กะ) */
+export type SheetPending = Record<string, { pair: boolean; d: Record<string, [string, string]> }>;
+/** สรุปการตามชีตครั้งล่าสุด · held = ช่องที่ไม่เปลี่ยนให้เพราะชนใบลาที่อนุมัติแล้ว */
+export type SheetAutoResult = { ok: boolean; text: string; held?: Array<{ name: string; date: string; leave: string }> };
+/**
+ * เวรเปลี่ยนตามชีตเอง: Apps Script เรียก /api/roster-sheet เมื่อชีตเปลี่ยน (ดู lib/nurse-sheet-auto)
+ * key_hash = sha256 ของรหัสในสคริปต์ · seen = เวรในชีตที่ทำตามแล้ว (id พนักงาน → วันที่ → "เวร@วอร์ด") ใช้หาช่องที่ชีตเพิ่งเปลี่ยน
+ * pending = รอแจ้งพนักงานครั้งเดียวหลังหยุดแก้ชีต
+ */
+export const rosterSheetAuto = pgTable(
+  "roster_sheet_auto",
+  {
+    branchId: integer("branch_id").notNull(),
+    departmentId: integer("department_id").notNull(),
+    isOn: boolean("is_on").notNull().default(true),
+    keyHash: text("key_hash").notNull().unique(),
+    seen: jsonb("seen").$type<Record<string, Record<string, string>>>().notNull().default({}),
+    pending: jsonb("pending").$type<SheetPending>().notNull().default({}),
+    runningAt: timestamp("running_at", { withTimezone: true }), // กำลังทำอยู่ (กันทำซ้อนกัน)
+    lastAt: timestamp("last_at", { withTimezone: true }),
+    lastResult: jsonb("last_result").$type<SheetAutoResult>(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.branchId, t.departmentId] }),
+    foreignKey({ columns: [t.branchId, t.departmentId], foreignColumns: [rosterSheets.branchId, rosterSheets.departmentId] }).onDelete("cascade"),
+  ],
 );
 
 /** กะการทำงาน: workDays = "1,2,3,4,5" (1=จันทร์ ... 7=อาทิตย์) */

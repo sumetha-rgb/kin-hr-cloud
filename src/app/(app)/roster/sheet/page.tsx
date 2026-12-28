@@ -9,12 +9,14 @@ import { db } from "@/db";
 import { rosterSheets } from "@/db/schema";
 import { isHR, requireUser } from "@/lib/auth";
 import { SheetError, sheetUrl } from "@/lib/nurse-sheet";
+import { sheetAutoOf } from "@/lib/nurse-sheet-auto";
 import { sheetPlan, type PersonPlan, type SheetPlan } from "@/lib/nurse-sheet-plan";
 import { rosterCycle, shiftsById, shiftShort } from "@/lib/roster";
 import { bkkDateStr, fmtDate, fmtDateTime, fmtMonth } from "@/lib/time";
 import { loadWards, wardScopes } from "@/lib/ward";
 import { parseWard } from "@/lib/ward-rules";
-import { applyRosterSheet, clearSheetName, saveRosterSheet, saveSheetNames } from "../actions";
+import { applyRosterSheet, clearSheetName, endSheetAuto, saveRosterSheet, saveSheetNames } from "../actions";
+import { SheetAutoStart } from "./auto-start";
 
 export const metadata = { title: "อัพเดทเวรตามชีต" };
 export const maxDuration = 60;
@@ -34,10 +36,11 @@ export default async function RosterSheetPage({ searchParams }: { searchParams: 
   const running = cyc.start < today && today <= cyc.end;
   const all = !running || sp.all === "1";
   const from = all ? cyc.start : today;
-  const [[link], wards, byId] = await Promise.all([
+  const [[link], wards, byId, auto] = await Promise.all([
     db.select().from(rosterSheets).where(and(eq(rosterSheets.branchId, scope.branchId), eq(rosterSheets.departmentId, scope.deptId))),
     loadWards([scope.deptId], scope.branchId),
     shiftsById(),
+    sheetAutoOf(scope.branchId, scope.deptId),
   ]);
   let plan: SheetPlan | null = null, problem = "";
   if (link)
@@ -113,6 +116,37 @@ export default async function RosterSheetPage({ searchParams }: { searchParams: 
                 ]}
               />
             </div>
+          )}
+
+          {auto !== undefined && (
+            <section className={`${card} mb-4`}>
+              <h2 className="font-semibold text-brand-900">{auto ? "เวรเปลี่ยนตามชีตเองอยู่" : "ให้เวรเปลี่ยนตามชีตเอง"}</h2>
+              {auto ? (
+                <>
+                  <p className="mt-1 max-w-[70ch] text-sm text-stone-600">หยุดแก้ชีต 10–15 นาที เวรจะเปลี่ยนตามตั้งแต่วันนี้เป็นต้นไป และแจ้งเฉพาะพนักงานที่เวรเปลี่ยน</p>
+                  <p className={`mt-2 text-sm ${auto.lastResult && !auto.lastResult.ok ? "font-medium text-amber-800" : "text-brand-900"}`}>
+                    {auto.lastAt && auto.lastResult ? `${fmtDateTime(auto.lastAt)} · ${auto.lastResult.text}` : "ยังไม่ได้รับแจ้งจากชีต ตรวจว่าวางโค้ดและกดเรียกใช้ kinSetup แล้ว"}
+                  </p>
+                  {!!auto.lastResult?.held?.length && (
+                    <ul className="mt-2 space-y-1 text-sm text-amber-800">
+                      {auto.lastResult.held.map((h) => (
+                        <li key={`${h.name}${h.date}`}>
+                          ไม่ได้เปลี่ยน: {h.name} {fmtDate(h.date)} อนุมัติลาแล้ว ({h.leave})
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                  <form action={endSheetAuto} className="mt-3">
+                    {ids}
+                    <SubmitButton variant="secondary" confirm={"หยุดตามชีตเอง?\nเวรที่เปลี่ยนไปแล้วยังอยู่ ต่อไปต้องกดอัพเดทเอง"}>
+                      หยุดตามชีตเอง
+                    </SubmitButton>
+                  </form>
+                </>
+              ) : (
+                <SheetAutoStart ids={ids} left={cells} />
+              )}
+            </section>
           )}
 
           {problem && (
@@ -224,7 +258,7 @@ export default async function RosterSheetPage({ searchParams }: { searchParams: 
                 <li>X, Off, Vac, กิจ, Sick และ C (ยกเลิกเวร) = ไม่มีเวร · ใบลายังต้องส่งในระบบตามปกติ</li>
                 <li>Ds / Ns (Stand by) และ Dh (F/U นอกเวร) ยังไม่ลงในระบบ</li>
                 <li>สีช่อง = ไปช่วยวอร์ดไหน ไม่มีสี = วอร์ดของกลุ่มนั้น</li>
-                <li>ระบบไม่ดึงเอง ต้องกดปุ่มทุกครั้งที่ชีตเปลี่ยน{plan && plan.short > 0 ? ` · ชีตรอบนี้มีกะที่ยังหาคนไม่ได้ (แถว “ขาด”) ${plan.short} กะ` : ""}</li>
+                <li>{auto ? "เวรเปลี่ยนตามชีตเองหลังหยุดแก้ 10–15 นาที ตั้งแต่วันนี้เป็นต้นไป" : "ระบบไม่ดึงเอง ต้องกดปุ่มทุกครั้งที่ชีตเปลี่ยน"}{plan && plan.short > 0 ? ` · ชีตรอบนี้มีกะที่ยังหาคนไม่ได้ (แถว “ขาด”) ${plan.short} กะ` : ""}</li>
               </ul>
               {plan && plan.skipped.length > 0 && (
                 <div>

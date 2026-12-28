@@ -11,7 +11,7 @@ import { loadLeaveDays, loadPairWards, loadRosterWards, loadWards } from "./ward
 import { packWard, resolveWard, shiftHalves, type Halves } from "./ward-rules";
 
 export type SheetChange = { date: string; /** ค่าเดิม/ใหม่: "" ไม่มีเวร · "off" หยุด · id กะ */ was: string; now: string; wasW: string; nowW: string; leave?: string };
-export type PersonPlan = { id: number; name: string; sheetName: string; pair: boolean; home: number | null; changes: SheetChange[]; unknown: string[] };
+export type PersonPlan = { id: number; name: string; sheetName: string; pair: boolean; home: number | null; changes: SheetChange[]; unknown: string[]; /** เวรในชีตทุกวันที่อ่านได้: วันที่ → "เวร@วอร์ด" */ sheet: Record<string, string> };
 export type SheetPlan = {
   tab: string;
   people: PersonPlan[];
@@ -22,6 +22,8 @@ export type SheetPlan = {
   skipped: string[];
   short: number;
   staff: Array<{ id: number; name: string }>;
+  /** เวรในชีตของทุกคนที่จับคู่แล้ว (รวมคนที่ตรงกันแล้ว) */
+  sheet: Array<{ id: number; v: Record<string, string> }>;
 };
 
 /** เทียบเวรในชีตกับเวรในระบบของแผนก-สาขานี้ ตั้งแต่ from ถึงสิ้นรอบ (ยังไม่บันทึกอะไร) */
@@ -77,6 +79,7 @@ export async function sheetPlan(o: { sheetId: string; names: Record<string, numb
     const none = !isPair && e.attendanceMode === "shift" ? "off" : "";
     const changes: SheetChange[] = [];
     const unknown: string[] = [];
+    const sheet: Record<string, string> = {};
     dates.forEach((date, i) => {
       if (date < o.from) return;
       const c = m.person.days[i];
@@ -87,6 +90,7 @@ export async function sheetPlan(o: { sheetId: string; names: Record<string, numb
       const has = cur?.has(date);
       const was = !has ? "" : cur!.get(date) === null ? "off" : String(cur!.get(date));
       const nowW = c.day || c.night ? packWard({ d: c.dw ?? home, n: c.nw ?? home ?? c.dw }, home, h) : "";
+      sheet[date] = `${now}@${nowW}`;
       const old = byId.get(Number(was));
       const wasW = old ? packWard(resolveWard(curW?.get(date), home, shiftHalves(old)), home, shiftHalves(old)) : "";
       const idle = (v: string) => v === "off" || (v === "" && none === "");
@@ -94,7 +98,7 @@ export async function sheetPlan(o: { sheetId: string; names: Record<string, numb
       const leave = c.day || c.night ? leaves.get(m.id)?.get(date) : undefined;
       changes.push({ date, was, now, wasW, nowW, ...(leave?.full ? { leave: leave.name } : {}) });
     });
-    return { id: m.id, name: rosterName(e), sheetName: m.person.name, pair: isPair, home, changes, unknown };
+    return { id: m.id, name: rosterName(e), sheetName: m.person.name, pair: isPair, home, changes, unknown, sheet };
   });
 
   const known = new Set(staff.map((s) => s.id));
@@ -111,6 +115,7 @@ export async function sheetPlan(o: { sheetId: string; names: Record<string, numb
       }),
     skipped: matches.filter((m) => m.skip).map((m) => m.person.name),
     short,
+    sheet: plans.map((p) => ({ id: p.id, v: p.sheet })),
     staff: staffRows
       .filter(({ e }) => !hit.some((m) => m.id === e.id))
       .map(({ e }) => ({ id: e.id, name: rosterName(e) }))
