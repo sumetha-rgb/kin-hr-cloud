@@ -4,11 +4,13 @@ import { db } from "@/db";
 import { branches, departments, employeeLicenses, employeePhotos, employees, positions, users } from "@/db/schema";
 import { Avatar } from "@/components/avatar";
 import { CsvIcon, Icon } from "@/components/icons";
+import { deptOptions } from "@/lib/dept-options";
 import { licenseStatus, type LicenseStatus } from "@/lib/license";
+import { FilterSheet, SearchBox, SheetField } from "@/components/filter-sheet";
 import { Badge, DesktopOnly, Flash, Input, LinkButton, MobileCard, MobileList, PageHeader, Select, Table, btn } from "@/components/ui";
 import { requireRole } from "@/lib/auth";
 import { addDays, bkkDateStr, fmtDate } from "@/lib/time";
-import { fullName, ROLE_LABEL, STATUS_LABEL } from "@/lib/util";
+import { cn, fullName, ROLE_LABEL, STATUS_LABEL } from "@/lib/util";
 import { activeStaff, branchVisible } from "@/lib/scope";
 
 export const metadata = { title: "พนักงาน" };
@@ -116,12 +118,22 @@ export default async function PersonnelPage({ searchParams }: { searchParams: Pr
           </span>
         </Link>
       )}
-      <form className="mb-4 grid gap-2 sm:grid-cols-2 lg:grid-cols-[1fr_190px_190px_170px_auto]">
-        <Input name="q" placeholder="ค้นหารหัส ชื่อ นามสกุล ชื่อเล่น" defaultValue={sp.q} />
-        <Select name="branch" placeholder="ทุกสาขา" defaultValue={sp.branch ?? ""} options={br.filter((b) => b.active || String(b.id) === sp.branch).map((b) => ({ value: b.id, label: b.name }))} />
-        <Select name="dept" placeholder="ทุกแผนก" defaultValue={sp.dept ?? ""} options={dp.map((d) => ({ value: d.id, label: d.name }))} />
-        <Select name="status" placeholder="ทุกสถานะ" defaultValue={sp.status ?? ""} options={Object.entries(STATUS_LABEL).map(([value, label]) => ({ value, label }))} />
-        <button className={btn.secondary}>ค้นหา</button>
+      <form className="mb-4 flex gap-2 sm:grid sm:grid-cols-2 lg:grid-cols-[1fr_190px_190px_170px_auto]">
+        <SearchBox>
+          <Input name="q" enterKeyHint="search" placeholder="ค้นหาชื่อ ชื่อเล่น รหัส" defaultValue={sp.q} className="pl-11 sm:pl-3.5" />
+        </SearchBox>
+        <FilterSheet submit done="ดูรายชื่อ" count={[sp.branch, sp.dept, sp.status].filter(Boolean).length} clearHref={sp.q ? `/personnel?q=${encodeURIComponent(sp.q)}` : "/personnel"}>
+          <SheetField label="สาขา">
+            <Select name="branch" placeholder="ทุกสาขา" defaultValue={sp.branch ?? ""} options={br.filter((b) => b.active || String(b.id) === sp.branch).map((b) => ({ value: b.id, label: b.name }))} />
+          </SheetField>
+          <SheetField label="แผนก">
+            <Select name="dept" placeholder="ทุกแผนก" defaultValue={sp.dept ?? ""} options={deptOptions(dp)} />
+          </SheetField>
+          <SheetField label="สถานะ">
+            <Select name="status" placeholder="ทุกสถานะ" defaultValue={sp.status ?? ""} options={Object.entries(STATUS_LABEL).map(([value, label]) => ({ value, label }))} />
+          </SheetField>
+        </FilterSheet>
+        <button className={cn(btn.secondary, "max-sm:hidden")}>ค้นหา</button>
       </form>
       <MobileList empty={!rows.length}>
         {rows.map(({ e, branch, pos, photoAt }) => (

@@ -6,6 +6,7 @@ import { departments, employees, holidays, leaveTypes, requests } from "@/db/sch
 import { FilterBar, FilterSelect, StepNav } from "@/components/filter-bar";
 import { Icon } from "@/components/icons";
 import { Badge, Table } from "@/components/ui";
+import { deptOptions } from "@/lib/dept-options";
 import { teamOf } from "@/lib/approval";
 import { isHR, requireUser } from "@/lib/auth";
 import { addDays, bkkDateStr, eachDate, fmtDate, fmtDateLong, fmtMonth, isoWeekday, monthRange } from "@/lib/time";
@@ -85,7 +86,7 @@ export default async function LeaveCalendar({ searchParams }: { searchParams: Pr
             value={sp.dept ?? ""}
             label="แผนก"
             placeholder="ทุกแผนก"
-            options={depts.map((d) => ({ value: d.id, label: d.name }))}
+            options={deptOptions(depts)}
             className="min-w-44"
           />
         )}

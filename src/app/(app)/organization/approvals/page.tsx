@@ -5,7 +5,9 @@ import { branches, departments, employees, positions, users } from "@/db/schema"
 import { EmployeePicker } from "@/components/employee-picker";
 import { SelectAll } from "@/components/select-all";
 import { SubmitButton } from "@/components/submit-button";
+import { FilterSheet, SearchBox, SheetField } from "@/components/filter-sheet";
 import { Badge, Card, Flash, Input, Select, Stat, Table, btn } from "@/components/ui";
+import { deptOptions } from "@/lib/dept-options";
 import { actingMap, headSource, hrApprovedHeads, type HeadSource } from "@/lib/approval";
 import { bkkDateStr, fmtDate } from "@/lib/time";
 import { cn, fullName } from "@/lib/util";
@@ -146,11 +148,19 @@ export default async function ApprovalChainPage({ searchParams }: { searchParams
         </Card>
       )}
 
-      <form className="mb-4 grid gap-2 sm:grid-cols-[1fr_200px_220px_auto]">
-        <Input name="q" placeholder="ค้นหารหัส ชื่อ ชื่อเล่น" defaultValue={sp.q} />
-        <Select name="dept" placeholder="ทุกแผนก" defaultValue={sp.dept ?? ""} options={depts.map((d) => ({ value: d.id, label: d.name }))} />
-        <Select name="f" placeholder="ทุกสถานะ" defaultValue={sp.f ?? ""} options={FILTERS} />
-        <button className={btn.secondary}>กรอง</button>
+      <form className="mb-4 flex gap-2 sm:grid sm:grid-cols-[1fr_200px_220px_auto]">
+        <SearchBox>
+          <Input name="q" enterKeyHint="search" placeholder="ค้นหาชื่อ ชื่อเล่น รหัส" defaultValue={sp.q} className="pl-11 sm:pl-3.5" />
+        </SearchBox>
+        <FilterSheet submit done="ดูรายชื่อ" count={[sp.dept, sp.f].filter(Boolean).length} clearHref={sp.q ? `/organization/approvals?q=${encodeURIComponent(sp.q)}` : "/organization/approvals"}>
+          <SheetField label="แผนก">
+            <Select name="dept" placeholder="ทุกแผนก" defaultValue={sp.dept ?? ""} options={deptOptions(depts)} />
+          </SheetField>
+          <SheetField label="สถานะ">
+            <Select name="f" placeholder="ทุกสถานะ" defaultValue={sp.f ?? ""} options={FILTERS} />
+          </SheetField>
+        </FilterSheet>
+        <button className={cn(btn.secondary, "max-sm:hidden")}>กรอง</button>
       </form>
 
       <form action={assignHeads}>

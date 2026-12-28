@@ -6,6 +6,7 @@ import { EmployeePicker } from "@/components/employee-picker";
 import { SearchSelect } from "@/components/search-select";
 import { SubmitButton } from "@/components/submit-button";
 import { Card, Checkbox, Field, Input, Select, Textarea } from "@/components/ui";
+import { deptOptions } from "@/lib/dept-options";
 import { bkkDateStr } from "@/lib/time";
 import { fullName, STATUS_LABEL } from "@/lib/util";
 import { saveEmployee } from "./actions";
@@ -138,7 +139,7 @@ export async function EmployeeForm({ employee: e, suggestedCode }: { employee?: 
             <Select name="branchId" placeholder="- เลือก -" defaultValue={e?.branchId ?? ""} options={br.map((b) => ({ value: b.id, label: `${b.code} ${b.name}${b.active ? "" : " (ปิดใช้งาน)"}` }))} />
           </Field>
           <Field label="แผนก">
-            <Select name="departmentId" placeholder="- เลือก -" defaultValue={e?.departmentId ?? ""} options={dp.map((d) => ({ value: d.id, label: d.name }))} />
+            <Select name="departmentId" placeholder="- เลือก -" defaultValue={e?.departmentId ?? ""} options={deptOptions(dp)} />
           </Field>
           <Field label="ตำแหน่ง">
             <SearchSelect name="positionId" defaultValue={e?.positionId} options={ps.map((p) => ({ value: p.id, label: p.name }))} />
@@ -163,7 +164,7 @@ export async function EmployeeForm({ employee: e, suggestedCode }: { employee?: 
               name="managerId"
               allowClear="ใช้หัวหน้าแผนก"
               defaultValue={e?.managerId ?? undefined}
-              options={mgr.filter((m) => m.id !== e?.id).map((m) => ({ id: m.id, code: m.code, name: fullName(m), nickname: m.nickname }))}
+              options={mgr.filter((m) => m.id !== e?.id).map((m) => ({ id: m.id, code: m.code, name: fullName(m), nickname: m.nickname, sub: ps.find((p) => p.id === m.positionId)?.name }))}
             />
             <div>
               <span className="mt-1 block text-xs text-stone-500">เว้นว่างไว้ = ให้หัวหน้าแผนกอนุมัติ · ตั้งไว้เมื่อคนนี้ต้องให้คนอื่นอนุมัติแทน</span>

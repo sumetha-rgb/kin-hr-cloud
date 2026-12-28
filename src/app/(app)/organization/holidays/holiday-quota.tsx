@@ -4,7 +4,8 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Icon } from "@/components/icons";
 import { SubmitButton } from "@/components/submit-button";
-import { Badge, fieldClass, inputCls } from "@/components/ui";
+import { Badge, fieldClass, inputCls, Select } from "@/components/ui";
+import { deptOptions } from "@/lib/dept-options";
 import { effectiveHoliday, HOLIDAY_DEFAULT_QUOTA, HOLIDAY_LEGAL_MIN, type HolidayMode } from "@/lib/holiday-rules";
 import { cn } from "@/lib/util";
 import { saveDeptHoliday, saveEmpHoliday } from "../actions";
@@ -125,14 +126,7 @@ export function HolidayQuotaPeople({ depts, staff, year, calDays, calPassed }: {
             </div>
           )}
         </div>
-        <select value={dept} onChange={(e) => setDept(e.target.value)} aria-label="แผนก" className={cn("kin-select", fieldClass("w-auto min-w-44 rounded-full"))}>
-          <option value="">แผนก: ทั้งหมด</option>
-          {depts.map((d) => (
-            <option key={d.id} value={d.id}>
-              {d.name}
-            </option>
-          ))}
-        </select>
+        <Select value={dept} onChange={(e) => setDept(e.target.value)} aria-label="แผนก" placeholder="แผนก: ทั้งหมด" options={deptOptions(depts)} className="w-auto min-w-44 rounded-full" />
       </div>
 
       <div className="overflow-x-auto border-t border-brand-100">

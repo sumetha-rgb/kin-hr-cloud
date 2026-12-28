@@ -19,7 +19,7 @@ export type EdShift = { id: number; label: string; time: string; tone: string; /
  */
 export type EdCell = { v: string; r: number | null; o?: "must" | "prefer"; p?: string; /** ป้ายเวรของอีกแผนกวันนั้น (คนทำ 2 ฝ่าย) */ x?: string; /** วอร์ดของเวรนี้ (รูปแบบใน ward-rules · ไม่มี = วอร์ดประจำ) */ w?: string; /** วอร์ดที่จะคัดลอกมาพร้อม p */ pw?: string; /** ใบลาที่อนุมัติแล้ว */ l?: string; /** ลาแค่ครึ่งวัน/บางชั่วโมง */ lh?: true };
 /** dk = แผนกนี้ใช้ขอวันหยุดล่วงหน้า: "full" ดำ/เทา · "simple" ขอหยุดอย่างเดียว (พยาบาล) · ไม่มี = ไม่ใช้ */
-export type EdRow = { id: number; name: string; sub: string; cells: EdCell[]; dk?: "full" | "simple"; /** คนของแผนกคู่ (ทำ 2 ฝ่าย): ช่องที่แก้ = เวรที่ทำให้แผนกนี้ */ pair?: boolean; /** วอร์ดประจำ */ home?: number | null; lead?: boolean; branch?: number | null; pos?: string; /** แผนก-สาขาที่กำลังจัด: ลากสลับเวรได้เฉพาะในกลุ่มเดียวกัน */ scope: string };
+export type EdRow = { id: number; name: string; sub: string; cells: EdCell[]; dk?: "full" | "simple"; /** คนของแผนกคู่ (ทำ 2 ฝ่าย): ช่องที่แก้ = เวรที่ทำให้แผนกนี้ */ pair?: boolean; /** วอร์ดประจำ */ home?: number | null; lead?: boolean; branch?: number | null; pos?: string; /** เวรที่แผนกนี้ใช้จัด: ขึ้นก่อนในเมนูบนมือถือ */ top?: number[]; /** แผนก-สาขาที่กำลังจัด: ลากสลับเวรได้เฉพาะในกลุ่มเดียวกัน */ scope: string };
 type Cell = { v: string; w: string };
 type Spot = { r: number; i: number };
 type OffPick = "must" | "prefer" | "none";
@@ -56,6 +56,15 @@ export function RosterEditor({
   wardsHref?: string;
 }) {
   const byId = useMemo(() => new Map(shifts.map((s) => [String(s.id), s])), [shifts]);
+  /** มือถือ: เวรของแผนกก่อน แล้วเวรอื่น · คอม: เรียงตามเวลาเหมือนเดิม */
+  const menuGroups = (r: number): { label?: string; shifts: EdShift[]; off: boolean }[] => {
+    const top = mobile ? rows[r].top : undefined;
+    if (!top) return [{ shifts, off: true }];
+    return [
+      { label: "เวรของแผนกนี้", shifts: top.map((id) => byId.get(String(id))!), off: true },
+      { label: "เวรอื่น", shifts: shifts.filter((s) => !top.includes(s.id)), off: false },
+    ];
+  };
   // คนที่ติ๊กให้แสดง (ซ่อนแค่การแสดงผล — ช่องที่แก้ไว้ของคนที่ซ่อนยังส่งไปบันทึกตามปกติ)
   const shownIds = useShown();
   const unticked = useUnticked();
@@ -655,17 +664,22 @@ export function RosterEditor({
                   ตามกะประจำ ({byId.get(String(rows[open.r].cells[open.i].r))?.label})
                 </MenuItem>
               )}
-              {shifts.map((s) => (
-                <MenuItem key={s.id} big={mobile} onClick={() => pick(String(s.id))} active={valueOf(open.r, open.i) === String(s.id)}>
-                  <span className={cn("rounded px-1.5 py-0.5 text-[11px] font-semibold", s.tone)}>{s.label}</span>
-                  <span className="ml-auto text-[11px] text-stone-500 tabular-nums">{s.time}</span>
-                </MenuItem>
+              {menuGroups(open.r).map((g) => (
+                <Fragment key={g.label ?? "all"}>
+                  {g.label && <p className="px-2 pt-2 pb-1 text-sm font-medium text-brand-700">{g.label}</p>}
+                  {g.shifts.map((s) => (
+                    <MenuItem key={s.id} big={mobile} onClick={() => pick(String(s.id))} active={valueOf(open.r, open.i) === String(s.id)}>
+                      <span className={cn("rounded px-1.5 py-0.5 text-[11px] font-semibold", s.tone)}>{s.label}</span>
+                      <span className="ml-auto text-[11px] text-stone-500 tabular-nums">{s.time}</span>
+                    </MenuItem>
+                  ))}
+                  {g.off && !rows[open.r].pair && (
+                    <MenuItem big={mobile} onClick={() => pick("off")} active={valueOf(open.r, open.i) === "off"}>
+                      <span className={cn("rounded px-1.5 py-0.5 text-[11px] font-semibold", OFF_TONE)}>หยุด</span>
+                    </MenuItem>
+                  )}
+                </Fragment>
               ))}
-              {!rows[open.r].pair && (
-                <MenuItem big={mobile} onClick={() => pick("off")} active={valueOf(open.r, open.i) === "off"}>
-                  <span className={cn("rounded px-1.5 py-0.5 text-[11px] font-semibold", OFF_TONE)}>หยุด</span>
-                </MenuItem>
-              )}
               {!rows[open.r].cells[open.i].r && (
                 <MenuItem big={mobile} onClick={() => pick("")} active={valueOf(open.r, open.i) === ""}>
                   <span className="rounded border border-dashed border-stone-300 px-1.5 py-0.5 text-[11px] text-stone-500">ว่าง</span>

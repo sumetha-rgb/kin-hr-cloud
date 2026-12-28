@@ -52,7 +52,7 @@ export function OwnShifts({ c, className }: { c: RosterCell; className?: string 
   );
 }
 
-export type RosterRow = { id: number; name: string; sub: string; highlight?: boolean; pair?: boolean; /** วอร์ดประจำ */ home?: number | null; lead?: boolean; branch?: number | null; pos?: string; cells: RosterCell[] };
+export type RosterRow = { id: number; name: string; sub: string; highlight?: boolean; pair?: boolean; /** วอร์ดประจำ */ home?: number | null; lead?: boolean; branch?: number | null; pos?: string; /** เวรที่แผนกของคนนี้ใช้จัด (id): ขึ้นก่อนในรายการเลือกเวรบนมือถือ */ top?: number[]; cells: RosterCell[] };
 
 /**
  * ตารางเวรแบบตาราง (คน × วัน) — ใช้ทั้งหน้าจัดเวร (แก้ได้) และหน้าดูตารางของแผนก (ดูอย่างเดียว)

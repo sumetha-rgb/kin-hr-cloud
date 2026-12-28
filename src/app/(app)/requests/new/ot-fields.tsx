@@ -29,7 +29,7 @@ export function OtFields({ today, days }: { today: string; days: Record<string, 
     <>
       <div className="grid gap-3 sm:grid-cols-2">
         <Field label="ทำ OT วันที่">
-          <DateInput name="otDate" required defaultValue={today} onChange={setDate} />
+          <DateInput name="otDate" required defaultValue={today} onChange={setDate} near />
         </Field>
         <Field label="ทำ OT กี่ชั่วโมง">
           <Input type="number" inputMode="decimal" name="otHours" step="0.5" min={0.5} max={16} required value={raw} onChange={(e) => setRaw(e.target.value)} placeholder="เช่น 2 (ครึ่งชั่วโมง = 0.5)" />

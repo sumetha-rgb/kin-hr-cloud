@@ -70,7 +70,7 @@ export function BonusForm({
   const [prorate, setProrate] = useState(true);
   const [round, setRound] = useState("1");
 
-  const depts = useMemo(() => [...new Set(rows.map((r) => r.dept).filter(Boolean))].sort(), [rows]);
+  const depts = useMemo(() => [...new Set(rows.map((r) => r.dept).filter(Boolean))].sort((a, b) => Number(a.startsWith("ตัวอย่าง")) - Number(b.startsWith("ตัวอย่าง")) || (a < b ? -1 : 1)), [rows]);
   const shown = rows.filter((r) => !dept || r.dept === dept);
   const targets = shown.filter((r) => selected.has(r.id));
   const monthly = (r: BonusRow) => (r.payType === "monthly" ? r.base : r.base * divisorDays);

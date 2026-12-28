@@ -48,6 +48,7 @@ export function DateInput({
   placeholder = lang === "en" ? "Select date" : "เลือกวันที่",
   id,
   onChange,
+  near,
 }: {
   name: string;
   defaultValue?: string | null;
@@ -61,6 +62,8 @@ export function DateInput({
   id?: string;
   /** บอกค่าที่เลือก ("" = ล้าง) ให้ฟอร์มที่ต้องแสดงผลตามวันที่ */
   onChange?: (value: string) => void;
+  /** วันที่ใกล้ปัจจุบัน (ลา OT แก้เวลา แลกเวร): เลือกปีได้แค่ปีที่แล้ว ปีนี้ ปีหน้า */
+  near?: boolean;
 }) {
   const en = lang === "en";
   const [months, week, weekLong, plus] = en ? [MONTHS_EN, WEEK_EN, WEEK_LONG_EN, 0] : [MONTHS, WEEK, WEEK_LONG, 543];
@@ -95,8 +98,9 @@ export function DateInput({
     return [...Array(first).fill(null), ...Array.from({ length: n }, (_, i) => i + 1)] as Array<number | null>;
   }, [view]);
   const thisYear = Number(today.slice(0, 4));
-  const minY = parse(min)?.y ?? thisYear - 80;
-  const maxY = parse(max)?.y ?? thisYear + 5;
+  const own = parse(value)?.y ?? thisYear; // ค่าที่มีอยู่แล้วต้องเลือกได้เสมอ
+  const minY = Math.min(own, Math.max(parse(min)?.y ?? -Infinity, thisYear - (near ? 1 : 80)));
+  const maxY = Math.max(own, Math.min(parse(max)?.y ?? Infinity, thisYear + (near ? 1 : parse(max) ? 80 : 5)));
   const years = Array.from({ length: maxY - minY + 1 }, (_, i) => maxY - i);
   const out = (s: string) => (min && s < min) || (max && s > max);
   const step = (d: number) => setView((v) => ({ y: v.m + d < 0 ? v.y - 1 : v.m + d > 11 ? v.y + 1 : v.y, m: (v.m + d + 12) % 12 }));
@@ -141,7 +145,7 @@ export function DateInput({
     return (
       <div ref={pop} role="dialog" aria-label={en ? "Select date" : "เลือกวันที่"} className={cn("rounded-2xl border border-brand-200 bg-white p-3 shadow-lift", pos)}>
           <div className="mb-2 flex items-center gap-1.5">
-            <button type="button" onClick={() => step(-1)} className="flex size-9 items-center justify-center rounded-full text-brand-700 hover:bg-brand-50" aria-label={en ? "Previous month" : "เดือนก่อน"}>
+            <button type="button" onClick={() => step(-1)} disabled={view.y <= minY && view.m === 0} className="flex size-9 items-center justify-center rounded-full text-brand-700 hover:bg-brand-50 disabled:text-stone-300" aria-label={en ? "Previous month" : "เดือนก่อน"}>
               ‹
             </button>
             <select value={view.m} onChange={(e) => setView((v) => ({ ...v, m: Number(e.target.value) }))} className="min-w-0 flex-1 rounded-lg border border-brand-200 bg-white px-1.5 py-1.5 text-sm font-medium text-brand-900">
@@ -158,7 +162,7 @@ export function DateInput({
                 </option>
               ))}
             </select>
-            <button type="button" onClick={() => step(1)} className="flex size-9 items-center justify-center rounded-full text-brand-700 hover:bg-brand-50" aria-label={en ? "Next month" : "เดือนถัดไป"}>
+            <button type="button" onClick={() => step(1)} disabled={view.y >= maxY && view.m === 11} className="flex size-9 items-center justify-center rounded-full text-brand-700 hover:bg-brand-50 disabled:text-stone-300" aria-label={en ? "Next month" : "เดือนถัดไป"}>
               ›
             </button>
           </div>
@@ -208,48 +212,54 @@ export function DateInput({
   }
 }
 
-/** เวลาแบบ 24 ชั่วโมง: เลือกชั่วโมง : นาที */
-export function TimeInput({
-  name,
-  defaultValue,
-  required,
-  minuteStep = 1,
-  className,
-}: {
-  name: string;
-  defaultValue?: string | null;
-  required?: boolean;
-  minuteStep?: number;
-  className?: string;
-}) {
-  const init = /^(\d{2}):(\d{2})/.exec(defaultValue ?? "");
-  const [h, setH] = useState(init?.[1] ?? "");
-  const [m, setM] = useState(init?.[2] ?? "");
-  const value = h && m ? `${h}:${m}` : "";
-  const sel = "min-w-0 flex-1 appearance-none bg-transparent text-center text-base tabular-nums text-brand-900 outline-none sm:text-sm";
-  const minutes = Array.from({ length: Math.ceil(60 / minuteStep) }, (_, i) => pad(i * minuteStep));
-  if (init && !minutes.includes(init[2])) minutes.push(init[2]);
+const TIME_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
+
+/** จัดตัวเลขที่พิมพ์เป็น HH:MM เช่น 0847 หรือ 8.47 → 08:47 */
+function formatTime(raw: string, grew: boolean) {
+  let d = raw.replace(/^(\d)\D/, "0$1").replace(/\D/g, "");
+  if (grew && d.length === 1 && d > "2") d = `0${d}`; // 3–9 เป็นหลักสิบของชั่วโมงไม่ได้
+  d = d.slice(0, 4);
+  return d.length > 2 ? `${d.slice(0, 2)}:${d.slice(2)}` : d;
+}
+
+/** เวลาแบบ 24 ชั่วโมง: พิมพ์ตัวเลข 4 ตัว (มือถือขึ้นแป้นตัวเลข) */
+export function TimeInput({ name, defaultValue, required, className }: { name: string; defaultValue?: string | null; required?: boolean; className?: string }) {
+  const [text, setText] = useState(/^\d{2}:\d{2}/.exec(defaultValue ?? "")?.[0] ?? "");
+  const [left, setLeft] = useState(false);
+  const ref = useRef<HTMLInputElement>(null);
+  const ok = TIME_RE.test(text);
+  const problem = text && !ok ? "ใส่เวลาเป็นตัวเลข 4 ตัว ตั้งแต่ 0000 ถึง 2359 เช่น 0847" : "";
+  // เตือนใต้ช่องเมื่อพิมพ์ครบแล้วแต่ผิด หรือออกจากช่องทั้งที่ยังไม่ครบ
+  const show = !!problem && (left || text.length === 5);
+
+  useEffect(() => ref.current?.setCustomValidity(problem), [problem]);
+
   return (
-    <div className={cn(fieldClass(className), "flex min-w-[7.5rem] items-center gap-0.5 !px-2")}>
-      <input type="hidden" name={name} value={value} />
-      <select aria-label="ชั่วโมง" value={h} required={required} onChange={(e) => setH(e.target.value)} className={cn(sel, !h && "text-stone-400")}>
-        <option value="">ชม.</option>
-        {Array.from({ length: 24 }, (_, i) => pad(i)).map((x) => (
-          <option key={x} value={x}>
-            {x}
-          </option>
-        ))}
-      </select>
-      <span className="font-semibold text-brand-500">:</span>
-      <select aria-label="นาที" value={m} required={required} onChange={(e) => setM(e.target.value)} className={cn(sel, !m && "text-stone-400")}>
-        <option value="">นาที</option>
-        {minutes.sort().map((x) => (
-          <option key={x} value={x}>
-            {x}
-          </option>
-        ))}
-      </select>
-      <span className="text-sm text-stone-500">น.</span>
+    <div className={cn("relative", className)}>
+      <input type="hidden" name={name} value={ok ? text : ""} />
+      <input
+        ref={ref}
+        type="text"
+        inputMode="numeric"
+        autoComplete="off"
+        aria-invalid={show || undefined}
+        required={required}
+        value={text}
+        placeholder="เช่น 0847"
+        onFocus={(e) => e.target.select()}
+        onChange={(e) => {
+          setLeft(false);
+          setText(formatTime(e.target.value, e.target.value.length > text.length));
+        }}
+        onBlur={() => setLeft(true)}
+        className={cn(fieldClass("min-w-[7.5rem] w-full"), "pr-10 tabular-nums", text && "font-semibold", show && "!border-rose-400")}
+      />
+      <span className="pointer-events-none absolute top-0 right-3 flex h-11 items-center text-sm text-stone-500 sm:h-10">น.</span>
+      {show && (
+        <span role="alert" className="mt-1 block text-sm text-rose-700">
+          {problem}
+        </span>
+      )}
     </div>
   );
 }

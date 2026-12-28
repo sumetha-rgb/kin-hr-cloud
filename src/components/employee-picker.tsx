@@ -44,6 +44,7 @@ export function EmployeePicker({
   const listId = useId();
   const boxRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
+  const listRef = useRef<HTMLUListElement>(null);
   const [selected, setSelected] = useState<PickerOption | null>(() => options.find((o) => o.id === defaultValue) ?? null);
   const [query, setQuery] = useState("");
   const [open, setOpen] = useState(false);
@@ -51,23 +52,29 @@ export function EmployeePicker({
 
   const results = useMemo(() => {
     const q = norm(query);
-    if (!q) return options.slice(0, 50);
+    if (!q) return options;
     // รหัส: "14" หรือ "e14" ให้เจอ E0014 ด้วย
     const digits = q.replace(/^\D+/, "");
-    return options
-      .filter((o) => {
-        const code = norm(o.code);
-        return (
-          norm(o.name).includes(q) ||
-          (o.nickname && norm(o.nickname).includes(q)) ||
-          code.includes(q) ||
-          (digits && code.replace(/^\D+0*/, "").startsWith(digits.replace(/^0+/, "")))
-        );
-      })
-      .slice(0, 50);
+    return options.filter((o) => {
+      const code = norm(o.code);
+      return (
+        norm(o.name).includes(q) ||
+        (o.nickname && norm(o.nickname).includes(q)) ||
+        code.includes(q) ||
+        (digits && code.replace(/^\D+0*/, "").startsWith(digits.replace(/^0+/, "")))
+      );
+    });
   }, [query, options]);
 
   useEffect(() => setActive(0), [query]);
+  // เปิดรายการตอนช่องอยู่ล่างจอ → เลื่อนหน้าให้เห็นรายการ (มือถือ: ดันช่องขึ้นใต้หัวเว็บ เผื่อที่ให้แป้นพิมพ์)
+  useEffect(() => {
+    if (!open || !listRef.current || !boxRef.current) return;
+    const over = listRef.current.getBoundingClientRect().bottom - (window.innerHeight - 96);
+    if (over <= 0) return;
+    const phone = window.matchMedia("(max-width: 639px)").matches;
+    window.scrollBy({ top: phone ? Math.max(over, boxRef.current.getBoundingClientRect().top - 88) : over, behavior: "smooth" });
+  }, [open]);
   useEffect(() => {
     if (!open) return;
     const onDown = (e: MouseEvent | TouchEvent) => boxRef.current && !boxRef.current.contains(e.target as Node) && setOpen(false);
@@ -187,9 +194,10 @@ export function EmployeePicker({
 
       {open && (
         <ul
+          ref={listRef}
           id={listId}
           role="listbox"
-          className="animate-in absolute top-full right-0 left-0 z-30 mt-1.5 max-h-72 min-w-72 overflow-y-auto rounded-2xl border border-brand-200 bg-white py-1.5 shadow-lift"
+          className="animate-in absolute top-full right-0 left-0 z-30 mt-1.5 max-h-96 min-w-72 sm:max-h-72 overflow-y-auto rounded-2xl border border-brand-200 bg-white py-1.5 shadow-lift"
         >
           {allowClear && selected && !query && (
             <li>
@@ -208,10 +216,16 @@ export function EmployeePicker({
                   type="button"
                   onMouseEnter={() => setActive(i)}
                   onClick={() => choose(o)}
-                  className={cn("flex w-full items-center gap-3 px-3 py-2 text-left text-sm", i === active ? "bg-brand-50" : "", selected?.id === o.id && "font-semibold")}
+                  className={cn("flex w-full items-center gap-3 border-b border-brand-100 px-3.5 py-2 text-left text-sm sm:border-0 sm:px-3", i === active ? "bg-brand-50" : "", selected?.id === o.id && "sm:font-semibold")}
                 >
-                  <span className="w-14 shrink-0 text-xs font-semibold text-brand-700 tabular-nums">{o.code}</span>
-                  <span className="min-w-0 flex-1 truncate text-brand-900">
+                  {/* มือถือ: ชื่อที่เรียกกันตัวใหญ่ · ชื่อจริง ตำแหน่ง รหัส อยู่บรรทัดล่าง */}
+                  <span className="min-w-0 flex-1 sm:hidden">
+                    <span className="block text-[17px] leading-snug font-semibold text-brand-900">{o.nickname || o.name}</span>
+                    {o.nickname && <span className="block text-[13.5px] leading-snug text-stone-600">{o.name}</span>}
+                    <span className="block text-[13.5px] leading-snug text-stone-600">{[o.sub, o.code].filter(Boolean).join(" · ")}</span>
+                  </span>
+                  <span className="hidden w-14 shrink-0 text-xs font-semibold text-brand-700 tabular-nums sm:block">{o.code}</span>
+                  <span className="hidden min-w-0 flex-1 truncate text-brand-900 sm:block">
                     {o.name}
                     {o.nickname && <span className="text-stone-500"> ({o.nickname})</span>}
                   </span>
@@ -221,7 +235,6 @@ export function EmployeePicker({
               </li>
             ))
           )}
-          {!query && options.length > 50 && <li className="px-4 pt-2 pb-1 text-xs text-stone-400">พิมพ์เพื่อค้นหาเพิ่มเติม (ทั้งหมด {options.length} คน)</li>}
         </ul>
       )}
     </div>

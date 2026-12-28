@@ -116,7 +116,7 @@ export default async function NewRequest({ searchParams }: { searchParams: Promi
                   />
                 </Field>
                 <Field label="วันที่">
-                  <DateInput name="date" required defaultValue={/^\d{4}-\d{2}-\d{2}$/.test(sp.date ?? "") && sp.date! <= today ? sp.date : today} max={today} />
+                  <DateInput name="date" required defaultValue={/^\d{4}-\d{2}-\d{2}$/.test(sp.date ?? "") && sp.date! <= today ? sp.date : today} max={today} near />
                 </Field>
                 <Field label="เวลา">
                   <TimeInput name="time" required />

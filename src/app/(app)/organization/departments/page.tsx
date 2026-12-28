@@ -6,6 +6,7 @@ import { Avatar } from "@/components/avatar";
 import { EmployeePicker } from "@/components/employee-picker";
 import { Icon } from "@/components/icons";
 import { SubmitButton } from "@/components/submit-button";
+import { deptOptions } from "@/lib/dept-options";
 import { fullName } from "@/lib/util";
 import { Badge, Card, Checkbox, Field, Flash, Input, Select, Table, btn } from "@/components/ui";
 import { deletePosition, saveDepartment, savePosition } from "../actions";
@@ -29,7 +30,7 @@ export default async function DepartmentsPage({
   for (const e of emps) if (e.departmentId) memberCount.set(e.departmentId, (memberCount.get(e.departmentId) ?? 0) + 1);
   const editDept = depts.find((d) => d.id === Number(sp.dept));
   const editPos = pos.find((p) => p.id === Number(sp.pos));
-  const deptOptions = depts.map((d) => ({ value: d.id, label: d.name }));
+  const parents = deptOptions(depts);
 
   return (
     <>
@@ -42,7 +43,7 @@ export default async function DepartmentsPage({
               <Input name="name" required defaultValue={editDept?.name} />
             </Field>
             <Field label="สังกัดแผนก">
-              <Select name="parentId" placeholder="- ไม่มี -" options={deptOptions} defaultValue={editDept?.parentId ?? ""} />
+              <Select name="parentId" placeholder="- ไม่มี -" options={parents} defaultValue={editDept?.parentId ?? ""} />
             </Field>
             <div className="sm:col-span-2">
               <span className="mb-1 block text-sm font-medium text-brand-800">หัวหน้าแผนก (ผู้อนุมัติขั้นแรก)</span>
@@ -120,7 +121,7 @@ export default async function DepartmentsPage({
               <Input name="name" required defaultValue={editPos?.name} />
             </Field>
             <Field label="แผนก">
-              <Select name="departmentId" placeholder="- ไม่ระบุ -" options={deptOptions} defaultValue={editPos?.departmentId ?? ""} />
+              <Select name="departmentId" placeholder="- ไม่ระบุ -" options={parents} defaultValue={editPos?.departmentId ?? ""} />
             </Field>
             <SubmitButton>{editPos ? "บันทึก" : "เพิ่ม"}</SubmitButton>
             <div className="sm:col-span-3">

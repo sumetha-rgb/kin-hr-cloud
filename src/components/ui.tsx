@@ -166,14 +166,24 @@ export function Select({
   options,
   placeholder,
   ...props
-}: React.SelectHTMLAttributes<HTMLSelectElement> & { options: Array<{ value: string | number; label: string }>; placeholder?: string }) {
-  return (
-    <select {...props} className={cn("kin-select", fieldClass(props.className))}>
-      {placeholder !== undefined && <option value="">{placeholder}</option>}
-      {options.map((o) => (
+}: React.SelectHTMLAttributes<HTMLSelectElement> & { /** group = หัวข้อที่ตัวเลือกนี้อยู่ใต้ (ไม่มีกลุ่ม = อยู่บนสุด) */ options: Array<{ value: string | number; label: string; group?: string }>; placeholder?: string }) {
+  const groups = [...new Set(options.map((o) => o.group).filter((g) => !!g))];
+  const items = (g?: string) =>
+    options
+      .filter((o) => o.group === g)
+      .map((o) => (
         <option key={o.value} value={o.value}>
           {o.label}
         </option>
+      ));
+  return (
+    <select {...props} className={cn("kin-select", fieldClass(props.className))}>
+      {placeholder !== undefined && <option value="">{placeholder}</option>}
+      {items()}
+      {groups.map((g) => (
+        <optgroup key={g} label={g}>
+          {items(g)}
+        </optgroup>
       ))}
     </select>
   );

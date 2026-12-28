@@ -6,6 +6,7 @@ import { Avatar } from "@/components/avatar";
 import { EmployeePicker } from "@/components/employee-picker";
 import { FilterBar, FilterSelect, StepNav } from "@/components/filter-bar";
 import { Icon } from "@/components/icons";
+import { FilterSheet } from "@/components/filter-sheet";
 import { Badge, Card, Flash, LinkButton, PageHeader, Stat, Table } from "@/components/ui";
 import { isHR, requireUser } from "@/lib/auth";
 import { bkkDateStr, fmtDate } from "@/lib/time";
@@ -99,11 +100,15 @@ export default async function WarningsPage({
 
       {!focus && (
         <FilterBar>
-          <StepNav label={`ปี ${year + 543}`} prev={`?year=${year - 1}`} next={year < thisYear ? `?year=${year + 1}` : null} />
-          <FilterSelect param="level" value={sp.level ?? ""} label="ระดับ" options={wcfg.levels.map((l) => ({ value: l.level, label: l.name }))} className="min-w-40 flex-1 sm:max-w-56" />
-          <FilterSelect param="category" value={sp.category ?? ""} label="ประเภทความผิด" options={catNames.map((c) => ({ value: c, label: c }))} className="min-w-44 flex-1 sm:max-w-64" />
-          <FilterSelect param="branch" value={sp.branch ?? ""} label="สาขา" options={br.filter((b) => b.active).map((b) => ({ value: b.id, label: b.name }))} className="min-w-40 flex-1 sm:max-w-56" />
-          <FilterSelect param="status" value={sp.status ?? ""} label="สถานะ" options={Object.entries(WARNING_STATUS).map(([value, v]) => ({ value, label: v.label }))} className="min-w-40 flex-1 sm:max-w-56" />
+          <div className="min-w-0 flex-1 sm:contents">
+            <StepNav label={`ปี ${year + 543}`} prev={`?year=${year - 1}`} next={year < thisYear ? `?year=${year + 1}` : null} />
+          </div>
+          <FilterSheet done="ดูใบเตือน" count={[sp.level, sp.category, sp.branch, sp.status].filter(Boolean).length} clearHref={`/warnings?year=${year}`}>
+            <FilterSelect param="level" value={sp.level ?? ""} label="ระดับ" options={wcfg.levels.map((l) => ({ value: l.level, label: l.name }))} className="sm:min-w-40 sm:flex-1 sm:max-w-56" />
+            <FilterSelect param="category" value={sp.category ?? ""} label="ประเภทความผิด" options={catNames.map((c) => ({ value: c, label: c }))} className="sm:min-w-44 sm:flex-1 sm:max-w-64" />
+            <FilterSelect param="branch" value={sp.branch ?? ""} label="สาขา" options={br.filter((b) => b.active).map((b) => ({ value: b.id, label: b.name }))} className="sm:min-w-40 sm:flex-1 sm:max-w-56" />
+            <FilterSelect param="status" value={sp.status ?? ""} label="สถานะ" options={Object.entries(WARNING_STATUS).map(([value, v]) => ({ value, label: v.label }))} className="sm:min-w-40 sm:flex-1 sm:max-w-56" />
+          </FilterSheet>
         </FilterBar>
       )}
       {focus && (

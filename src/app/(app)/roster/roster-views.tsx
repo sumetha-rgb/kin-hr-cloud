@@ -324,6 +324,13 @@ function DayEditorList({ rows, i, date, shifts, wards }: { rows: RosterRow[]; i:
         const mine = wards.filter((w) => w.branchId === r.branch);
         const home = mine.find((w) => w.id === r.home);
         const saved = parseWard(c.ward);
+        const top = r.top?.map((id) => shifts.find((s) => s.id === id)).filter((s): s is Shift => !!s);
+        const opt = (s: Shift) => (
+          <option key={s.id} value={s.id}>
+            {shiftShort(s)} {timeOf(s)}
+          </option>
+        );
+        const offOpt = !r.pair && <option value="off">หยุด</option>;
         const nameOf = (id: number | null) => wards.find((w) => w.id === id)?.name ?? home?.name ?? "วอร์ดเดิม";
         return (
           <ShownLi key={r.id} id={r.id} className="flex items-center gap-3 px-3 py-2">
@@ -339,27 +346,35 @@ function DayEditorList({ rows, i, date, shifts, wards }: { rows: RosterRow[]; i:
               )}
               {c.leave && <span className="mt-0.5 block text-xs font-medium text-rose-700">อนุมัติลาแล้ว: {c.leave.name}{c.leave.full ? "" : " (บางช่วง)"}</span>}
             </span>
-            <span className="flex w-[9.5rem] shrink-0 flex-col gap-1.5">
+            <span className="flex w-[10.75rem] shrink-0 flex-col gap-1.5">
             <select
               name={`${r.pair ? "pc" : "c"}_${r.id}_${date}`}
               defaultValue={c.value}
               aria-label={`เวรของ ${r.name}`}
               className={cn(
-                "w-full cursor-pointer rounded-xl border-0 py-2 pl-2.5 text-[13px] font-semibold",
+                "w-full cursor-pointer rounded-xl border-0 py-2.5 pl-2 text-base font-semibold",
                 shiftTone(c.shift),
                 c.assigned && "ring-1 ring-brand-500",
               )}
             >
               <option value="">{c.regular ? `${shiftShort(c.regular)} (กะประจำ)` : "ไม่มีเวร"}</option>
-              {shifts.map((s) => (
-                <option key={s.id} value={s.id}>
-                  {shiftShort(s)} {timeOf(s)}
-                </option>
-              ))}
-              {!r.pair && <option value="off">หยุด</option>}
+              {top ? (
+                <>
+                  <optgroup label="เวรของแผนกนี้">
+                    {top.map(opt)}
+                    {offOpt}
+                  </optgroup>
+                  <optgroup label="เวรอื่น">{shifts.filter((s) => !top.includes(s)).map(opt)}</optgroup>
+                </>
+              ) : (
+                <>
+                  {shifts.map(opt)}
+                  {offOpt}
+                </>
+              )}
             </select>
             {mine.length > 0 && (
-              <select name={`${r.pair ? "pcw" : "cw"}_${r.id}_${date}`} defaultValue={c.ward ?? ""} aria-label={`วอร์ดของ ${r.name}`} className="w-full cursor-pointer rounded-xl border border-brand-200 bg-white py-1.5 pl-2.5 text-[13px]">
+              <select name={`${r.pair ? "pcw" : "cw"}_${r.id}_${date}`} defaultValue={c.ward ?? ""} aria-label={`วอร์ดของ ${r.name}`} className="w-full cursor-pointer rounded-xl border border-brand-200 bg-white py-2 pl-2 text-base">
                 <option value="">{home ? `${home.name} (ประจำ)` : "เลือกวอร์ด"}</option>
                 {mine
                   .filter((w) => w.id !== r.home)

@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, ne, or } from "drizzle-orm";
+import { and, asc, desc, eq, getTableColumns, ne, or } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import Link from "next/link";
 import { db } from "@/db";
@@ -98,8 +98,9 @@ export default async function MyRoster({
       : Promise.resolve([]),
     me.departmentId
       ? db
-          .select()
+          .select({ ...getTableColumns(employees), pos: positions.name })
           .from(employees)
+          .leftJoin(positions, eq(employees.positionId, positions.id))
           .where(and(eq(employees.departmentId, me.departmentId), ne(employees.id, me.id), activeStaff, me.branchId ? eq(employees.branchId, me.branchId) : undefined))
           .orderBy(asc(employees.code))
       : Promise.resolve([]),
@@ -381,14 +382,15 @@ export default async function MyRoster({
                               code: p.code,
                               name: fullName(p),
                               nickname: p.nickname,
+                              sub: p.pos,
                             }))}
                           />
                         </div>
                         <Field label="เวรของฉันวันที่">
-                          <DateInput name="requesterDate" required min={today} defaultValue={day >= today ? day : today} />
+                          <DateInput name="requesterDate" required near min={today} defaultValue={day >= today ? day : today} />
                         </Field>
                         <Field label="แลกกับเวรของเพื่อนวันที่" hint="เว้นว่าง หรือวันเดียวกัน = สลับเวรกันวันนั้น · คนละวัน = ทำแทนกัน">
-                          <DateInput name="partnerDate" min={today} />
+                          <DateInput name="partnerDate" near min={today} />
                         </Field>
                         <Field label="เหตุผล">
                           <Input name="reason" placeholder="เช่น ติดธุระครอบครัว" />

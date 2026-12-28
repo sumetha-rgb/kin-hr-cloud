@@ -276,7 +276,7 @@ export function StepNav({ label, prev, next }: { label: React.ReactNode; prev: s
   return (
     <div className="flex w-full items-center justify-between rounded-full border border-brand-200 bg-brand-50/60 p-0.5 sm:w-auto">
       <Arrow href={prev} dir="prev" label="ก่อนหน้า" />
-      <span className="min-w-32 px-3 text-center text-[15px] font-semibold whitespace-nowrap text-brand-900 sm:text-sm">{label}</span>
+      <span className="min-w-0 flex-1 px-1 text-center text-[15px] sm:min-w-32 sm:flex-none sm:px-3 font-semibold whitespace-nowrap text-brand-900 sm:text-sm">{label}</span>
       <Arrow href={next} dir="next" label="ถัดไป" />
     </div>
   );
@@ -300,7 +300,8 @@ export function FilterSelect({
 }: {
   param: string;
   value: string;
-  options: Array<{ value: string | number; label: string }>;
+  /** group = หัวข้อของกลุ่ม (เรียงตัวเลือกในกลุ่มเดียวกันให้อยู่ติดกัน) */
+  options: Array<{ value: string | number; label: string; group?: string }>;
   placeholder?: string;
   label?: string;
   icon?: React.ReactNode;
@@ -317,7 +318,7 @@ export function FilterSelect({
     start(() => router.push(href({ [param]: v || null }), { scroll: false }));
   };
   const active = value !== "";
-  const all = [{ value: "", label: placeholder }, ...options.map((o) => ({ value: String(o.value), label: o.label }))];
+  const all = [{ value: "", label: placeholder, group: undefined as string | undefined }, ...options.map((o) => ({ value: String(o.value), label: o.label, group: o.group }))];
   const current = all.find((o) => o.value === value) ?? all[0];
   // ตัวเลือกยาว (เกิน 12) → มีช่องพิมพ์ค้นหาในรายการ
   const searchable = options.length > 12;
@@ -356,37 +357,40 @@ export function FilterSelect({
 
   return (
     <div ref={boxRef} className={cn("relative", className)}>
-      <button
-        type="button"
-        onClick={() => setOpen((o) => !o)}
-        onKeyDown={onKey}
-        aria-haspopup="listbox"
-        aria-expanded={open}
-        aria-label={label}
-        className={cn(
-          "flex min-h-11 w-full items-center gap-2 rounded-full border py-2 pr-10 text-left transition outline-none focus-visible:ring-4 focus-visible:ring-brand-100 sm:min-h-10",
-          active ? "border-brand-400 bg-brand-50" : "border-brand-200 bg-white hover:border-brand-300",
-          icon || label ? "pl-4" : "pl-4",
-          active && "pr-16",
-          pending && "opacity-60",
-        )}
-      >
-        {icon && <span className="text-brand-500">{icon}</span>}
-        {label && <span className={cn("shrink-0 text-xs font-medium whitespace-nowrap", active ? "text-brand-700" : "text-stone-500")}>{label}</span>}
-        {label && <span className={cn("h-3.5 w-px shrink-0", active ? "bg-brand-300" : "bg-brand-200")} aria-hidden />}
-        <span className={cn("min-w-0 flex-1 truncate text-[15px] sm:text-sm", active ? "font-medium text-brand-900" : "text-brand-900")}>{current.label}</span>
-      </button>
-      {active && (
-        <button type="button" onClick={() => set("")} className="absolute top-1/2 right-8 flex size-7 -translate-y-1/2 items-center justify-center rounded-full text-brand-600 hover:bg-white hover:text-rose-600" aria-label={`ล้างตัวกรอง${label ?? ""}`}>
-          <Icon name="x" className="size-3.5" />
+      <div className="relative">
+        <button
+          type="button"
+          onClick={() => setOpen((o) => !o)}
+          onKeyDown={onKey}
+          aria-haspopup="listbox"
+          aria-expanded={open}
+          aria-label={label}
+          className={cn(
+            "flex min-h-11 w-full items-center gap-2 rounded-full border py-2 pr-10 text-left transition outline-none focus-visible:ring-4 focus-visible:ring-brand-100 sm:min-h-10",
+            active ? "border-brand-400 bg-brand-50" : "border-brand-200 bg-white hover:border-brand-300",
+            icon || label ? "pl-4" : "pl-4",
+            active && "pr-16",
+            pending && "opacity-60",
+          )}
+        >
+          {icon && <span className="text-brand-500">{icon}</span>}
+          {label && <span className={cn("shrink-0 text-xs font-medium whitespace-nowrap", active ? "text-brand-700" : "text-stone-500")}>{label}</span>}
+          {label && <span className={cn("h-3.5 w-px shrink-0", active ? "bg-brand-300" : "bg-brand-200")} aria-hidden />}
+          <span className={cn("min-w-0 flex-1 truncate text-[15px] sm:text-sm", active ? "font-medium text-brand-900" : "text-brand-900")}>{current.label}</span>
         </button>
-      )}
-      <svg viewBox="0 0 24 24" className={cn("pointer-events-none absolute top-1/2 right-3 size-4 -translate-y-1/2 text-brand-500 transition", open && "rotate-180")} fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" aria-hidden>
-        <path d="M6 9l6 6 6-6" />
-      </svg>
+        {active && (
+          <button type="button" onClick={() => set("")} className="absolute top-1/2 right-8 flex size-7 -translate-y-1/2 items-center justify-center rounded-full text-brand-600 hover:bg-white hover:text-rose-600" aria-label={`ล้างตัวกรอง${label ?? ""}`}>
+            <Icon name="x" className="size-3.5" />
+          </button>
+        )}
+        <svg viewBox="0 0 24 24" className={cn("pointer-events-none absolute top-1/2 right-3 size-4 -translate-y-1/2 text-brand-500 transition", open && "rotate-180")} fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" aria-hidden>
+          <path d="M6 9l6 6 6-6" />
+        </svg>
+      </div>
 
       {open && (
-        <div className="animate-in absolute top-full left-0 z-30 mt-1.5 w-full min-w-56 overflow-hidden rounded-2xl border border-brand-200 bg-white shadow-lift">
+        // ในแผ่นตัวกรองบนมือถือ (FilterSheet): รายการกางต่อใต้ช่อง ไม่ลอยทับจนตกขอบจอ
+        <div className="animate-in absolute top-full left-0 z-30 mt-1.5 w-full min-w-56 overflow-hidden rounded-2xl border border-brand-200 bg-white shadow-lift max-sm:group-data-[open]/sheet:static">
           {searchable && (
             <div className="relative border-b border-brand-100 p-1.5">
               <Icon name="search" className="pointer-events-none absolute top-1/2 left-4 size-4 -translate-y-1/2 text-brand-400" />
@@ -409,6 +413,7 @@ export function FilterSelect({
             const sel = o.value === value;
             return (
               <li key={o.value || "__all"} role="option" aria-selected={sel}>
+                {o.group && o.group !== list[i - 1]?.group && <span className="mt-1 block border-t border-brand-100 px-3 pt-2.5 pb-1 text-[13px] font-medium text-brand-700">{o.group}</span>}
                 <button
                   type="button"
                   onMouseEnter={() => setHi(i)}

@@ -6,6 +6,7 @@ import { branches, departments, employees, holidays, positions, shiftSwaps, shif
 import { FilterBar, FilterSelect, StepNav } from "@/components/filter-bar";
 import { SubmitButton } from "@/components/submit-button";
 import { Badge, Flash, Input, LinkButton, PageHeader, SectionHeader, Tabs } from "@/components/ui";
+import { deptOptions } from "@/lib/dept-options";
 import { approversOf, deptSide, inRosterDept, rosterGrantDepts, rosterTeamOf } from "@/lib/approval";
 import { isHR, requireUser } from "@/lib/auth";
 import { deptCells, effectiveMode, loadPairRoster, loadRoster, MODE_LABEL, rosterCycle, shiftShort, shiftTone } from "@/lib/roster";
@@ -119,7 +120,24 @@ export default async function RosterPage({
   const wardsHref = setScope ? `/roster/wards?dept=${setScope.deptId}&branch=${setScope.branchId}` : undefined;
   const byId = new Map(allShifts.map((s) => [s.id, s]));
   const holiday = new Map(hol.map((h) => [h.date, h.name]));
+  // เวรที่แต่ละแผนกใช้จัดจริง (รอบนี้ + 4 สัปดาห์ก่อน) → ขึ้นก่อนในรายการเลือกเวรบนมือถือ
+  const usedBy = new Map<number | null, Set<number>>();
+  for (const { e } of emps) {
+    const p = asPair(e);
+    const key = p ? (deptId ?? [...homeDepts][0] ?? null) : e.departmentId;
+    const set = usedBy.get(key) ?? new Set<number>();
+    for (const m of p ? [pairRoster, prevPair] : [roster, prevRoster]) for (const id of m.get(e.id)?.values() ?? []) if (id) set.add(id);
+    usedBy.set(key, set);
+  }
+  /** เวรของแผนก เรียงตามเวลา เวร 24 ชม. ไว้ท้าย · ไม่มี = ยังไม่เคยจัด หรือใช้ครบทุกเวร (ไม่ต้องแยกกลุ่ม) */
+  const topOf = (e: (typeof emps)[number]["e"]) => {
+    const set = usedBy.get(asPair(e) ? (deptId ?? [...homeDepts][0] ?? null) : e.departmentId);
+    if (!set?.size) return undefined;
+    const top = allShifts.filter((s) => set.has(s.id)).sort((a, b) => Number(a.startTime === a.endTime) - Number(b.startTime === b.endTime));
+    return top.length && top.length < allShifts.length ? top.map((s) => s.id) : undefined;
+  };
   const rows = emps.map(({ e, dept, pos }) => ({
+    top: topOf(e),
     id: e.id,
     name: rosterName(e),
     sub: [pos ?? dept ?? "-", e.attendanceMode === "roster" ? MODE_LABEL.roster : null, e.dualTeam ? "2 ฝ่าย" : null].filter(Boolean).join(" · "),
@@ -277,7 +295,7 @@ export default async function RosterPage({
           }
         />
         {depts.length > 0 && (
-          <FilterSelect param="dept" value={sp.dept ?? ""} label="แผนก" placeholder="ทุกแผนก" options={depts.map((d) => ({ value: d.id, label: d.name }))} className="min-w-44" />
+          <FilterSelect param="dept" value={sp.dept ?? ""} label="แผนก" placeholder="ทุกแผนก" options={deptOptions(depts)} className="min-w-44" />
         )}
         {hr && nurseDept && branchRows.length > 1 && (
           <FilterSelect param="branch" value={branchId ? String(branchId) : ""} label="สาขา" placeholder="ทุกสาขา" options={branchRows.map((b) => ({ value: b.id, label: b.name }))} className="min-w-44" />
@@ -442,6 +460,7 @@ export default async function RosterPage({
                 branch: r.branch,
                 pos: r.pos,
                 scope: `${r.pair ? "pair" : x.e.departmentId}-${r.branch}`,
+                ...(r.top ? { top: r.top } : {}),
                 ...(r.lead ? { lead: true } : {}),
                 ...(r.pair ? { pair: true } : {}),
                 ...(x.planning && !r.pair && x.e.attendanceMode === "roster" ? { dk: x.simple ? ("simple" as const) : ("full" as const) } : {}),
