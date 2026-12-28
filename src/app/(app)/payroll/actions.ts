@@ -67,7 +67,7 @@ export async function finalizeRun(fd: FormData) {
   const empOf = new Map([...userOf].map(([emp, user]) => [user, emp]));
   await notify([...userOf.values()], (userId) => ({
     kind: "payslip",
-    title: `สลิปเงินเดือน${fmtMonth(run.year, run.month)}ออกแล้ว`,
+    title: `สลิปเงินเดือน ${fmtMonth(run.year, run.month)} ออกแล้ว`,
     body: "แตะเพื่อดูสลิปของคุณ",
     href: `/payroll/${id}/slip/${empOf.get(userId)}`,
   }));

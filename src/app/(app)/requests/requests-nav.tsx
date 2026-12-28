@@ -1,6 +1,8 @@
 "use client";
 
+import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { Icon } from "@/components/icons";
 import { RouteTabs } from "@/components/route-tabs";
 import { PageHeader } from "@/components/ui";
 
@@ -30,13 +32,11 @@ export function RequestsNav({ canSubmit, approver, hr }: { canSubmit: boolean; a
   return (
     <>
       <PageHeader title="ลา / OT / แก้เวลา" subtitle="ยื่นและติดตามใบลา OT แก้เวลา ว่าถึงขั้นไหนแล้ว" />
-      {canSubmit && (
-        <RouteTabs
-          items={[
-            { href: "/requests/mine", label: "คำขอของฉัน" },
-            { href: "/requests/new", label: "+ ยื่นคำขอ" },
-          ]}
-        />
+      {canSubmit && path.startsWith("/requests/new") && (
+        <Link href="/requests/mine" className="-mt-2 mb-4 inline-flex items-center gap-1 py-1 text-[15px] font-medium text-brand-700 hover:text-brand-900">
+          <Icon name="chevronLeft" className="size-5" />
+          คำขอของฉัน
+        </Link>
       )}
     </>
   );

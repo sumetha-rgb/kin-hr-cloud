@@ -1,6 +1,6 @@
 import { eq } from "drizzle-orm";
 import Link from "next/link";
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { db } from "@/db";
 import { employees } from "@/db/schema";
 import { Icon } from "@/components/icons";
@@ -8,6 +8,8 @@ import { Pnd50Form } from "@/components/pnd50-form";
 import { PrintButton } from "@/components/print-button";
 import { requireUser } from "@/lib/auth";
 import { canEditFinance, financeScope, inFinanceScope } from "@/lib/finance";
+import { employeeView } from "@/lib/employee-view";
+import { getSettings } from "@/lib/payroll-run";
 import { pnd50Year } from "@/lib/pnd50";
 
 export const metadata = { title: "หนังสือรับรองการหักภาษี ณ ที่จ่าย (50 ทวิ)" };
@@ -23,6 +25,8 @@ export default async function Pnd50Tawi({ params }: { params: Promise<{ year: st
   if (!hr && u.employeeId !== empId) notFound();
   const [[e], { dataOf, isThisYear }] = await Promise.all([db.select().from(employees).where(eq(employees.id, empId)), pnd50Year(year)]);
   if (!e) notFound();
+  // ของตัวเอง: เปิดได้เมื่อ HR เปิดให้เห็น และปีนั้นจบแล้ว
+  if (!hr && (isThisYear || !employeeView(await getSettings()).taxCert)) redirect("/?error=" + encodeURIComponent("หนังสือรับรองภาษี (50 ทวิ) ยังไม่เปิดให้ดู สอบถามฝ่ายบุคคล"));
   const data = dataOf(e);
 
   return (

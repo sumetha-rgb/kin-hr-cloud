@@ -96,7 +96,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
     icon: "clock",
     section: MANAGE,
   };
-  const myRoster: NavItem = { href: "/roster/me", label: "ตารางเวร", sub: "เวรของฉันและเพื่อน แลกเวร", icon: "calendar", section: ME };
+  const myRoster: NavItem = { href: "/roster/me", match: ["/roster/dayoff"], label: "ตารางเวร", sub: "เวรของฉันและเพื่อน แลกเวร", icon: "calendar", section: ME };
   const myCerts: NavItem = { href: "/certificates", label: "ขอหนังสือรับรอง", sub: "รับรองการทำงาน / เงินเดือน", icon: "document", section: ME };
   const profile: NavItem = { href: "/account", label: "โปรไฟล์ของฉัน", icon: "user", section: ME };
   const alerts: NavItem = { href: "/notifications", label: "การแจ้งเตือน", icon: "bell", badge: unread };
@@ -196,8 +196,8 @@ export default async function AppLayout({ children }: { children: React.ReactNod
     rosterOnly: m === myRoster,
   }));
 
-  // แถบล่างมือถือ: ปุ่มสแกนหน้าอยู่กลาง (ช่องที่ 3)
-  const mobileItems: NavItem[] = user.employeeId ? (mgr ? [home, approve, scan, myRequests] : [home, myAttendance, scan, myRequests]) : [home, approve, personnel, teamAttendance];
+  // แถบล่างมือถือ: ปุ่มสแกนหน้าอยู่กลาง (ช่องที่ 3) · คนทำงานตามตารางเวรเปิดดูเวรบ่อยกว่า จึงเป็น "ตารางเวร" แทน "เวลางาน"
+  const mobileItems: NavItem[] = user.employeeId ? (mgr ? [home, approve, scan, myRequests] : [home, rosterStaff ? myRoster : myAttendance, scan, myRequests]) : [home, approve, personnel, teamAttendance];
 
   return (
     <div className="min-h-dvh">

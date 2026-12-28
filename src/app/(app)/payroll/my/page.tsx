@@ -7,7 +7,7 @@ import { DesktopOnly, MobileCard, MobileList, PageHeader, Table, btn } from "@/c
 import { requireUser } from "@/lib/auth";
 import { employeeView } from "@/lib/employee-view";
 import { getSettings } from "@/lib/payroll-run";
-import { fmtDate, fmtMonth } from "@/lib/time";
+import { bkkDateStr, fmtDate, fmtMonth } from "@/lib/time";
 import { fmtMoney } from "@/lib/util";
 
 export const metadata = { title: "สลิปเงินเดือน" };
@@ -23,9 +23,11 @@ export default async function MySlips() {
         .orderBy(desc(payrollRuns.year), desc(payrollRuns.month))
     : [];
   // ยอดเงินในหน้ารวม: ปกติซ่อน กดเข้าสลิปจึงเห็น (ตั้งได้ที่ ตั้งค่าระบบ → สิ่งที่พนักงานเห็น)
-  const totals = employeeView(await getSettings()).slipTotals;
-  // ปีที่มีสลิป → ออก 50 ทวิ ของปีนั้นได้
-  const years = [...new Set(rows.map(({ run }) => run.year))];
+  const view = employeeView(await getSettings());
+  const totals = view.slipTotals;
+  // 50 ทวิ: เมื่อ HR เปิดให้เห็น และเฉพาะปีที่จบแล้ว (ระหว่างปียอดยังไม่ครบ)
+  const thisYear = Number(bkkDateStr().slice(0, 4));
+  const years = view.taxCert ? [...new Set(rows.map(({ run }) => run.year))].filter((y) => y < thisYear) : [];
   return (
     <>
       <PageHeader

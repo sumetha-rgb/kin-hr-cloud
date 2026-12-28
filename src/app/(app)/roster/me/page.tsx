@@ -328,6 +328,79 @@ export default async function MyRoster({
             <NextCard label="วันนี้" date={today} shifts={allOf(today)} wards={wardsOn(me, today)} />
             <NextCard label="เวรถัดไป" date={nextDate} shifts={nextDate ? allOf(nextDate) : []} wards={nextDate ? wardsOn(me, nextDate) : []} />
           </div>
+          {/* ขอวันหยุด / แลกเวร: อยู่ใต้เวรวันนี้ ไม่ต้องเลื่อนลงไปหาล่างสุด */}
+          {rosterStaff && (
+            <div className="mb-6 space-y-3">
+              {planning && (
+                <Link
+                  href={`/roster/dayoff?ym=${planCyc.ym}`}
+                  className="flex items-center gap-3 rounded-3xl border border-brand-200/80 bg-white p-4 shadow-card transition hover:bg-brand-50/50 sm:p-5"
+                >
+                  <span className="flex size-10 shrink-0 items-center justify-center gap-0.5 rounded-2xl bg-brand-50">
+                    <span className="size-3 rounded-sm bg-stone-900" />
+                    <span className="size-3 rounded-sm bg-stone-400" />
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <span className="block font-semibold text-brand-900">ขอวันหยุดรอบ {fmtMonth(planCyc.year, planCyc.month)}</span>
+                    <span className="block text-sm text-stone-500">
+                      {planStatus} · เลือกแล้ว {planRows.filter((r) => r.status !== "rejected").length}/{planQuota.must + planQuota.prefer} วัน
+                      {!planSimple && ` (ดำ ${planQuota.must} · เทา ${planQuota.prefer})`}
+                    </span>
+                    {planDeadline && !planRows.some((r) => r.status === "approved") && (
+                      <span className="mt-0.5 block text-sm font-semibold text-rose-600">
+                        {planDeadline.closed ? `ปิดรับแล้ว (${fmtDate(planDeadline.date)})` : `ปิดรับวันที่ ${fmtDate(planDeadline.date)}${planDeadline.days === 0 ? " · วันนี้วันสุดท้าย" : ` · อีก ${planDeadline.days} วัน`}`}
+                      </span>
+                    )}
+                  </span>
+                  <Icon name="chevronRight" className="size-5 shrink-0 text-brand-400" />
+                </Link>
+              )}
+              {rosterStaff && (
+                <details className="group rounded-3xl border border-brand-200/80 bg-white shadow-card" open={!!sp.error}>
+                  <summary className="flex cursor-pointer list-none items-center gap-3 p-4 sm:p-5">
+                    <span className="flex size-10 items-center justify-center rounded-2xl bg-brand-50 text-brand-700">
+                      <Icon name="calendar" className="size-5" />
+                    </span>
+                    <span className="min-w-0 flex-1">
+                      <span className="block font-semibold text-brand-900">ขอแลกเวรกับเพื่อน</span>
+                      <span className="block text-sm text-stone-500">เพื่อนตอบรับ แล้วหัวหน้าอนุมัติ ตารางจะเปลี่ยนให้เอง</span>
+                    </span>
+                    <Icon name="chevronRight" className="size-5 text-brand-400 transition group-open:rotate-90" />
+                  </summary>
+                  <div className="border-t border-brand-100 p-4 sm:p-5">
+                    {peers.length === 0 ? (
+                      <p className="text-sm text-stone-500">ไม่มีเพื่อนในแผนกที่แลกเวรได้</p>
+                    ) : (
+                      <form action={requestSwap} className="space-y-3">
+                        <div>
+                          <span className="mb-1 block text-sm font-medium text-brand-800">แลกกับ</span>
+                          <EmployeePicker
+                            name="partnerId"
+                            options={peers.map((p) => ({
+                              id: p.id,
+                              code: p.code,
+                              name: fullName(p),
+                              nickname: p.nickname,
+                            }))}
+                          />
+                        </div>
+                        <Field label="เวรของฉันวันที่">
+                          <DateInput name="requesterDate" required min={today} defaultValue={day >= today ? day : today} />
+                        </Field>
+                        <Field label="แลกกับเวรของเพื่อนวันที่" hint="เว้นว่าง หรือวันเดียวกัน = สลับเวรกันวันนั้น · คนละวัน = ทำแทนกัน">
+                          <DateInput name="partnerDate" min={today} />
+                        </Field>
+                        <Field label="เหตุผล">
+                          <Input name="reason" placeholder="เช่น ติดธุระครอบครัว" />
+                        </Field>
+                        <SubmitButton>ส่งคำขอแลกเวร</SubmitButton>
+                      </form>
+                    )}
+                  </div>
+                </details>
+              )}
+            </div>
+          )}
           <SectionHeader
             title={rosterMe ? "เวรของฉัน" : "วันทำงานของฉัน"}
             subtitle={`${homeWard(me) ? `ประจำ ${homeWard(me)!.name} · ` : ""}รอบนี้${rosterMe ? "มีเวร" : "ทำงาน"} ${pairCount ? `${homeName} ${myCount} เวร และ${pairName} ${pairCount} เวร` : `${myCount} วัน`} · กดที่วันเพื่อดูว่าใครทำงานวันนั้นบ้าง`}
@@ -354,6 +427,28 @@ export default async function MyRoster({
         </section>
 
         <section id="team" className="min-w-0 scroll-mt-20 lg:col-start-2 lg:row-span-2 lg:row-start-1 lg:rounded-3xl lg:border lg:border-brand-200/70 lg:bg-white/60 lg:p-5">
+          {/* มือถือ: ปฏิทินข้างบนคือเวรของฉันอยู่แล้ว ไม่แสดงซ้ำ — เหลือปุ่มเปิดดูทั้งแผนก */}
+          {!all && (
+            <div className="space-y-3 lg:hidden">
+              {gridRows.length > 0 && (
+                <Link href={`${q({ all: "1", who: null })}#team`} scroll={false} className="flex items-center gap-3 rounded-3xl border border-brand-200/80 bg-white p-4 shadow-card">
+                  <span className="flex size-10 shrink-0 items-center justify-center rounded-2xl bg-brand-50 text-brand-700">
+                    <Icon name="people" className="size-5" />
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <span className="block font-semibold text-brand-900">ดูเวรของทุกคนในแผนก</span>
+                    <span className="block text-sm text-stone-500">{gridRows.length} คน · เลือกดูเป็นวัน สัปดาห์ หรือเดือน</span>
+                  </span>
+                  <Icon name="chevronRight" className="size-5 shrink-0 text-brand-400" />
+                </Link>
+              )}
+              <a href={`/roster/me/csv?ym=${cyc.ym}${deptId ? `&dept=${deptId}` : ""}`} download className="inline-flex items-center gap-1.5 px-1 py-1 text-sm font-medium text-brand-800">
+                <CsvIcon />
+                ดาวน์โหลดเวรของฉัน (CSV)
+              </a>
+            </div>
+          )}
+          <div className={cn(!all && "hidden lg:block")}>
           <SectionHeader
             title={all ? (deptName ? `เวรของแผนก${deptName}` : "เวรของทั้งแผนก") : `ตารางเวรของฉัน${myDepts.length > 1 && deptName ? ` · ${deptName}` : ""}`}
             subtitle={all ? "แสดงเฉพาะคนที่จัดเวรแล้ว · เลือกดูเป็นวัน สัปดาห์ หรือทั้งเดือน" : "แสดงเฉพาะเวรของคุณ · กด “แสดงทั้งหมด” เพื่อดูเวรของทุกคนในแผนก"}
@@ -484,78 +579,10 @@ export default async function MyRoster({
               <p className="mt-2 text-xs text-stone-500">ทั้งรอบแบบ Excel · เลื่อนตารางไปทางขวาเพื่อดูวันที่เหลือ · แถวที่มีพื้นสี = คุณ</p>
             </>
           )}
+          </div>
         </section>
 
         <div className="min-w-0 space-y-5 lg:col-start-1 lg:row-start-2">
-          {planning && (
-            <Link
-              href={`/roster/dayoff?ym=${planCyc.ym}`}
-              className="flex items-center gap-3 rounded-3xl border border-brand-200/80 bg-white p-4 shadow-card transition hover:bg-brand-50/50 sm:p-5"
-            >
-              <span className="flex size-10 shrink-0 items-center justify-center gap-0.5 rounded-2xl bg-brand-50">
-                <span className="size-3 rounded-sm bg-stone-900" />
-                <span className="size-3 rounded-sm bg-stone-400" />
-              </span>
-              <span className="min-w-0 flex-1">
-                <span className="block font-semibold text-brand-900">ขอวันหยุดรอบ {fmtMonth(planCyc.year, planCyc.month)}</span>
-                <span className="block text-sm text-stone-500">
-                  {planStatus} · เลือกแล้ว {planRows.filter((r) => r.status !== "rejected").length}/{planQuota.must + planQuota.prefer} วัน
-                  {!planSimple && ` (ดำ ${planQuota.must} · เทา ${planQuota.prefer})`}
-                </span>
-                {planDeadline && !planRows.some((r) => r.status === "approved") && (
-                  <span className="mt-0.5 block text-sm font-semibold text-rose-600">
-                    {planDeadline.closed ? `ปิดรับแล้ว (${fmtDate(planDeadline.date)})` : `ปิดรับวันที่ ${fmtDate(planDeadline.date)}${planDeadline.days === 0 ? " · วันนี้วันสุดท้าย" : ` · อีก ${planDeadline.days} วัน`}`}
-                  </span>
-                )}
-              </span>
-              <Icon name="chevronRight" className="size-5 shrink-0 text-brand-400" />
-            </Link>
-          )}
-          {rosterStaff && (
-            <details className="group rounded-3xl border border-brand-200/80 bg-white shadow-card" open={!!sp.error}>
-              <summary className="flex cursor-pointer list-none items-center gap-3 p-4 sm:p-5">
-                <span className="flex size-10 items-center justify-center rounded-2xl bg-brand-50 text-brand-700">
-                  <Icon name="calendar" className="size-5" />
-                </span>
-                <span className="min-w-0 flex-1">
-                  <span className="block font-semibold text-brand-900">ขอแลกเวรกับเพื่อน</span>
-                  <span className="block text-sm text-stone-500">เพื่อนตอบรับ แล้วหัวหน้าอนุมัติ ตารางจะเปลี่ยนให้เอง</span>
-                </span>
-                <Icon name="chevronRight" className="size-5 text-brand-400 transition group-open:rotate-90" />
-              </summary>
-              <div className="border-t border-brand-100 p-4 sm:p-5">
-                {peers.length === 0 ? (
-                  <p className="text-sm text-stone-500">ไม่มีเพื่อนในแผนกที่แลกเวรได้</p>
-                ) : (
-                  <form action={requestSwap} className="space-y-3">
-                    <div>
-                      <span className="mb-1 block text-sm font-medium text-brand-800">แลกกับ</span>
-                      <EmployeePicker
-                        name="partnerId"
-                        options={peers.map((p) => ({
-                          id: p.id,
-                          code: p.code,
-                          name: fullName(p),
-                          nickname: p.nickname,
-                        }))}
-                      />
-                    </div>
-                    <Field label="เวรของฉันวันที่">
-                      <DateInput name="requesterDate" required min={today} defaultValue={day >= today ? day : today} />
-                    </Field>
-                    <Field label="แลกกับเวรของเพื่อนวันที่" hint="เว้นว่าง หรือวันเดียวกัน = สลับเวรกันวันนั้น · คนละวัน = ทำแทนกัน">
-                      <DateInput name="partnerDate" min={today} />
-                    </Field>
-                    <Field label="เหตุผล">
-                      <Input name="reason" placeholder="เช่น ติดธุระครอบครัว" />
-                    </Field>
-                    <SubmitButton>ส่งคำขอแลกเวร</SubmitButton>
-                  </form>
-                )}
-              </div>
-            </details>
-          )}
-
           {swaps.length > 0 && (
             <Card title="ประวัติการแลกเวร">
               <ul className="divide-y divide-brand-100 text-sm">

@@ -64,7 +64,7 @@ async function myShifts(employeeId: number, today: string) {
   ]);
   if (!me) return null;
   const mode = effectiveMode(me, me.noClock);
-  if (mode === "exempt") return "ไม่ต้องลงเวลา";
+  if (mode === "exempt") return { exempt: true as const };
   const word = mode === "roster" ? "เวร" : "กะ";
   const holName = new Map(hol.map((h) => [h.date, h.name]));
   const label = (d: string) => {
@@ -77,7 +77,7 @@ async function myShifts(employeeId: number, today: string) {
       .sort((a, b) => a.startTime.localeCompare(b.startTime));
     return day.map((s) => `${s.code ? `${s.code} ` : ""}${s.startTime}–${s.endTime}`).join(" + ") || "หยุด";
   };
-  return `${word}วันนี้ ${label(today)} · พรุ่งนี้ ${label(addDays(today, 1))}`;
+  return { exempt: false as const, word, today: label(today), tomorrow: label(addDays(today, 1)) };
 }
 
 function greeting() {
@@ -123,7 +123,7 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
   ]);
   // สัปดาห์นี้ของฉัน (จ–อา): เวร/กะ เวลาเข้า-ออก สถานะ — ไม่แสดงสำหรับคนที่ไม่ต้องลงเวลา
   const weekStart = addDays(today, -(isoWeekday(today) - 1));
-  const [myWeek] = user.employeeId && shiftLine !== "ไม่ต้องลงเวลา" ? await loadAttendance({ start: weekStart, end: addDays(weekStart, 6), employeeIds: [user.employeeId] }) : [];
+  const [myWeek] = user.employeeId && !shiftLine?.exempt ? await loadAttendance({ start: weekStart, end: addDays(weekStart, 6), employeeIds: [user.employeeId] }) : [];
   // รายการของวันนี้ + สแกนเข้าเมื่อวานที่ยังไม่ได้ออก (เวรข้ามคืน)
   const open = user.employeeId ? await openIn(user.employeeId, punches) : null;
   const mine = punches.filter((l) => l.punchedAt >= from || l === open);
@@ -201,8 +201,9 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
           <div className="relative mt-5 grid gap-3 sm:grid-cols-[1.4fr_1fr_1fr]">
             <Link
               href="/checkin"
-              className="flex items-center gap-4 rounded-3xl bg-white p-4 text-brand-900 shadow-lg shadow-black/20 transition active:scale-[.99] sm:p-5"
+              className="block rounded-3xl bg-white p-4 text-brand-900 shadow-lg shadow-black/20 transition active:scale-[.99] sm:p-5"
             >
+              <span className="flex items-center gap-4">
               <span
                 className={cn(
                   "flex size-14 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br text-white shadow",
@@ -218,9 +219,35 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
                     ? `เข้างาน${lastIn.punchedAt < from ? "เมื่อวาน" : ""} ${bkkTimeStr(lastIn.punchedAt)} น.${roundsToday > 1 ? ` · รอบที่ ${roundsToday}` : ""}`
                     : `เข้า ${firstIn ? `${bkkTimeStr(firstIn.punchedAt)} น.` : "—"} · ออก ${lastOut ? `${bkkTimeStr(lastOut.punchedAt)} น.` : "—"}`}
                 </span>
-                {shiftLine && <span className="mt-0.5 block text-xs font-medium text-stone-500">{shiftLine}</span>}
+                {shiftLine?.exempt && <span className="mt-0.5 block text-sm text-stone-500">ไม่ต้องลงเวลา</span>}
               </span>
-              <Icon name="chevronRight" className="ml-auto size-6 text-brand-400" />
+              <Icon name="chevronRight" className="ml-auto size-6 shrink-0 text-brand-400" />
+              </span>
+              {/* เวรวันนี้/พรุ่งนี้: ตัวใหญ่ อ่านได้ทันทีที่เปิดเว็บ */}
+              {shiftLine && !shiftLine.exempt && (
+                <span className="mt-4 grid grid-cols-2 gap-2">
+                  {(
+                    [
+                      ["วันนี้", shiftLine.today],
+                      ["พรุ่งนี้", shiftLine.tomorrow],
+                    ] as const
+                  ).map(([day, text], i) => (
+                    <span key={day} className={cn("block rounded-2xl px-3 py-2.5", i ? "bg-stone-50" : "bg-brand-50 ring-1 ring-brand-200")}>
+                      <span className="block text-sm text-stone-600">
+                        {shiftLine.word}{day}
+                      </span>
+                      <span className={cn("block text-[17px] leading-snug font-semibold tabular-nums", text.startsWith("หยุด") && "text-stone-500")}>
+                        {/* ช่วงเวลาไม่ตัดกลาง: "D" ขึ้นบรรทัดหนึ่ง "08:00–20:00" อีกบรรทัดได้ */}
+                        {text.split(" ").map((t, j) => (
+                          <span key={j} className="mr-1.5 inline-block whitespace-nowrap">
+                            {t}
+                          </span>
+                        ))}
+                      </span>
+                    </span>
+                  ))}
+                </span>
+              )}
             </Link>
             <Link href="/requests/mine" className="rounded-3xl bg-white/[.08] p-4 ring-1 ring-white/15 backdrop-blur transition hover:bg-white/[.12] sm:p-5">
               <span className="block text-sm text-brand-200/90">คำขอที่รออนุมัติ</span>
@@ -257,10 +284,10 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
                   d.date === today ? "border-brand-500 bg-brand-50/60" : "border-brand-100",
                 )}
               >
-                <span className={cn("text-[10px] font-medium whitespace-nowrap sm:text-[11px]", isoWeekday(d.date) >= 6 || d.holiday ? "text-rose-600" : "text-stone-500")}>
+                <span className={cn("text-[11px] font-medium whitespace-nowrap sm:text-xs", isoWeekday(d.date) >= 6 || d.holiday ? "text-rose-600" : "text-stone-500")}>
                   {WEEKDAY_TH[isoWeekday(d.date)]} {Number(d.date.slice(8))}
                 </span>
-                <span className={cn("w-full truncate rounded-md py-0.5 text-[10px] font-semibold tracking-tight sm:text-[11px]", d.scheduled && d.shift ? shiftTone(d.shift) : "bg-stone-100 text-stone-400")}>
+                <span className={cn("w-full truncate rounded-md py-0.5 text-xs font-semibold tracking-tight", d.scheduled && d.shift ? shiftTone(d.shift) : "bg-stone-100 text-stone-400")}>
                   {d.scheduled && d.shift ? shiftShort(d.shift) : "หยุด"}
                 </span>
                 <span className="hidden text-xs text-stone-600 tabular-nums md:block">
