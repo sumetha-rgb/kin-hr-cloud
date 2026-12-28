@@ -47,6 +47,7 @@ export function DateInput({
   lang = "th",
   placeholder = lang === "en" ? "Select date" : "เลือกวันที่",
   id,
+  onChange,
 }: {
   name: string;
   defaultValue?: string | null;
@@ -58,6 +59,8 @@ export function DateInput({
   lang?: "th" | "en";
   placeholder?: string;
   id?: string;
+  /** บอกค่าที่เลือก ("" = ล้าง) ให้ฟอร์มที่ต้องแสดงผลตามวันที่ */
+  onChange?: (value: string) => void;
 }) {
   const en = lang === "en";
   const [months, week, weekLong, plus] = en ? [MONTHS_EN, WEEK_EN, WEEK_LONG_EN, 0] : [MONTHS, WEEK, WEEK_LONG, 543];
@@ -99,6 +102,7 @@ export function DateInput({
   const step = (d: number) => setView((v) => ({ y: v.m + d < 0 ? v.y - 1 : v.m + d > 11 ? v.y + 1 : v.y, m: (v.m + d + 12) % 12 }));
   const pick = (s: string) => {
     setValue(s);
+    onChange?.(s);
     setOpen(false);
   };
 

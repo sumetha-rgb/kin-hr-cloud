@@ -6,7 +6,7 @@ import { cn } from "@/lib/util";
  * ป้ายสถานะของวัน · compact = ช่องแคบ (เช่น แถบสัปดาห์หน้าหลัก) แสดงแค่สถานะหลัก ตัดคำถ้ายาวเกินช่อง
  * วันไม่ต้องลงเวลา: เหตุผลแยกเป็นข้อความเล็กใต้ป้าย (ไม่ยัดรวมในป้ายจนล้น)
  */
-export function DayStatusBadge({ d, compact = false }: { d: DayRecord; compact?: boolean }) {
+export function DayStatusBadge({ d, compact = false, minutes = true }: { d: DayRecord; compact?: boolean; /** false = ไม่บอกจำนวนนาทีที่สาย */ minutes?: boolean }) {
   const tone = (
     {
       present: "green",
@@ -40,7 +40,7 @@ export function DayStatusBadge({ d, compact = false }: { d: DayRecord; compact?:
       <Badge tone={tone}>{label}</Badge>
       {reason && <span className="min-w-0 text-xs leading-snug text-sky-700">{reason}</span>}
       {d.status !== "leave" && d.leave && <Badge tone="blue">{d.leave.name} (ครึ่งวัน)</Badge>}
-      {d.lateMinutes > 0 && d.status !== "late" && <Badge tone="amber">สาย {d.lateMinutes} นาที</Badge>}
+      {d.lateMinutes > 0 && d.status !== "late" && <Badge tone="amber">{minutes ? `สาย ${d.lateMinutes} นาที` : "สาย"}</Badge>}
     </span>
   );
 }

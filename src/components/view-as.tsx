@@ -2,11 +2,16 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
+import { usePathname } from "next/navigation";
 import { cn } from "@/lib/util";
 import { Icon } from "./icons";
+import { SearchSelect } from "./search-select";
 
 export type ViewOption = { id: number; name: string; role: "hr" | "manager" | "employee"; sub: string; search: string };
-export type ViewSwitch = { current: string; currentLabel: string; options: ViewOption[] };
+/** วิชาชีพ/แผนก 1 กลุ่ม และพนักงานที่ใช้เป็นตัวอย่างของกลุ่มนั้น */
+export type ViewGroup = { label: string; count: number; userId: number; name: string; isTest: boolean; roster: boolean; positions: string[] };
+export type EmployeeMenu = { href: string; label: string; icon: string; rosterOnly: boolean };
+export type ViewSwitch = { current: string; currentLabel: string; options: ViewOption[]; groups: ViewGroup[]; currentGroup: string | null };
 
 const ROLE_TH = { hr: "HR", manager: "หัวหน้างาน", employee: "พนักงาน" } as const;
 const norm = (s: string) => s.toLowerCase().replace(/\s+/g, "").replace(/[่้๊๋์]/g, "");
@@ -139,5 +144,108 @@ export function ViewAsSwitcher({ view }: { view: ViewSwitch }) {
           document.body,
         )}
     </>
+  );
+}
+
+const GROUP_KEY = "kin-emp-menu-group";
+const OPEN_KEY = "kin-emp-menu-open";
+const viewHref = (g: ViewGroup, next: string) => `/api/view-as?to=u:${g.userId}&next=${encodeURIComponent(next)}`;
+
+/**
+ * ผู้ดูแลระบบ: เมนูชุดที่พนักงานเห็น เลือกได้ว่าจะดูของวิชาชีพไหน
+ * มุมมองปกติ = เลือกวิชาชีพแล้วกดเมนู เปิดหน้านั้นแบบที่วิชาชีพนั้นเห็น · กำลังดูอยู่ = เปลี่ยนวิชาชีพแล้วอยู่หน้าเดิม
+ */
+export function EmployeeMenus({ view, menus }: { view: ViewSwitch; menus: EmployeeMenu[] }) {
+  const path = usePathname();
+  const viewing = view.current !== "self";
+  const [label, setLabel] = useState(view.groups[0]?.label ?? "");
+  const [open, setOpen] = useState(true);
+  // จำวิชาชีพที่เลือกและการพับไว้ในเครื่องนี้
+  useEffect(() => {
+    try {
+      const saved = localStorage.getItem(GROUP_KEY);
+      if (saved && view.groups.some((g) => g.label === saved)) setLabel(saved);
+      setOpen(localStorage.getItem(OPEN_KEY) !== "0");
+    } catch {}
+  }, [view.groups]);
+  const remember = (k: string, v: string) => {
+    try {
+      localStorage.setItem(k, v);
+    } catch {}
+  };
+  if (!view.groups.length) return null;
+  const group = view.groups.find((g) => g.label === (viewing ? view.currentGroup : label));
+
+  const picker = (
+    <SearchSelect
+      // เปลี่ยนวิชาชีพจากที่อื่น (ค่าที่จำไว้) → เริ่มช่องใหม่ตามค่านั้น
+      key={group?.label ?? ""}
+      ariaLabel="เลือกวิชาชีพ"
+      noClear
+      placeholder="เลือกหรือพิมพ์ค้นหาวิชาชีพ"
+      defaultValue={group?.label}
+      options={view.groups.map((g) => ({ value: g.label, label: `${g.label} (${g.count})`, keywords: g.positions }))}
+      onChoose={(v) => {
+        const g = view.groups.find((x) => x.label === v);
+        if (!g || g === group) return;
+        setLabel(g.label);
+        remember(GROUP_KEY, g.label);
+        // หน้าที่พนักงานมีในเมนู = อยู่หน้าเดิม (ตารางเวรมีเฉพาะบางวิชาชีพ) · หน้าอื่น = หน้าหลัก
+        if (viewing) window.location.assign(viewHref(g, menus.some((m) => m.href === path && (!m.rosterOnly || g.roster)) ? path : "/"));
+      }}
+    />
+  );
+
+  if (viewing)
+    return (
+      <div className="mb-3 rounded-2xl bg-amber-50 p-3 ring-1 ring-amber-300">
+        <p className="mb-1.5 text-xs font-semibold text-amber-900">{group ? "กำลังดูเมนูของพนักงาน" : "กำลังดูในมุมมอง"}</p>
+        {picker}
+        <p className="mt-1.5 truncate text-[11px] text-amber-900/80">{view.currentLabel}</p>
+        <a href="/api/view-as?to=self" className="mt-2 block rounded-xl bg-amber-600 px-3 py-1.5 text-center text-sm font-medium text-white hover:bg-amber-700">
+          กลับเป็นผู้ดูแลระบบ
+        </a>
+      </div>
+    );
+
+  return (
+    <div className="mt-3 rounded-2xl bg-brand-50/70 p-2 ring-1 ring-brand-200/70">
+      <button
+        type="button"
+        aria-expanded={open}
+        onClick={() => {
+          setOpen(!open);
+          remember(OPEN_KEY, open ? "0" : "1");
+        }}
+        className="flex w-full items-center gap-2 rounded-xl px-2 py-1.5 text-left hover:bg-white"
+      >
+        <span className="min-w-0 flex-1 leading-tight">
+          <span className="block text-sm font-semibold text-brand-900">เมนูของพนักงาน</span>
+          <span className="block text-[11px] text-stone-500">เปิดดูแบบที่แต่ละวิชาชีพเห็น</span>
+        </span>
+        <Icon name="chevronRight" className={cn("size-4 shrink-0 text-brand-700 transition-transform", open && "rotate-90")} />
+      </button>
+      {open && group && (
+        <div className="mt-1.5">
+          {picker}
+          <p className="mt-1 truncate px-1 text-[11px] text-stone-500">
+            {group.isTest ? "บัญชีตัวอย่าง" : "ดูจากบัญชีของ"} {group.name}
+          </p>
+          <ul className="mt-1">
+            {menus
+              .filter((m) => !m.rosterOnly || group.roster)
+              .map((m) => (
+                <li key={m.href}>
+                  {/* ลิงก์ธรรมดา ไม่ prefetch (กดจริงเท่านั้นถึงเปลี่ยนมุมมอง) */}
+                  <a href={viewHref(group, m.href)} className="flex items-center gap-2.5 rounded-xl px-2 py-1.5 text-sm text-stone-600 hover:bg-white hover:text-brand-900">
+                    <Icon name={m.icon} className="size-4 shrink-0 text-brand-500" />
+                    {m.label}
+                  </a>
+                </li>
+              ))}
+          </ul>
+        </div>
+      )}
+    </div>
   );
 }

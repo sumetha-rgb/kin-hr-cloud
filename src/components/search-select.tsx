@@ -5,7 +5,12 @@ import { cn } from "@/lib/util";
 import { Icon } from "./icons";
 import { inputCls } from "./ui";
 
-type Opt = { value: string | number; label: string };
+type Opt = {
+  value: string | number;
+  label: string;
+  /** คำอื่นที่ค้นแล้วเจอตัวเลือกนี้ด้วย (เช่น ตำแหน่งในแผนก) — คำที่ตรงแสดงเป็นบรรทัดรอง */
+  keywords?: string[];
+};
 
 /** ตัดวรรณยุกต์/ช่องว่าง/ตัวพิมพ์ ให้ค้นหาไทยได้ยืดหยุ่น เช่น "นกกายภาพ" เจอ "นักกายภาพบำบัด" ไม่ได้ แต่ "กายภาพ", "part" เจอ */
 const norm = (s: string) => s.toLowerCase().replace(/\s+/g, "").replace(/[่้๊๋์]/g, "");
@@ -22,14 +27,23 @@ export function SearchSelect({
   placeholder = "- เลือก -",
   required,
   className,
+  onChoose,
+  noClear,
+  ariaLabel,
 }: {
-  name: string;
+  /** ไม่ใส่ = ไม่ส่งค่าในฟอร์ม (ใช้คู่กับ onChoose) */
+  name?: string;
   options: Opt[];
   defaultValue?: string | number | null;
   /** ข้อความตอนยังไม่เลือก และเป็นตัวเลือกแรกสำหรับล้างค่า */
   placeholder?: string;
   required?: boolean;
   className?: string;
+  /** เรียกทันทีที่เลือก */
+  onChoose?: (value: string) => void;
+  /** ไม่มีตัวเลือกล้างค่า */
+  noClear?: boolean;
+  ariaLabel?: string;
 }) {
   const listId = useId();
   const boxRef = useRef<HTMLDivElement>(null);
@@ -43,7 +57,10 @@ export function SearchSelect({
   const selected = options.find((o) => String(o.value) === value) ?? null;
   const results = useMemo(() => {
     const q = norm(query);
-    return q ? options.filter((o) => norm(o.label).includes(q)) : options;
+    if (!q) return options.map((o) => ({ ...o, hits: [] as string[] }));
+    return options
+      .map((o) => ({ ...o, hits: norm(o.label).includes(q) ? [] : (o.keywords ?? []).filter((k) => norm(k).includes(q)) }))
+      .filter((o) => o.hits.length || norm(o.label).includes(q));
   }, [query, options]);
 
   // เปิดรายการ: ชี้ที่ตัวที่เลือกอยู่ · พิมพ์ค้นหา: ชี้ตัวแรก
@@ -61,6 +78,7 @@ export function SearchSelect({
   // เปิดรายการตอนช่องอยู่ล่างจอ → เลื่อนหน้าขึ้นให้เห็นรายการทั้งหมด (ไม่จมใต้แถบเมนูล่างบนมือถือ)
   useEffect(() => {
     if (!open || !listRef.current) return;
+    listRef.current.scrollIntoView({ block: "nearest" }); // อยู่ในกล่องที่เลื่อนได้ (แถบเมนูซ้าย)
     const over = listRef.current.getBoundingClientRect().bottom - (window.innerHeight - 96);
     if (over > 0) window.scrollBy({ top: over, behavior: "smooth" });
   }, [open]);
@@ -85,6 +103,7 @@ export function SearchSelect({
     setValue(v);
     close();
     inputRef.current?.blur();
+    onChoose?.(v);
   }
 
   function onKey(e: React.KeyboardEvent<HTMLInputElement>) {
@@ -105,12 +124,13 @@ export function SearchSelect({
 
   return (
     <div ref={boxRef} className={cn("relative", className)}>
-      <input type="hidden" name={name} value={value} />
+      {name && <input type="hidden" name={name} value={value} />}
       <div className="relative">
         <input
           ref={inputRef}
           type="text"
           role="combobox"
+          aria-label={ariaLabel}
           aria-expanded={open}
           aria-controls={listId}
           aria-autocomplete="list"
@@ -141,7 +161,7 @@ export function SearchSelect({
           role="listbox"
           className="animate-in absolute top-full right-0 left-0 z-30 mt-1.5 max-h-72 overflow-y-auto rounded-2xl border border-brand-200 bg-white py-1.5 shadow-lift"
         >
-          {!query && (
+          {!query && !noClear && (
             <li>
               <button type="button" onClick={() => choose("")} className="flex w-full px-3.5 py-2 text-left text-sm text-stone-500 hover:bg-brand-50">
                 {placeholder}
@@ -161,7 +181,10 @@ export function SearchSelect({
                     onClick={() => choose(String(o.value))}
                     className={cn("flex w-full items-center gap-2 px-3.5 py-2 text-left text-sm text-brand-900", i === active && "bg-brand-50", on && "font-semibold")}
                   >
-                    <span className="min-w-0 flex-1">{o.label}</span>
+                    <span className="min-w-0 flex-1">
+                      {o.label}
+                      {o.hits.length > 0 && <span className="block truncate text-[11px] font-normal text-stone-500">{o.hits.join(", ")}</span>}
+                    </span>
                     {on && <Icon name="tick" className="size-4 shrink-0 text-brand-600" />}
                   </button>
                 </li>

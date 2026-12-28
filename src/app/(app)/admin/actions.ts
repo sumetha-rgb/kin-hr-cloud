@@ -8,6 +8,7 @@ import { z } from "zod";
 import { db } from "@/db";
 import { companySettings, sheetCodes, users } from "@/db/schema";
 import { audit } from "@/lib/audit";
+import { EMPLOYEE_VIEW } from "@/lib/employee-view";
 import { requireRole } from "@/lib/auth";
 import { parseForm } from "@/lib/form";
 import { notify } from "@/lib/notify";
@@ -152,6 +153,15 @@ export async function disconnectSheet() {
   await audit(u.id, "sheet_disconnect", "settings", 1);
   revalidatePath("/admin/settings");
   redirect(withMsg("/admin/settings", { ok: "เลิกเชื่อมต่อ Google Sheet แล้ว" }));
+}
+
+/** สิ่งที่พนักงานเห็น: เปิด/ปิดตัวเลขทีละข้อ (lib/employee-view.ts) */
+export async function saveEmployeeView(fd: FormData) {
+  const u = await requireRole("admin", "hr");
+  const employeeView = Object.fromEntries(EMPLOYEE_VIEW.map((v) => [v.key, fd.get(v.key) === "on"]));
+  await db.update(companySettings).set({ employeeView }).where(eq(companySettings.id, 1));
+  await audit(u.id, "update", "settings", 1, { employeeView });
+  redirect(withMsg("/admin/settings", { ok: "บันทึกสิ่งที่พนักงานเห็นแล้ว มีผลทันที" }));
 }
 
 export async function saveLoginSettings(fd: FormData) {

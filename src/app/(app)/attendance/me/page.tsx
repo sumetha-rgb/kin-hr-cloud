@@ -8,6 +8,8 @@ import { FilterBar, StepNav } from "@/components/filter-bar";
 import { DesktopOnly, MobileCard, MobileList, SectionHeader, Stat, Table } from "@/components/ui";
 import { requireUser } from "@/lib/auth";
 import { loadAttendance } from "@/lib/attendance-data";
+import { employeeView } from "@/lib/employee-view";
+import { getSettings } from "@/lib/payroll-run";
 import { canSeeEmployee, visibleEmployeeIds, activeStaff } from "@/lib/scope";
 import { addDays, atBkk, bkkDateStr, bkkTimeStr, fmtMonth, isoWeekday, monthRange, WEEKDAY_TH } from "@/lib/time";
 import { fullName } from "@/lib/util";
@@ -61,6 +63,8 @@ export default async function MyAttendance({ searchParams }: { searchParams: Pro
         ),
       ),
   ]);
+  // พนักงานดูของตัวเอง: จำนวนนาทีที่สายแสดงตามที่ตั้งไว้ · หัวหน้า/HR เห็นเสมอ
+  const minutes = u.role !== "employee" || employeeView(await getSettings()).lateMinutes;
   const hrView = u.role === "hr" || u.role === "admin";
   const deletedByDay = new Map<string, string[]>();
   for (const d of deletedRows) {
@@ -120,7 +124,7 @@ export default async function MyAttendance({ searchParams }: { searchParams: Pro
           <div className="mb-3 grid grid-cols-2 gap-3 md:grid-cols-6">
             <Stat label="วันทำงานทั้งเดือน" value={`${row.totals.scheduled} วัน`} hint={rest ? `ยังไม่ถึง / ยังไม่นับ ${rest} วัน` : undefined} />
             <Stat label="มาทำงาน" value={<Frac n={row.totals.worked} d={row.totals.scheduled} />} tone="good" />
-            <Stat label="สาย" value={<Frac n={row.totals.lateCount} d={row.totals.scheduled} />} hint={`รวม ${row.totals.lateMinutes} นาที`} tone="warn" />
+            <Stat label="สาย" value={<Frac n={row.totals.lateCount} d={row.totals.scheduled} />} hint={minutes ? `รวม ${row.totals.lateMinutes} นาที` : undefined} tone="warn" />
             <Stat label="ขาด" value={<Frac n={row.totals.absent} d={row.totals.scheduled} />} tone="bad" />
             <Stat label="ลา" value={<Frac n={row.totals.paidLeave + row.totals.unpaidLeave} d={row.totals.scheduled} />} />
             <Stat label="ลงเวลาไม่ครบ" value={<Frac n={row.totals.incomplete} d={row.totals.scheduled} />} tone="warn" />
@@ -142,14 +146,14 @@ export default async function MyAttendance({ searchParams }: { searchParams: Pro
                       {WEEKDAY_TH[isoWeekday(d.date)]} {Number(d.date.slice(8))}
                       {d.shift && row.mode !== "exempt" && <span className="ml-2 text-xs font-normal text-stone-500">เวร {shiftLabel(d.shift)}</span>}
                     </div>
-                    <DayStatusBadge d={d} />
+                    <DayStatusBadge d={d} minutes={minutes} />
                   </div>
                   <Deleted date={d.date} status={d.status} />
                   {(d.firstIn || d.lastOut) && (
                     <div className="mt-1.5 flex gap-4 text-[15px] tabular-nums text-stone-700">
                       <span>เข้า {d.firstIn ? bkkTimeStr(d.firstIn) : "-"}</span>
                       <span>ออก {d.lastOut ? bkkTimeStr(d.lastOut) : "-"}</span>
-                      {d.lateMinutes > 0 && <span className="text-amber-700">สาย {d.lateMinutes} นาที</span>}
+                      {minutes && d.lateMinutes > 0 && <span className="text-amber-700">สาย {d.lateMinutes} นาที</span>}
                     </div>
                   )}
                 </MobileCard>
@@ -166,10 +170,10 @@ export default async function MyAttendance({ searchParams }: { searchParams: Pro
                   <td className="tabular-nums">{d.firstIn ? bkkTimeStr(d.firstIn) : "-"}</td>
                   <td className="tabular-nums">{d.lastOut ? bkkTimeStr(d.lastOut) : "-"}</td>
                   <td>{d.workedMinutes ? `${Math.floor(d.workedMinutes / 60)}:${String(d.workedMinutes % 60).padStart(2, "0")}` : "-"}</td>
-                  <td>{d.lateMinutes ? `${d.lateMinutes} นาที` : "-"}</td>
+                  <td>{d.lateMinutes ? (minutes ? `${d.lateMinutes} นาที` : "สาย") : "-"}</td>
                   <td>{d.earlyMinutes ? `${d.earlyMinutes} นาที` : "-"}</td>
                   <td>
-                    <DayStatusBadge d={d} />
+                    <DayStatusBadge d={d} minutes={minutes} />
                     <Deleted date={d.date} status={d.status} />
                   </td>
                 </tr>

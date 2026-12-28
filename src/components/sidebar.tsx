@@ -9,7 +9,7 @@ import { Avatar } from "./avatar";
 import { KinLogo } from "./brand";
 import { Icon } from "./icons";
 import { InstallApp } from "./install-app";
-import { ViewAsSwitcher, type ViewSwitch } from "./view-as";
+import { EmployeeMenus, ViewAsSwitcher, type EmployeeMenu, type ViewSwitch } from "./view-as";
 
 export { Icon }; // ไฟล์เดิมหลายไฟล์ import Icon จากที่นี่
 
@@ -126,6 +126,7 @@ export function Sidebar({
   logoutAction,
   unread = 0,
   viewSwitch,
+  employeeMenus,
 }: {
   items: NavItem[];
   /** ไม่เกิน 4 รายการ แสดงในแถบล่างของมือถือ (ช่องที่ 5 คือปุ่ม "เมนู") */
@@ -142,6 +143,8 @@ export function Sidebar({
   unread?: number;
   /** ผู้ดูแลระบบ: ตัวเลือก "ดูในมุมมอง" */
   viewSwitch?: ViewSwitch;
+  /** ผู้ดูแลระบบ: เมนูชุดที่พนักงานเห็น (เลือกดูตามวิชาชีพ) */
+  employeeMenus?: EmployeeMenu[];
 }) {
   const path = usePathname();
   const [open, setOpen] = useState(false);
@@ -178,6 +181,11 @@ export function Sidebar({
     return () => ro.disconnect();
   }, [current, items, hlReady]);
 
+  // เมนูของพนักงาน: กำลังดูในมุมมองอื่น = บนสุด · มุมมองปกติ = คั่นก่อนหมวด "งานจัดการ"
+  const empMenus = viewSwitch && employeeMenus && <EmployeeMenus view={viewSwitch} menus={employeeMenus} />;
+  const viewing = !!viewSwitch && viewSwitch.current !== "self";
+  const manageAt = items.findIndex((it) => it.section === "งานจัดการ");
+
   const nav = (
     <nav ref={navRef} className="relative flex flex-col gap-0.5 px-3 py-4">
       <span
@@ -188,12 +196,14 @@ export function Sidebar({
           hlReady && "transition-[transform,height,opacity] duration-[380ms] ease-[cubic-bezier(.34,1.25,.64,1)] motion-reduce:transition-none",
         )}
       />
+      {viewing && empMenus}
       {!hasSections && <div className="px-3 pb-2 text-[11px] font-medium tracking-[0.14em] text-stone-400 uppercase">เมนู</div>}
       {items.map((it, i) => {
         const active = it.href === current;
         const newSection = it.section && it.section !== items[i - 1]?.section;
         return (
           <Fragment key={it.href}>
+            {!viewing && i === manageAt && empMenus}
             {newSection && <div className="px-3 pt-4 pb-1.5 text-xs font-semibold text-brand-500">{it.section}</div>}
             <Link
               href={it.href}

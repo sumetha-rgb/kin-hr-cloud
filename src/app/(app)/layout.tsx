@@ -3,7 +3,8 @@ import { cookies } from "next/headers";
 import { db } from "@/db";
 import { departments, employees, positions, users } from "@/db/schema";
 import { activeStaff } from "@/lib/staff";
-import type { ViewOption, ViewSwitch } from "@/components/view-as";
+import { professionOf, professionOrder } from "@/lib/profession";
+import type { EmployeeMenu, ViewGroup, ViewOption, ViewSwitch } from "@/components/view-as";
 import { Suspense } from "react";
 import { NavProgress } from "@/components/nav-progress";
 import { KeepScroll } from "@/components/keep-scroll";
@@ -95,6 +96,10 @@ export default async function AppLayout({ children }: { children: React.ReactNod
     icon: "clock",
     section: MANAGE,
   };
+  const myRoster: NavItem = { href: "/roster/me", label: "ตารางเวร", sub: "เวรของฉันและเพื่อน แลกเวร", icon: "calendar", section: ME };
+  const myCerts: NavItem = { href: "/certificates", label: "ขอหนังสือรับรอง", sub: "รับรองการทำงาน / เงินเดือน", icon: "document", section: ME };
+  const profile: NavItem = { href: "/account", label: "โปรไฟล์ของฉัน", icon: "user", section: ME };
+  const alerts: NavItem = { href: "/notifications", label: "การแจ้งเตือน", icon: "bell", badge: unread };
   const personnel: NavItem = {
     href: "/personnel",
     label: "พนักงาน",
@@ -106,17 +111,12 @@ export default async function AppLayout({ children }: { children: React.ReactNod
 
   const items: NavItem[] = [
     home,
-    {
-      href: "/notifications",
-      label: "การแจ้งเตือน",
-      icon: "bell",
-      badge: unread,
-    },
+    alerts,
     // ของฉัน
     ...(user.employeeId ? [scan, myRequests, myAttendance] : []),
-    ...(user.employeeId && rosterStaff ? [{ href: "/roster/me", label: "ตารางเวร", sub: "เวรของฉันและเพื่อน แลกเวร", icon: "calendar", section: ME }] : []),
+    ...(user.employeeId && rosterStaff ? [myRoster] : []),
     ...(user.employeeId ? [mySlips] : []),
-    ...(user.employeeId && !hr ? [{ href: "/certificates", label: "ขอหนังสือรับรอง", sub: "รับรองการทำงาน / เงินเดือน", icon: "document", section: ME }] : []),
+    ...(user.employeeId && !hr ? [myCerts] : []),
     ...(!hr && myWarnings.total > 0
       ? [
           {
@@ -129,7 +129,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
           },
         ]
       : []),
-    { href: "/account", label: "โปรไฟล์ของฉัน", icon: "user", section: ME },
+    profile,
     // งานจัดการ
     ...(hr ? [{ href: "/dashboard", label: "แดชบอร์ด HR", sub: "OT · มาสาย · การลา · ลาออก", icon: "chart", section: MANAGE }] : []),
     ...(mgr ? [approve, teamAttendance, { href: "/roster", label: "จัดตารางเวร", sub: "จัดเวร อนุมัติแลกเวร", icon: "calendar", section: MANAGE }] : []),
@@ -188,6 +188,14 @@ export default async function AppLayout({ children }: { children: React.ReactNod
     { href: "/go/stock", label: "คลังสินค้า", sub: "KIN Stock · เบิกของ ขอซื้อ", icon: "box", external: true, section: "ระบบอื่นของ KIN" },
   ];
 
+  // ผู้ดูแลระบบ: เมนูชุดเดียวกับที่พนักงานเห็น ใช้เปิดดูแยกตามวิชาชีพ (ตารางเวรมีเฉพาะคนที่ทำงานตามตารางเวร)
+  const employeeMenus: EmployeeMenu[] = [home, alerts, scan, myRequests, myAttendance, myRoster, { ...mySlips, label: "สลิปเงินเดือน" }, myCerts, profile].map((m) => ({
+    href: m.href,
+    label: m.label,
+    icon: m.icon,
+    rosterOnly: m === myRoster,
+  }));
+
   // แถบล่างมือถือ: ปุ่มสแกนหน้าอยู่กลาง (ช่องที่ 3)
   const mobileItems: NavItem[] = user.employeeId ? (mgr ? [home, approve, scan, myRequests] : [home, myAttendance, scan, myRequests]) : [home, approve, personnel, teamAttendance];
 
@@ -211,6 +219,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
         logoutAction={logout}
         unread={unread}
         viewSwitch={viewSwitch}
+        employeeMenus={viewSwitch ? employeeMenus : undefined}
       />
       <main className="px-4 pt-5 pb-32 sm:px-6 lg:ml-64 lg:px-10 lg:py-8">
         {user.viewAs && (
@@ -233,7 +242,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
 /** รายชื่อสำหรับ "ดูในมุมมอง" (ผู้ดูแลระบบเท่านั้น): หัวหน้างาน HR และพนักงานที่มีบัญชีและยังทำงานอยู่ */
 async function viewOptions(current: string, currentLabel: string, realId: number): Promise<ViewSwitch> {
   const rows = await db
-    .select({ id: users.id, role: users.role, code: employees.code, firstName: employees.firstName, lastName: employees.lastName, nickname: employees.nickname, dept: departments.name, pos: positions.name })
+    .select({ id: users.id, role: users.role, code: employees.code, firstName: employees.firstName, lastName: employees.lastName, nickname: employees.nickname, dept: departments.name, pos: positions.name, mode: employees.attendanceMode, isTest: employees.isTest, finance: users.financeAccess })
     .from(users)
     .innerJoin(employees, eq(users.employeeId, employees.id))
     .leftJoin(departments, eq(employees.departmentId, departments.id))
@@ -252,5 +261,21 @@ async function viewOptions(current: string, currentLabel: string, realId: number
         search: [r.code, r.firstName, r.lastName, r.nickname, r.dept, r.pos].filter(Boolean).join(" ").toLowerCase().replace(/\s+/g, "").replace(/[่้๊๋์]/g, ""),
       };
     });
-  return { current, currentLabel: current === "hr" ? "HR (บัญชีนี้)" : currentLabel, options };
+  // แยกตามวิชาชีพ: แต่ละกลุ่มใช้พนักงาน 1 คนเป็นตัวอย่าง — แบบการทำงานเหมือนคนส่วนใหญ่ในกลุ่ม (เมนูจะได้ตรง) แล้วเลี่ยงคนที่มีสิทธิ์การเงินเพิ่ม และเลือกบัญชีตัวอย่างก่อนคนจริง
+  const byGroup = new Map<string, typeof rows>();
+  for (const r of rows) {
+    if (r.role !== "employee") continue;
+    const label = professionOf(r.pos, r.dept);
+    byGroup.set(label, [...(byGroup.get(label) ?? []), r]);
+  }
+  const groups: ViewGroup[] = [...byGroup]
+    .map(([label, list]) => {
+      const roster = list.filter((r) => r.mode === "roster").length * 2 >= list.length;
+      const score = (r: (typeof rows)[number]) => ((r.mode === "roster") === roster ? 4 : 0) + (r.finance === "none" ? 2 : 0) + (r.isTest ? 1 : 0);
+      const pick = list.reduce((a, b) => (score(b) > score(a) ? b : a));
+      return { label, count: list.length, userId: pick.id, name: options.find((o) => o.id === pick.id)?.name ?? "", isTest: pick.isTest, roster: pick.mode === "roster", positions: [...new Set(list.flatMap((r) => r.pos ?? []))] };
+    })
+    .sort((a, b) => professionOrder(a.label) - professionOrder(b.label) || a.label.localeCompare(b.label, "th"));
+  const now = rows.find((r) => current === `u:${r.id}` && r.role === "employee");
+  return { current, currentLabel: current === "hr" ? "HR (บัญชีนี้)" : currentLabel, options, groups, currentGroup: now ? professionOf(now.pos, now.dept) : null };
 }

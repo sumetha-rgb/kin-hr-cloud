@@ -9,6 +9,7 @@ import { Icon, type IconName } from "@/components/icons";
 import { PrintButton } from "@/components/print-button";
 import { requireUser } from "@/lib/auth";
 import { financeScope } from "@/lib/finance";
+import { employeeView } from "@/lib/employee-view";
 import { otDetailLines } from "@/lib/ot";
 import { getSettings } from "@/lib/payroll-run";
 import { fmtDate, fmtMonth } from "@/lib/time";
@@ -123,7 +124,8 @@ export default async function SlipPage({ params }: { params: Promise<{ id: strin
 
   // OT แยกตามอัตรา เช่น "2 ชม. × 1.5 เท่า = 437.50"
   // วันที่ HR แก้ราคาเฉพาะวัน แยกบรรทัด เช่น "5 ม.ค. 2570: 3 ชม. × 90.00 บาท = 270.00"
-  const otSub = (i.otDetail ?? []).flatMap(otDetailLines).join("\n");
+  // พนักงานดูสลิปตัวเอง: ตัวคูณ/ราคาแสดงตามที่ตั้งไว้ · ผู้มีสิทธิ์การเงินเห็นเสมอ
+  const otSub = hr || employeeView(company).otRate ? (i.otDetail ?? []).flatMap(otDetailLines).join("\n") : "";
   // รายได้เพิ่มที่ HR ใส่ในงวด แสดงทีละบรรทัด เช่น "เวรดึก" 2 วัน × 8 ชม. × 60.00
   const UNIT = { h: "ชม.", d: "วัน", time: "ครั้ง" } as Record<string, string>;
   const lineSub = (l: (typeof lines)[number]) =>

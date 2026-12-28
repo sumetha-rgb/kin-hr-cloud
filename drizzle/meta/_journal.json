@@ -337,6 +337,13 @@
       "when": 1798195617537,
       "tag": "0047_roster_sheets",
       "breakpoints": true
+    },
+    {
+      "idx": 48,
+      "version": "7",
+      "when": 1798425674639,
+      "tag": "0048_employee_view",
+      "breakpoints": true
     }
   ]
 }

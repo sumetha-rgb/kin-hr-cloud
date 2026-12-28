@@ -5,9 +5,12 @@ import { DateInput, TimeInput } from "@/components/date-time-input";
 import { SubmitButton } from "@/components/submit-button";
 import { Card, Checkbox, Field, Flash, Input, Select, Tabs, Textarea } from "@/components/ui";
 import { requireUser } from "@/lib/auth";
-import { bkkDateStr } from "@/lib/time";
+import { loadAttendance } from "@/lib/attendance-data";
+import { addDays, bkkDateStr } from "@/lib/time";
 import { holidayBalance, PH_CODE } from "@/lib/holiday-entitlement";
+import { loadPairRoster } from "@/lib/roster";
 import { createRequest } from "../actions";
+import { OtFields, type OtDay } from "./ot-fields";
 
 export const metadata = { title: "ยื่นคำขอ" };
 
@@ -17,10 +20,18 @@ export default async function NewRequest({ searchParams }: { searchParams: Promi
   if (!u.employeeId) return <p className="text-stone-500">บัญชีนี้ไม่ได้ผูกกับพนักงาน</p>;
   const type = sp.type === "ot" || sp.type === "time_correction" ? sp.type : "leave";
   const today = bkkDateStr();
-  const [allLts, hb] = await Promise.all([
+  const from = addDays(today, -62), to = addDays(today, 45);
+  const [allLts, hb, att, pair] = await Promise.all([
     db.select().from(leaveTypes).orderBy(asc(leaveTypes.id)),
     holidayBalance(u.employeeId, Number(today.slice(0, 4))),
+    // เวลางานรอบวันนี้ ให้ฟอร์ม OT บอกได้ว่าวันที่เลือกเป็นวันทำงานหรือวันหยุด
+    type === "ot" ? loadAttendance({ start: from, end: to, employeeIds: [u.employeeId] }) : Promise.resolve([]),
+    type === "ot" ? loadPairRoster(from, to, [u.employeeId]) : null,
   ]);
+  const otDays: Record<string, OtDay> = {};
+  // วันที่ไปช่วยเวรอีกฝ่าย: เวลางานไม่ตรงกับแผนกตัวเอง ให้ฟอร์มแสดงคำอธิบายกลาง ๆ
+  const helping = pair?.get(u.employeeId);
+  for (const d of att[0]?.days ?? []) if (d.status !== "not_employed" && !helping?.get(d.date)) otDays[d.date] = { off: !d.scheduled, start: d.shift?.startTime, end: d.shift?.endTime };
   // ใช้สิทธิ์วันหยุดนักขัตฤกษ์ (PH): เฉพาะคนที่ได้สิทธิ์ตามจำนวน เลือกวันเอง
   const hasPH = hb?.mode === "quota" && hb.quota > 0;
   const lts = allLts.filter((l) => l.code !== PH_CODE || hasPH);
@@ -73,21 +84,12 @@ export default async function NewRequest({ searchParams }: { searchParams: Promi
           )}
           {type === "ot" && (
             <>
-              <div className="grid grid-cols-2 gap-3">
-                <Field label="วันที่ทำ OT">
-                  <DateInput name="otDate" required defaultValue={today} />
-                </Field>
-                <Field label="จำนวนชั่วโมง">
-                  <Input type="number" name="otHours" step="0.5" min={0.5} max={16} required defaultValue={2} />
-                </Field>
-              </div>
               {/* ไม่แสดงอัตราและจำนวนเงินให้พนักงาน — ระบบเลือกอัตราจากวันที่ตอนส่งคำขอ (requests/actions.ts) */}
-              <p className="text-xs text-stone-500">
-                กรอกเฉพาะชั่วโมงที่ทำเกินเวลางาน ไม่รวมพักเที่ยง เช่น กะ 08:00–17:00 แล้วอยู่ต่อถึง 19:00 = 2 ชม. · ถ้ามาทำในวันหยุด กรอกชั่วโมงที่ทำจริงทั้งหมด
-              </p>
+              <OtFields today={today} days={otDays} />
               <Field label="งานที่ทำ">
-                <Textarea name="reason" required />
+                <Textarea name="reason" required placeholder="เช่น อยู่ดูแลคนไข้ต่อ รอเวรถัดไป" />
               </Field>
+              <p className="text-sm text-stone-600">ทำ OT หลายวัน ให้ส่งคำขอวันละ 1 ใบ</p>
             </>
           )}
           {type === "time_correction" && (

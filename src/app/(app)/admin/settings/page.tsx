@@ -8,7 +8,8 @@ import { fmtDateLong, fmtDateTime } from "@/lib/time";
 import { DateInput } from "@/components/date-time-input";
 import { requireRole } from "@/lib/auth";
 import { SheetCard } from "./sheet-card";
-import { clearAnnouncement, publishAnnouncement, saveAttendanceFrom, saveLoginSettings, saveSignupCode, saveTutorialVideos } from "../actions";
+import { clearAnnouncement, publishAnnouncement, saveAttendanceFrom, saveEmployeeView, saveLoginSettings, saveSignupCode, saveTutorialVideos } from "../actions";
+import { EMPLOYEE_VIEW, employeeView } from "@/lib/employee-view";
 import { TUTORIAL_KEYS, TUTORIAL_LABEL } from "@/lib/tutorial-videos";
 
 export const metadata = { title: "ดูแลระบบ · ตั้งค่าระบบ" };
@@ -16,6 +17,7 @@ export const metadata = { title: "ดูแลระบบ · ตั้งค่
 export default async function SystemSettings({ searchParams }: { searchParams: Promise<{ ok?: string; error?: string }> }) {
   const sp = await searchParams;
   const [u, s] = await Promise.all([requireRole("admin", "hr"), getSettings()]);
+  const view = employeeView(s);
   return (
     <div className="max-w-3xl">
       <Flash ok={sp.ok} error={sp.error} />
@@ -56,6 +58,27 @@ export default async function SystemSettings({ searchParams }: { searchParams: P
               <DateInput name="attendanceFrom" defaultValue={s.attendanceFrom ?? undefined} />
             </Field>
             <SubmitButton>บันทึก</SubmitButton>
+          </form>
+        </Card>
+
+        <Card title="สิ่งที่พนักงานเห็น" subtitle="ติ๊ก = พนักงานเห็นตัวเลขนี้ของตัวเอง · มีผลทันที ไม่กระทบการคำนวณเงินและหน้าของ HR">
+          <form action={saveEmployeeView} key={JSON.stringify(view)}>
+            <ul className="divide-y divide-brand-100 border-y border-brand-100">
+              {EMPLOYEE_VIEW.map((v) => (
+                <li key={v.key}>
+                  <label className="flex cursor-pointer items-start gap-3 py-3">
+                    <input type="checkbox" name={v.key} defaultChecked={view[v.key]} className="mt-0.5 size-5 shrink-0 rounded border-brand-300 accent-brand-600" />
+                    <span className="min-w-0">
+                      <span className="block text-[15px] font-medium text-brand-900 sm:text-sm">{v.label}</span>
+                      <span className="block text-sm text-stone-600">{v.hint}</span>
+                    </span>
+                  </label>
+                </li>
+              ))}
+            </ul>
+            <div className="mt-4">
+              <SubmitButton>บันทึก</SubmitButton>
+            </div>
           </form>
         </Card>
 

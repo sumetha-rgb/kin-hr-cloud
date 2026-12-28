@@ -152,6 +152,16 @@ export async function createRequest(fd: FormData) {
     ]);
     const kind = kinds[v.otDate];
     if (!me || !kind) return fail(P, "วันที่นี้อยู่นอกช่วงที่เป็นพนักงาน");
+    // กันเงินเบิ้ล: วันเดียวกันขอ OT ได้ใบเดียว (ใบที่ไม่อนุมัติหรือยกเลิกแล้ว ขอใหม่ได้)
+    const dup = await db
+      .select({ hours: requests.otHours, status: requests.status })
+      .from(requests)
+      .where(and(eq(requests.employeeId, empId), eq(requests.type, "ot"), eq(requests.otDate, v.otDate), inArray(requests.status, ["pending", "approved"]), countsReal));
+    if (dup.length) {
+      const total = dup.reduce((a, x) => a + Number(x.hours), 0);
+      const pending = dup.every((x) => x.status === "pending");
+      return fail(P, `วันที่ ${fmtDate(v.otDate)} คุณขอ OT ไว้แล้ว ${total} ชั่วโมง — ${pending ? "ถ้าจะแก้จำนวนชั่วโมง ให้ยกเลิกใบเดิมในหน้าคำขอของฉันก่อน" : "หัวหน้าอนุมัติแล้ว ถ้าจำนวนชั่วโมงไม่ถูกต้อง ให้แจ้งฝ่ายบุคคล"}`);
+    }
     const lines = otSplit(kind, v.otHours, me.payType, otPricer(me, settings).dayHours.toNumber());
     await db.insert(requests).values(lines.map((l) => ({ type: "ot" as const, employeeId: empId, otDate: v.otDate, otHours: l.hours.toFixed(2), otRate: l.rate, reason: v.reason })));
   } else if (type === "time_correction") {

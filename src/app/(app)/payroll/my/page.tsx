@@ -5,6 +5,8 @@ import { payrollItems, payrollRuns } from "@/db/schema";
 import { Icon } from "@/components/icons";
 import { DesktopOnly, MobileCard, MobileList, PageHeader, Table, btn } from "@/components/ui";
 import { requireUser } from "@/lib/auth";
+import { employeeView } from "@/lib/employee-view";
+import { getSettings } from "@/lib/payroll-run";
 import { fmtDate, fmtMonth } from "@/lib/time";
 import { fmtMoney } from "@/lib/util";
 
@@ -20,6 +22,8 @@ export default async function MySlips() {
         .where(and(eq(payrollItems.employeeId, u.employeeId), eq(payrollRuns.status, "finalized")))
         .orderBy(desc(payrollRuns.year), desc(payrollRuns.month))
     : [];
+  // ยอดเงินในหน้ารวม: ปกติซ่อน กดเข้าสลิปจึงเห็น (ตั้งได้ที่ ตั้งค่าระบบ → สิ่งที่พนักงานเห็น)
+  const totals = employeeView(await getSettings()).slipTotals;
   // ปีที่มีสลิป → ออก 50 ทวิ ของปีนั้นได้
   const years = [...new Set(rows.map(({ run }) => run.year))];
   return (
@@ -48,21 +52,31 @@ export default async function MySlips() {
                 ดูสลิป <Icon name="chevronRight" className="size-4" />
               </span>
             </div>
-            <div className="mt-1 text-[26px] font-semibold text-brand-900 tabular-nums">{fmtMoney(i.net)} ฿</div>
-            <div className="text-sm text-stone-500">
-              รายได้ {fmtMoney(i.gross)} · หัก {fmtMoney(Number(i.gross) - Number(i.net))}
-            </div>
+            {totals ? (
+              <>
+                <div className="mt-1 text-[26px] font-semibold text-brand-900 tabular-nums">{fmtMoney(i.net)} ฿</div>
+                <div className="text-sm text-stone-500">
+                  รายได้ {fmtMoney(i.gross)} · หัก {fmtMoney(Number(i.gross) - Number(i.net))}
+                </div>
+              </>
+            ) : (
+              <div className="mt-1 text-sm text-stone-500">ออกเมื่อ {fmtDate(run.finalizedAt)} · กดเพื่อดูยอดเงิน</div>
+            )}
           </MobileCard>
         ))}
       </MobileList>
       <DesktopOnly>
-        <Table head={["เดือน", "รายได้", "รายการหัก", "รับสุทธิ", "ออกเมื่อ", ""]} empty={!rows.length && "ยังไม่มีสลิป — สลิปจะขึ้นเมื่อฝ่ายบุคคลปิดงวดเงินเดือน"}>
+        <Table head={["เดือน", ...(totals ? ["รายได้", "รายการหัก", "รับสุทธิ"] : []), "ออกเมื่อ", ""]} empty={!rows.length && "ยังไม่มีสลิป — สลิปจะขึ้นเมื่อฝ่ายบุคคลปิดงวดเงินเดือน"}>
           {rows.map(({ i, run }) => (
             <tr key={i.id} data-href={`/payroll/${run.id}/slip/${i.employeeId}`}>
               <td className="font-medium">{fmtMonth(run.year, run.month)}</td>
-              <td className="tabular-nums">{fmtMoney(i.gross)}</td>
-              <td className="tabular-nums">{fmtMoney(Number(i.gross) - Number(i.net))}</td>
-              <td className="font-semibold tabular-nums">{fmtMoney(i.net)}</td>
+              {totals && (
+                <>
+                  <td className="tabular-nums">{fmtMoney(i.gross)}</td>
+                  <td className="tabular-nums">{fmtMoney(Number(i.gross) - Number(i.net))}</td>
+                  <td className="font-semibold tabular-nums">{fmtMoney(i.net)}</td>
+                </>
+              )}
               <td className="text-stone-500">{fmtDate(run.finalizedAt)}</td>
               <td>
                 <Link href={`/payroll/${run.id}/slip/${i.employeeId}`} className="text-brand-600">

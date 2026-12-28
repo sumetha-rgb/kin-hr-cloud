@@ -57,6 +57,7 @@ export const companySettings = pgTable("company_settings", {
   tutorialVideos: jsonb("tutorial_videos").$type<Record<string, string>>(),
   tutorialVideoUrl: text("tutorial_video_url"), // ลิงก์วิดีโอสอนใช้งาน (เช่น YouTube ไม่เป็นสาธารณะ) — แสดงปุ่มที่หน้า login
   selfProfileEdit: boolean("self_profile_edit").notNull().default(true), // พนักงานแก้โปรไฟล์/รูปของตัวเองได้
+  employeeView: jsonb("employee_view").$type<Record<string, boolean>>(), // ตัวเลขที่พนักงานเห็นของตัวเอง (lib/employee-view.ts) · null = ค่าเริ่มต้น
   announcement: text("announcement"), // ประกาศถึงพนักงาน แสดงที่หน้าหลัก
   // เริ่มนับ "ขาดงาน" ตั้งแต่วันนี้ (วันเปิดใช้ระบบจริง) — วันก่อนหน้าที่ไม่มีเวลาลงไว้แสดง "-" ไม่นับขาด ไม่หักเงิน · null = นับทุกวัน
   attendanceFrom: date("attendance_from"),
