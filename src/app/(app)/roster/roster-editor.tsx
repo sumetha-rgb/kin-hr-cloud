@@ -83,6 +83,7 @@ export function RosterEditor({
   const [moving, setMoving] = useState<Spot | null>(null);
   const [tip, setTip] = useState<{ text: string; bad?: boolean } | null>(null);
   const dragged = useRef(0);
+  const rosterBox = useRef<HTMLDivElement>(null);
   // วันหยุดดำ/เทาที่หัวหน้าใส่/เปลี่ยน/ล้าง (ยังไม่บันทึก)
   const [offChanges, setOffChanges] = useState<Record<string, OffPick>>({});
   // แก้ช่องของคนที่ยังไม่มีเวรค้างไว้ แล้วกลับไปแสดงเฉพาะคนที่มีเวร → แถวนั้นยังต้องเห็น จนกว่าจะบันทึกหรือยกเลิก
@@ -206,6 +207,31 @@ export function RosterEditor({
   const wardById = useMemo(() => new Map(wards.map((w) => [w.id, w])), [wards]);
   const activeWards = useMemo(() => wards.filter((w) => w.active), [wards]);
   const wardOn = activeWards.length > 0;
+  // ทุกวอร์ดใช้แกนวันที่เดียวกัน เลื่อนจากแถบใดก็ต้องตรงกับหัวตารางเสมอ
+  useLayoutEffect(() => {
+    const box = rosterBox.current!;
+    const table = box.querySelector("table")!;
+    const sync = () => {
+      box.querySelectorAll<HTMLDivElement>("[data-ward-scroll]").forEach((bar) => {
+        if (bar.scrollLeft !== box.scrollLeft) bar.scrollLeft = box.scrollLeft;
+      });
+    };
+    const resize = () => {
+      box.style.setProperty("--visible-width", box.clientWidth + "px");
+      box.style.setProperty("--month-width", table.offsetWidth + "px");
+      sync();
+    };
+    const observer = new ResizeObserver(resize);
+    observer.observe(box);
+    observer.observe(table);
+    resize();
+    box.addEventListener("scroll", sync);
+    return () => {
+      observer.disconnect();
+      box.removeEventListener("scroll", sync);
+    };
+  }, [wf, wardOn, activeWards.length]);
+
   /** วอร์ดประจำ (ย้ายสาขาแล้วหรือวอร์ดเลิกใช้แล้ว = ถือว่าไม่ประจำ) */
   const homeOf = (r: number) => {
     const w = rows[r].home ? wardById.get(rows[r].home!) : undefined;
@@ -318,6 +344,8 @@ export function RosterEditor({
       if (box && b) {
         if (e.clientX > b.right - 48) box.scrollLeft += 16;
         else if (e.clientX < b.left + 250) box.scrollLeft -= 16;
+        if (e.clientY > b.bottom - 44) box.scrollTop += 14;
+        else if (e.clientY < b.top + 64) box.scrollTop -= 14;
       }
       if (e.clientY > window.innerHeight - 60) window.scrollBy(0, 14);
       else if (e.clientY < 70) window.scrollBy(0, -14);
@@ -455,7 +483,8 @@ export function RosterEditor({
         </div>
       )}
 
-      <div data-roster-box className="overflow-x-auto rounded-3xl border border-brand-200/80 bg-white shadow-card">
+      <div ref={rosterBox} data-roster-box aria-label="ตารางเวรทั้งเดือน" role="region" tabIndex={0}
+        className="max-h-[75dvh] overflow-auto scroll-pt-14 rounded-3xl border border-brand-200/80 bg-white shadow-card print:max-h-none print:overflow-visible">
         <table className="w-full min-w-[1420px] table-fixed border-collapse text-xs">
           <colgroup>
             <col className="w-36 sm:w-56" />
@@ -464,7 +493,7 @@ export function RosterEditor({
             ))}
             <col className="w-11" />
           </colgroup>
-          <thead>
+          <thead className="sticky top-0 z-20 bg-brand-50 shadow-sm">
             <tr className="bg-brand-50/60 text-brand-700">
               <th className="sticky left-0 z-10 bg-brand-50 px-3 py-2 text-left font-medium">พนักงาน</th>
               {dates.map((d) => (
@@ -591,6 +620,25 @@ export function RosterEditor({
                   <td />
                 </tr>
               ))}
+            {wardOn && (w || shown > 0) && (
+              <tr className="print:hidden">
+                <td colSpan={dates.length + 2} className="p-0">
+                  <div
+                    data-ward-scroll
+                    role="region"
+                    aria-label={`เลื่อนวันที่ ${w?.name ?? g.title} ${g.branch ?? ""}`}
+                    tabIndex={0}
+                    className="sticky left-0 w-[var(--visible-width)] overflow-x-auto overflow-y-hidden bg-brand-50"
+                    onScroll={(e) => {
+                      const box = rosterBox.current;
+                      if (box && box.scrollLeft !== e.currentTarget.scrollLeft) box.scrollLeft = e.currentTarget.scrollLeft;
+                    }}
+                  >
+                    <div className="h-px w-[var(--month-width)]" />
+                  </div>
+                </td>
+              </tr>
+            )}
               </Fragment>
               );
             })}
