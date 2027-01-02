@@ -2,6 +2,8 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { Icon } from "@/components/icons";
 import { SubmitButton } from "@/components/submit-button";
 import { Badge, fieldClass, inputCls, Select } from "@/components/ui";
@@ -12,6 +14,7 @@ import { saveDeptHoliday, saveEmpHoliday } from "../actions";
 
 export type QDept = { id: number; name: string; mode: HolidayMode; quota: number | null };
 export type QStaff = {
+  annual?: number | null;
   id: number;
   code: string;
   name: string;
@@ -52,7 +55,9 @@ export function HolidayQuotaPeople({ depts, staff, year, calDays, calPassed }: {
       .filter((s) => inDept(s) && words.every((w) => norm([s.code, s.name, s.nickname ?? ""].join("|")).includes(w)))
       .slice(0, 30);
   }, [q, dept, staff]);
-  const overrides = staff.filter((s) => s.mode && inDept(s));
+  const router = useRouter();
+  const annualLink = (s: QStaff) => `/organization/leave-entitlements?employee=${s.id}&year=${year}`;
+  const overrides = staff.filter((s) => (s.mode || s.annual !== undefined) && inDept(s));
 
   useEffect(() => {
     const close = (e: MouseEvent) => !box.current?.contains(e.target as Node) && setOpen(false);
@@ -61,6 +66,7 @@ export function HolidayQuotaPeople({ depts, staff, year, calDays, calPassed }: {
   }, []);
 
   const pick = (s: QStaff) => {
+    if (s.annual !== undefined) return router.push(annualLink(s));
     setOpen(false);
     setQ("");
     setCur(s);
@@ -147,6 +153,7 @@ export function HolidayQuotaPeople({ depts, staff, year, calDays, calPassed }: {
               overrides.map((s) => {
                 const d = s.deptId ? deptById.get(s.deptId) : undefined;
                 const eff = effectiveHoliday({ holidayMode: s.mode, holidayQuota: s.quota, startDate: s.startDate }, d && { holidayMode: d.mode, holidayQuota: d.quota }, year);
+                const calendar = s.annual === undefined ? eff.mode === "cal" : s.annual === null;
                 return (
                   <tr key={s.id} className="border-t border-brand-50">
                     <td className="px-5 py-2.5">
@@ -156,14 +163,15 @@ export function HolidayQuotaPeople({ depts, staff, year, calDays, calPassed }: {
                       <div className="text-xs text-stone-500">{s.code}</div>
                     </td>
                     <td className="px-3 py-2.5">{d?.name ?? "-"}</td>
-                    <td className="px-3 py-2.5">{s.mode === "cal" ? <Badge tone="green">หยุดตามปฏิทินบริษัท</Badge> : <Badge tone="amber">ได้สิทธิ์ตามจำนวน</Badge>}</td>
+                    <td className="px-3 py-2.5">{calendar ? <Badge tone="green">หยุดตามปฏิทินบริษัท</Badge> : <Badge tone="amber">ได้สิทธิ์ตามจำนวน</Badge>}</td>
                     <td className="px-3 py-2.5 text-right tabular-nums">
-                      {s.mode === "cal" ? `${calDays} วัน` : `${eff.quota} ครั้ง`}
-                      {eff.prorated && <div className="text-xs text-stone-500">ตามสัดส่วน (เต็ม {eff.full})</div>}
+                      {calendar ? `${calDays} วัน` : `${s.annual ?? eff.quota} ครั้ง`}
+                      {s.annual === undefined && eff.prorated && <div className="text-xs text-stone-500">ตามสัดส่วน (เต็ม {eff.full})</div>}
                     </td>
-                    <td className="px-3 py-2.5 text-right tabular-nums">{s.mode === "cal" ? "-" : s.used + (s.pending ? ` (+รอ ${s.pending})` : "")}</td>
-                    <td className="px-3 py-2.5 text-stone-500">{s.note || "-"}</td>
+                    <td className="px-3 py-2.5 text-right tabular-nums">{calendar ? "-" : s.used + (s.pending ? ` (+รอ ${s.pending})` : "")}</td>
+                    <td className="px-3 py-2.5 text-stone-500">{s.annual !== undefined ? `เฉพาะปี ${year+543}` : s.note || "-"}</td>
                     <td className="px-5 py-2.5 text-right whitespace-nowrap">
+                      {s.annual !== undefined ? <Link href={annualLink(s)} className="text-brand-700 underline">แก้สิทธิ์รายปี</Link> : <>
                       <button type="button" onClick={() => setCur(s)} className="rounded-full px-3 py-1 text-sm font-medium text-brand-700 hover:bg-brand-50">
                         แก้ไข
                       </button>
@@ -175,6 +183,7 @@ export function HolidayQuotaPeople({ depts, staff, year, calDays, calPassed }: {
                           ลบ
                         </SubmitButton>
                       </form>
+                      </>}
                     </td>
                   </tr>
                 );

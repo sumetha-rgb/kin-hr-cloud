@@ -1,7 +1,8 @@
-import { and, asc, count, countDistinct, desc, eq, gte, inArray, lt, ne } from "drizzle-orm";
+import { and, count, countDistinct, desc, eq, gte, inArray, lt, ne } from "drizzle-orm";
 import Link from "next/link";
 import { db } from "@/db";
-import { attendanceLogs, branches, employeePhotos, employees, holidays, leaveTypes, payrollItems, payrollRuns, positions, requests } from "@/db/schema";
+import { attendanceLogs, branches, departments, employeePhotos, employees, holidays, leaveTypes, payrollItems, payrollRuns, positions, requests } from "@/db/schema";
+import { calendarApplies, holidayOverrides } from "@/lib/holiday-entitlement";
 import { effectiveMode, effectiveShiftId, loadPairRoster, loadRoster, shiftShort, shiftsById, shiftTone } from "@/lib/roster";
 import { DayStatusBadge } from "./attendance/status-badge";
 import { Avatar } from "@/components/avatar";
@@ -13,7 +14,7 @@ import { pendingForUser } from "@/lib/approval";
 import { requireUser } from "@/lib/auth";
 import { isOvernight } from "@/lib/attendance";
 import { loadAttendance } from "@/lib/attendance-data";
-import { openIn, punchLookback } from "@/lib/punch";
+import { loadPunchView } from "@/lib/punch";
 import { getSettings } from "@/lib/payroll-run";
 import { addDays, atBkk, bkkDateStr, bkkTimeStr, fmtDate, fmtMonth, isoWeekday, WEEKDAY_TH } from "@/lib/time";
 import { cn, fullName } from "@/lib/util";
@@ -28,7 +29,7 @@ export const metadata = { title: "หน้าหลัก" };
 async function findMissedScanOut(employeeId: number, today: string, open: Date | null): Promise<{ date: string; outDate: string } | null> {
   const [att] = await loadAttendance({ start: addDays(today, -7), end: addDays(today, -1), employeeIds: [employeeId] });
   if (!att || att.mode === "exempt") return null; // ไม่ต้องลงเวลา = ไม่ต้องเตือน
-  const day = att.days.findLast((d) => d.firstIn && !d.lastOut && !d.exemptReason && !(open && bkkDateStr(open) === d.date));
+  const day = att.days.findLast((d) => d.firstIn && !d.lastOut && !d.activeRun && !d.exemptReason && !(open && bkkDateStr(open) === d.date));
   if (!day) return null;
   const [req] = await db
     .select({ id: requests.id })
@@ -48,10 +49,13 @@ async function findMissedScanOut(employeeId: number, today: string, open: Date |
 
 /** เวรวันนี้และพรุ่งนี้ของพนักงาน (ตามตารางเวร/กะประจำ) — แสดงในการ์ดลงเวลาหน้าหลัก */
 async function myShifts(employeeId: number, today: string) {
-  const [[me], roster, pair, byId, hol] = await Promise.all([
+  const [annual, [me], roster, pair, byId, hol] = await Promise.all([
+    holidayOverrides(today, addDays(today, 1), [employeeId]),
     db
-      .select({ id: employees.id, shiftId: employees.shiftId, attendanceMode: employees.attendanceMode, workDays: employees.workDays, noClock: positions.noClock })
+      .select({ id: employees.id, shiftId: employees.shiftId, attendanceMode: employees.attendanceMode, workDays: employees.workDays,
+        noClock: positions.noClock, holidayMode: employees.holidayMode, deptMode: departments.holidayMode })
       .from(employees)
+      .leftJoin(departments, eq(employees.departmentId, departments.id))
       .leftJoin(positions, eq(employees.positionId, positions.id))
       .where(eq(employees.id, employeeId)),
     loadRoster(today, addDays(today, 1), [employeeId]),
@@ -66,7 +70,8 @@ async function myShifts(employeeId: number, today: string) {
   const mode = effectiveMode(me, me.noClock);
   if (mode === "exempt") return { exempt: true as const };
   const word = mode === "roster" ? "เวร" : "กะ";
-  const holName = new Map(hol.map((h) => [h.date, h.name]));
+  const fallback = (me.holidayMode ?? me.deptMode) === "quota" ? "quota" : "cal";
+  const holName = new Map(hol.filter((h) => calendarApplies(h.date, fallback, annual.get(employeeId))).map((h) => [h.date, h.name]));
   const label = (d: string) => {
     // คนทำงานตามกะประจำ: วันนักขัตฤกษ์ = หยุด (คนทำงานตามตารางเวร ถ้าจัดเวรไว้ต้องมาทำงาน)
     if (mode !== "roster" && holName.has(d) && !roster.get(me.id)?.has(d)) return `หยุด (${holName.get(d)})`;
@@ -94,15 +99,9 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
   const hr = user.role === "admin" || user.role === "hr";
   const approver = user.role !== "employee";
 
-  const [settings, punches, [pendingMine], [lastSlip], pendingForMe, shiftLine] = await Promise.all([
+  const [settings, punchView, [pendingMine], [lastSlip], pendingForMe, shiftLine] = await Promise.all([
     getSettings(),
-    user.employeeId
-      ? db
-          .select()
-          .from(attendanceLogs)
-          .where(and(eq(attendanceLogs.employeeId, user.employeeId), gte(attendanceLogs.punchedAt, punchLookback()), lt(attendanceLogs.punchedAt, to)))
-          .orderBy(attendanceLogs.punchedAt)
-      : Promise.resolve([]),
+    user.employeeId ? loadPunchView(user.employeeId) : Promise.resolve(null),
     user.employeeId
       ? db
           .select({ n: count() })
@@ -124,17 +123,13 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
   // สัปดาห์นี้ของฉัน (จ–อา): เวร/กะ เวลาเข้า-ออก สถานะ — ไม่แสดงสำหรับคนที่ไม่ต้องลงเวลา
   const weekStart = addDays(today, -(isoWeekday(today) - 1));
   const [myWeek] = user.employeeId && !shiftLine?.exempt ? await loadAttendance({ start: weekStart, end: addDays(weekStart, 6), employeeIds: [user.employeeId] }) : [];
-  // รายการของวันนี้ + สแกนเข้าเมื่อวานที่ยังไม่ได้ออก (เวรข้ามคืน)
-  const open = user.employeeId ? await openIn(user.employeeId, punches) : null;
-  const mine = punches.filter((l) => l.punchedAt >= from || l === open);
-  const lastIn = mine.findLast((l) => l.type === "in");
-  const lastOut = mine.findLast((l) => l.type === "out");
-  const firstIn = mine.find((l) => l.type === "in");
-  const roundsToday = mine.filter((l) => l.type === "in").length;
-  // วันนี้ครบแล้ว = สแกนล่าสุดเป็นออก และมีเข้าแล้ว → การ์ดบอกว่าครบ + จำนวนรอบ (เวลา = เข้าครั้งแรก – ออกครั้งสุดท้าย)
-  const doneToday = !!firstIn && mine.at(-1)?.type === "out";
-  const working = mine.at(-1)?.type === "in";
-  const nextAction = doneToday ? (roundsToday > 1 ? `ลงเวลาครบ ${roundsToday} รอบ` : "ลงเวลาครบแล้ว") : working ? "สแกนออกงาน" : "สแกนเข้างาน";
+  const open = punchView?.open;
+  const firstIn = punchView?.firstIn;
+  const lastOut = punchView?.lastOut;
+  const roundsToday = punchView?.rounds.filter((l) => l.type === "in").length ?? 0;
+  const doneToday = punchView?.state === "done";
+  const working = !!open;
+  const nextAction = doneToday ? (roundsToday > 1 ? `ลงเวลาครบ ${roundsToday} รอบ` : "ลงเวลารอบนี้ครบแล้ว") : working ? "สแกนออกงาน" : "สแกนเข้างาน";
   // ลืมสแกนออก: วันทำงานล่าสุดใน 7 วันก่อนหน้าที่มีเวลาเข้าแต่ไม่มีเวลาออก และยังไม่ได้ยื่นขอแก้เวลา
   const missedOut = user.employeeId ? await findMissedScanOut(user.employeeId, today, open?.punchedAt ?? null) : null;
 
@@ -215,9 +210,11 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
               <span className="min-w-0">
                 <span className="block text-lg font-semibold">{nextAction}</span>
                 <span className="block text-sm text-brand-700">
-                  {working && lastIn
-                    ? `เข้างาน${lastIn.punchedAt < from ? "เมื่อวาน" : ""} ${bkkTimeStr(lastIn.punchedAt)} น.${roundsToday > 1 ? ` · รอบที่ ${roundsToday}` : ""}`
-                    : `เข้า ${firstIn ? `${bkkTimeStr(firstIn.punchedAt)} น.` : "—"} · ออก ${lastOut ? `${bkkTimeStr(lastOut.punchedAt)} น.` : "—"}`}
+                  {open
+                    ? `เข้างาน${open.punchedAt < from ? " " + fmtDate(open.punchedAt) : ""} ${bkkTimeStr(open.punchedAt)} น.${roundsToday > 1 ? ` · รอบที่ ${roundsToday}` : ""}`
+                    : punchView?.pending
+                      ? `เวร ${punchView.pending.code} ${punchView.pending.startTime}–${punchView.pending.endTime}`
+                      : `เข้า ${firstIn ? `${bkkTimeStr(firstIn.punchedAt)} น.` : "—"} · ออก ${lastOut ? `${bkkTimeStr(lastOut.punchedAt)} น.` : "—"}`}
                 </span>
                 {shiftLine?.exempt && <span className="mt-0.5 block text-sm text-stone-500">ไม่ต้องลงเวลา</span>}
               </span>

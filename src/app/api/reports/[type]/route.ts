@@ -3,10 +3,11 @@ import { db } from "@/db";
 import { auditLogs, branches, departments, employees, leaveTypes, payrollItems, payrollRuns, positions, requests } from "@/db/schema";
 import { getCurrentUser } from "@/lib/auth";
 import { loadAttendance } from "@/lib/attendance-data";
+import { continuationLabel } from "@/lib/attendance";
 import { csvResponse } from "@/lib/csv";
 import { annualTaxSummary, getSettings } from "@/lib/payroll-run";
 import { addressLine, annualWages, ssoInDue, ssoOutDue, WCF_ANNUAL_CAP } from "@/lib/tax-docs";
-import { bkkDateStr, monthRange } from "@/lib/time";
+import { bkkDateStr, fmtDateTime, monthRange } from "@/lib/time";
 import { fullName, STATUS_LABEL } from "@/lib/util";
 import { branchVisible } from "@/lib/staff";
 import { isFinanceAll } from "@/lib/finance";
@@ -98,7 +99,7 @@ export async function GET(req: Request, ctx: { params: Promise<{ type: string }>
       const rows = await loadAttendance({ start, end, includeResigned: true });
       const hhmm = (d?: Date) => (d ? new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Bangkok", hour: "2-digit", minute: "2-digit" }).format(d) : "");
       return csvResponse(`attendance-daily-${start}-${end}.csv`, [
-        ["วันที่", "รหัส", "ชื่อ-สกุล", "เข้า", "ออก", "ชั่วโมงงาน", "สาย(นาที)", "ออกก่อน(นาที)", "สถานะ"],
+        ["วันที่", "รหัส", "ชื่อ-สกุล", "เข้า", "ออก", "ชั่วโมงงาน", "สาย(นาที)", "ออกก่อน(นาที)", "สถานะ", "หมายเหตุ"],
         ...rows.flatMap(({ employee: e, days }) =>
           days
             .filter((d) => d.status !== "not_employed")
@@ -112,6 +113,7 @@ export async function GET(req: Request, ctx: { params: Promise<{ type: string }>
               d.lateMinutes,
               d.earlyMinutes,
               d.leave?.name ?? d.holiday ?? d.status,
+              [continuationLabel(d), d.repeatedIn && `ตรวจสอบสแกนเข้าหลังจบกะ ${fmtDateTime(d.repeatedIn)}`].filter(Boolean).join(" · "),
             ]),
         ),
       ]);

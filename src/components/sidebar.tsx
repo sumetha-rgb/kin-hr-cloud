@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { Fragment, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { releasePushBeforeLogout } from "@/lib/push-client";
 import { cn } from "@/lib/util";
@@ -120,6 +120,7 @@ function useLiveBadges(path: string, resetKey: unknown) {
 }
 
 export function Sidebar({
+  punchRefreshAt,
   items,
   mobileItems,
   user,
@@ -128,6 +129,7 @@ export function Sidebar({
   viewSwitch,
   employeeMenus,
 }: {
+  punchRefreshAt?: number;
   items: NavItem[];
   /** ไม่เกิน 4 รายการ แสดงในแถบล่างของมือถือ (ช่องที่ 5 คือปุ่ม "เมนู") */
   mobileItems: NavItem[];
@@ -147,6 +149,25 @@ export function Sidebar({
   employeeMenus?: EmployeeMenu[];
 }) {
   const path = usePathname();
+  const router = useRouter();
+  // เปลี่ยนปุ่มเมื่อถึงช่วงรับสแกน แม้เปิดหน้าค้างไว้ตั้งแต่เวรก่อน
+  useEffect(() => {
+    if (!punchRefreshAt) return;
+    const deadline = punchRefreshAt;
+    let refreshed = false;
+    function refresh() {
+      if (!refreshed && document.visibilityState === "visible" && Date.now() >= deadline) {
+        refreshed = true;
+        router.refresh();
+      }
+    }
+    const timer = window.setTimeout(refresh, Math.max(1000, deadline - Date.now() + 200));
+    document.addEventListener("visibilitychange", refresh);
+    return () => {
+      window.clearTimeout(timer);
+      document.removeEventListener("visibilitychange", refresh);
+    };
+  }, [punchRefreshAt, router]);
   const [open, setOpen] = useState(false);
   useEffect(() => setOpen(false), [path]);
   const live = useLiveBadges(path, items);

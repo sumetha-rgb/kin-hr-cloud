@@ -4,8 +4,8 @@ import { useState } from "react";
 import { DateInput } from "@/components/date-time-input";
 import { Field, Select } from "@/components/ui";
 
-/** สิทธิ์ของแต่ละปี (ปีของวันเริ่มลา) · quota 0 = ไม่จำกัด/ไม่มีโควตา */
-export type LeaveOption = { id: number; name: string; note?: string; years: Record<string, { quota: number; left: number }> };
+/** สิทธิ์ของแต่ละปี (ปีของวันเริ่มลา) · 0 = ไม่มีสิทธิ์, null = ไม่จำกัดหรือตามปฏิทิน */
+export type LeaveOption = { id: number; name: string; note?: string; years: Record<string, { quota: number | null; left: number | null; calendar: boolean }> };
 
 /** ประเภทการลา + วันที่ · แสดงวันลาคงเหลือตามปีของวันที่เลือก (ยื่นลาข้ามปีเห็นสิทธิ์ปีใหม่) */
 export function LeaveFields({ options, date, showLeft }: { options: LeaveOption[]; date: string; showLeft: boolean }) {
@@ -14,7 +14,10 @@ export function LeaveFields({ options, date, showLeft }: { options: LeaveOption[
   const year = start.slice(0, 4);
   const label = (o: LeaveOption) => {
     const y = o.years[year];
-    if (!y?.quota) return o.name + (o.note ? ` (${o.note})` : "");
+    if (!y) return o.name;
+    if (y.calendar) return `${o.name} · หยุดตามปฏิทิน`;
+    if (y.quota === 0) return `${o.name} · ไม่มีสิทธิ์`;
+    if (y.quota === null || y.left === null) return `${o.name} · ไม่จำกัด${o.note ? " (ระบุเหตุผล)" : ""}`;
     if (!showLeft) return `${o.name} (${y.quota} วัน/ปี)`;
     return y.left > 0 ? `${o.name} · เหลือ ${y.left} วัน` : `${o.name} · ใช้ครบแล้ว`;
   };
@@ -24,14 +27,18 @@ export function LeaveFields({ options, date, showLeft }: { options: LeaveOption[
   return (
     <>
       <Field label="ประเภทการลา">
-        <Select name="leaveTypeId" required value={id} onChange={(e) => setId(e.target.value)} options={options.map((o) => ({ value: o.id, label: label(o) }))} />
+        <Select name="leaveTypeId" required value={id} onChange={(e) => setId(e.target.value)}
+          options={options.filter((o) => !o.years[year]?.calendar || String(o.id) === id).map((o) => ({ value: o.id, label: label(o) }))} />
       </Field>
-      {showLeft && !!cur?.quota && cur.left > 0 && (
+      {cur && (cur.calendar || cur.quota === 0) && (
+        <p role="status" className="text-rose-700">ปี {Number(year) + 543} {cur.calendar ? "ใช้วันหยุดตามปฏิทิน" : "ไม่มีสิทธิ์ลาประเภทนี้"} กรุณาเลือกประเภทอื่น</p>
+      )}
+      {showLeft && !!cur?.quota && cur.left !== null && cur.left > 0 && (
         <p className="-mt-1.5 text-sm text-stone-600">
           ปี {Number(year) + 543} ได้ {cur.quota} วัน {cur.left < cur.quota ? `ใช้ไป ${cur.quota - cur.left} วัน (รวมใบที่รออนุมัติ)` : "ยังไม่ได้ใช้"}
         </p>
       )}
-      {showLeft && !!cur?.quota && cur.left <= 0 && (
+      {showLeft && !!cur?.quota && cur.left !== null && cur.left <= 0 && (
         <p role="status" className="rounded-2xl bg-amber-50 px-4 py-3 text-[15px] text-amber-900 ring-1 ring-amber-200">
           ปี {Number(year) + 543} ใช้{sel!.name}ครบ {cur.quota} วันแล้ว เลือกประเภทอื่น หรือถามฝ่ายบุคคล
         </p>
@@ -44,7 +51,7 @@ export function LeaveFields({ options, date, showLeft }: { options: LeaveOption[
           <DateInput name="endDate" required defaultValue={date} near />
         </Field>
       </div>
-      {showLeft && !cur?.quota && year !== date.slice(0, 4) && <p className="text-sm text-stone-600">วันลาคงเหลือที่แสดงเป็นของปี {Number(year) + 543}</p>}
+      <p className="text-sm text-stone-600">ระบบตัดสิทธิ์ตามปีของวันเริ่มลา{!cur && " · ตรวจยอดของปีที่เลือกเมื่อส่งคำขอ"}</p>
     </>
   );
 }

@@ -50,9 +50,14 @@ export default async function EmployeePage({ params, searchParams }: { params: P
         title={fullName(e)}
         subtitle={`รหัส ${e.code}`}
         actions={
+          <>
+          {e.status !== "resigned" && <LinkButton href={`/organization/leave-entitlements?employee=${e.id}`} variant="secondary">
+            สิทธิ์การลา
+          </LinkButton>}
           <LinkButton href={`/attendance/me?employee=${e.id}`} variant="secondary">
             ดูเวลาทำงาน
           </LinkButton>
+          </>
         }
       />
       <Flash ok={sp.ok} error={sp.error} />

@@ -36,6 +36,7 @@ export const AUDIT_ACTION: Record<string, string> = {
   ot_price_change: "เปลี่ยนราคา OT รายคน",
   ot_day_price: "แก้ราคา OT เฉพาะวัน",
   update_holiday: "ตั้งสิทธิ์วันหยุดนักขัตฤกษ์",
+  update_leave_entitlements: "กำหนดสิทธิ์การลารายปี",
   view_as: "ผู้ดูแลระบบดูในมุมมองผู้อื่น",
   signup: "พนักงานสมัครใช้งานเอง",
   signup_failed: "สมัครใช้งานไม่สำเร็จ (รหัสสมัครผิด)",

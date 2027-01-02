@@ -21,6 +21,7 @@ const dayText = (wd: string) => {
 
 /** การ์ด "วันหยุด" ในฟอร์มพนักงาน: สิทธิ์วันหยุดนักขัตฤกษ์ (ตามแผนก / ตามปฏิทิน / ตามจำนวน) + วันทำงานต่อสัปดาห์เฉพาะคน */
 export function HolidayCard(p: {
+  annual?: number | null;
   depts: Array<{ id: number; name: string; mode: HolidayMode; quota: number | null }>;
   shifts: Array<{ id: number; workDays: string }>;
   initial: { departmentId: number | null; shiftId: number | null; startDate: string; mode: HolidayMode | null; quota: number | null; note: string | null; workDays: string | null };
@@ -76,7 +77,10 @@ export function HolidayCard(p: {
       <div ref={ref} className="grid gap-5 lg:grid-cols-2">
         <input type="hidden" name="holidayForm" value="1" />
         <div className="space-y-2.5">
-          <p className="text-sm font-medium text-brand-800">สิทธิ์วันหยุดนักขัตฤกษ์ ปี {p.year + 543}</p>
+          <p className="text-sm font-medium text-brand-800">ค่าเริ่มต้นวันหยุดนักขัตฤกษ์</p>
+          {p.annual !== undefined && <p className="rounded-xl bg-amber-50 p-3 text-sm text-amber-900">
+            ปี {p.year + 543} ใช้สิทธิ์รายบุคคล {p.annual === null ? "ตามปฏิทิน" : `${p.annual} วัน`} · แก้ไขด้วยปุ่มสิทธิ์การลา
+          </p>}
           {radio("dept", "ตามแผนก", deptText)}
           {radio("cal", "หยุดตามปฏิทินบริษัท", `หยุดนักขัตฤกษ์ทั้ง ${p.calDays} วันอัตโนมัติ ไม่ต้องขอ`)}
           {radio("quota", "ได้สิทธิ์ตามจำนวน (กำหนดเอง)", "เลือกวันหยุดเองแล้วขออนุมัติ เหมือนยื่นลา")}
@@ -97,7 +101,7 @@ export function HolidayCard(p: {
               </label>
             )}
           </div>
-          {eff.mode === "quota" && (
+          {p.annual === undefined && eff.mode === "quota" && (
             <div className="grid grid-cols-3 gap-2">
               {[
                 [eff.prorated ? `สิทธิ์ปีนี้ (เต็ม ${eff.full})` : "สิทธิ์ปีนี้", `${eff.quota} ครั้ง`],

@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { and, desc, eq, gte, inArray, lte, sql } from "drizzle-orm";
+import { desc, eq } from "drizzle-orm";
 import { db } from "@/db";
 import { leaveTypes, requests } from "@/db/schema";
 import { Icon } from "@/components/icons";
@@ -7,12 +7,12 @@ import { SubmitButton } from "@/components/submit-button";
 import { Card, DesktopOnly, Flash, MobileCard, MobileList, Table } from "@/components/ui";
 import { requireUser } from "@/lib/auth";
 import { bkkDateStr, fmtDateTime } from "@/lib/time";
-import { holidayBalance, PH_CODE } from "@/lib/holiday-entitlement";
+import { leaveBalances } from "@/lib/leave-balances";
+import { LeaveBalanceList } from "@/components/leave-balance-list";
 import { employeeView } from "@/lib/employee-view";
 import { getSettings } from "@/lib/payroll-run";
 import { cancelRequest } from "../actions";
 import { TrialTag } from "@/components/trial";
-import { countsReal } from "@/lib/trial";
 import { approversOf, namesOf, stageOf } from "@/lib/approval";
 import { ApprovalTrail, RequestSummary, StatusBadge, TypeBadge } from "../request-detail";
 
@@ -30,7 +30,7 @@ export default async function MyRequests({ searchParams }: { searchParams: Promi
   if (!u.employeeId) return <p className="text-stone-500">บัญชีนี้ไม่ได้ผูกกับพนักงาน</p>;
   const year = bkkDateStr().slice(0, 4);
 
-  const [rows, allBalance, hb, settings] = await Promise.all([
+  const [rows, allBalance, settings] = await Promise.all([
     db
       .select({ r: requests, leaveName: leaveTypes.name })
       .from(requests)
@@ -38,39 +38,10 @@ export default async function MyRequests({ searchParams }: { searchParams: Promi
       .where(eq(requests.employeeId, u.employeeId))
       .orderBy(desc(requests.createdAt))
       .limit(100),
-    db
-      .select({
-        id: leaveTypes.id,
-        name: leaveTypes.name,
-        code: leaveTypes.code,
-        quota: leaveTypes.daysPerYear,
-        used: sql<string>`coalesce(sum(${requests.days}) filter (where ${requests.status} = 'approved'), 0)`,
-        pending: sql<string>`coalesce(sum(${requests.days}) filter (where ${requests.status} = 'pending'), 0)`,
-      })
-      .from(leaveTypes)
-      .leftJoin(
-        requests,
-        and(
-          eq(requests.leaveTypeId, leaveTypes.id),
-          eq(requests.employeeId, u.employeeId),
-          inArray(requests.status, ["approved", "pending"]),
-          gte(requests.startDate, `${year}-01-01`),
-          lte(requests.startDate, `${year}-12-31`),
-          countsReal,
-        ),
-      )
-      .groupBy(leaveTypes.id)
-      .orderBy(leaveTypes.id),
-    holidayBalance(u.employeeId, Number(year)),
+    leaveBalances(u.employeeId, Number(year)),
     getSettings(),
   ]);
   const view = employeeView(settings);
-  // วันหยุดนักขัตฤกษ์แบบเลือกวันเอง: แสดงเฉพาะคนที่ได้สิทธิ์ตามจำนวน · สิทธิ์ตามที่ HR ตั้งให้คน/แผนก
-  const balance = allBalance
-    .filter((b) => b.code !== PH_CODE || (hb?.mode === "quota" && hb.quota > 0))
-    // ลาคลอด: แสดงเฉพาะคนที่ใช้หรือยื่นไว้ (ยังเลือกได้ตอนยื่นลา)
-    .filter((b) => view.maternity || b.code !== "ML" || Number(b.used) > 0 || Number(b.pending) > 0)
-    .map((b) => (b.code === PH_CODE ? { ...b, quota: hb?.quota ?? 0 } : b));
 
   // ตอนนี้รอใคร: หัวหน้าของฉัน (รายคน/หัวหน้าแผนก) + ชื่อคนที่อนุมัติไปแล้ว
   const { headId, actingId } = await approversOf(u.employeeId, true);
@@ -105,34 +76,7 @@ export default async function MyRequests({ searchParams }: { searchParams: Promi
       </nav>
       {view.leaveBalance && (
         <Card title={`สิทธิ์การลาปี ${Number(year) + 543}`} className="mb-5">
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
-            {balance.map((b) => (
-              <div key={b.id} className="rounded-lg bg-stone-50 p-3">
-                <div className="text-sm text-stone-500">{b.name}</div>
-                <div className="text-lg font-semibold">
-                  {b.quota && Number(b.used) >= b.quota ? (
-                    // ใช้ครบหรือเกิน: ไม่แสดงเลขติดลบ
-                    <>
-                      ใช้ครบแล้ว
-                      <span className="block text-sm font-normal text-stone-500">
-                        สิทธิ์ {b.quota} วัน{" "}
-                        {Number(b.used) > b.quota && <span className="whitespace-nowrap">ใช้เกิน {Number(b.used) - b.quota} วัน</span>}
-                      </span>
-                    </>
-                  ) : b.quota ? (
-                    <>
-                      <span className="text-sm font-normal">เหลือ</span> {b.quota - Number(b.used)} <span className="text-sm font-normal whitespace-nowrap text-stone-500">จาก {b.quota} วัน</span>
-                    </>
-                  ) : (
-                    <>
-                      <span className="text-sm font-normal">ใช้ไป</span> {Number(b.used)} <span className="text-sm font-normal">วัน</span>
-                    </>
-                  )}
-                </div>
-                {Number(b.pending) > 0 && <div className="text-xs text-amber-600">รออนุมัติ {Number(b.pending)} วัน</div>}
-              </div>
-            ))}
-          </div>
+          <LeaveBalanceList rows={allBalance} maternity={view.maternity} />
         </Card>
       )}
       <h2 className="mb-2.5 font-semibold text-brand-900">คำขอที่ส่งไปแล้ว</h2>

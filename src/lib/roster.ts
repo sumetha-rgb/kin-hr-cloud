@@ -1,7 +1,8 @@
 import { and, gte, inArray, lte } from "drizzle-orm";
 import { db } from "@/db";
 import { pairShiftAssignments, shiftAssignments, shifts, type Shift } from "@/db/schema";
-import { isWorkDay } from "./attendance";
+import { isOvernight, isWorkDay } from "./attendance";
+import type { Roster } from "./shift-runs";
 import { addDays } from "./time";
 
 /** ตารางเวร: Map<employeeId, Map<date, shiftId | null>> — null = หยุด */
@@ -38,6 +39,56 @@ export async function loadPairRoster(start: string, end: string, employeeIds: nu
 
 export async function shiftsById() {
   return new Map((await db.select().from(shifts)).map((s) => [s.id, s]));
+}
+
+/** อ่านข้ามขอบรายงานเฉพาะคนที่มีเวรติดกัน ดึงเพิ่มเป็นชุดจนพบช่วงพัก */
+export async function loadRosterSpan(start: string, end: string, employeeIds?: number[]) {
+  const [byId, initial] = await Promise.all([
+    shiftsById(),
+    loadRoster(addDays(start, -3), addDays(end, 3), employeeIds),
+  ]);
+  const roster = new Map<number, Roster>();
+  let from = start, to = end;
+  for (const [id, dates] of initial) {
+    const assigned: Roster = new Map();
+    for (const [date, sid] of dates) {
+      if (date >= start && date <= end) assigned.set(date, sid ? byId.get(sid) ?? null : null);
+    }
+    if (assigned.size) roster.set(id, assigned);
+  }
+
+  async function extend(direction: -1 | 1) {
+    let edge = direction === -1 ? start : end;
+    let active = [...roster.keys()];
+    let rows = initial;
+    let remaining = 3;
+    while (active.length) {
+      const next = addDays(edge, direction);
+      if (!remaining) {
+        const limit = addDays(edge, direction * 7);
+        rows = await loadRoster(direction < 0 ? limit : next, direction < 0 ? next : limit, active);
+        remaining = 7;
+      }
+      active = active.filter((id) => {
+        const current = roster.get(id)!.get(edge);
+        const sid = rows.get(id)?.get(next);
+        const other = sid ? byId.get(sid) : null;
+        if (!current || !other) return false;
+        // เก็บกะข้างเคียงไว้กันหน้าต่างเผื่อเวลาคาบเกี่ยวกัน แต่ไม่ขยายช่วงถ้ามีเวลาพัก
+        roster.get(id)!.set(next, other);
+        const [a, b] = direction < 0 ? [other, current] : [current, other];
+        return isOvernight(a) && a.endTime === b.startTime;
+      });
+      if (active.length) {
+        if (direction < 0) from = next;
+        else to = next;
+      }
+      edge = next;
+      remaining--;
+    }
+  }
+  await Promise.all([extend(-1), extend(1)]);
+  return { roster, from, to, byId };
 }
 
 export type AttendanceMode = "shift" | "roster" | "exempt";

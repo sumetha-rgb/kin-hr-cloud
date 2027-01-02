@@ -16,6 +16,10 @@ export default async function LeaveTypesPage({ searchParams }: { searchParams: P
   return (
     <>
     <Flash ok={sp.ok} error={sp.error} />
+    <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+      <p className="text-sm text-stone-600">ค่าเริ่มต้นขององค์กร ใช้เมื่อไม่ได้กำหนดสิทธิ์รายบุคคลในปีนั้น</p>
+      <Link className={btn.secondary} href="/organization/leave-entitlements">กำหนดสิทธิ์การลารายบุคคล</Link>
+    </div>
     <div className="grid gap-5 lg:grid-cols-[1fr_340px]">
       <Card title={`ประเภทการลา ${rows.length} ประเภท`} subtitle="สิทธิ์ต่อปีและการได้รับค่าจ้าง ใช้คิดวันลาคงเหลือและเงินเดือน" padded={false}>
         <Table flush head={["ประเภทการลา", "สิทธิ์/ปี", "ค่าจ้าง", ""]} empty={!rows.length}>

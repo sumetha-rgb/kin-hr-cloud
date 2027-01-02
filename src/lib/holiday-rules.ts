@@ -4,6 +4,12 @@ import { DEFAULT_SHIFT, type ShiftLike } from "./attendance";
  *  "cal"   = หยุดตามปฏิทินบริษัท — วันในรายการวันหยุดเป็นวันหยุดอัตโนมัติ
  *  "quota" = ได้สิทธิ์ N ครั้ง/ปี เลือกวันเอง — ยื่นขอแบบการลา (ประเภท PH) หัวหน้าอนุมัติ · วันหยุดบริษัทไม่หยุดอัตโนมัติ */
 export type HolidayMode = "cal" | "quota";
+
+/** วันหยุดที่ใช้จริงอาจต่างกันในรายงานที่คร่อมปี */
+export function calendarApplies(date: string, fallback: HolidayMode, annual?: Map<number, number | null>) {
+  const days = annual?.get(Number(date.slice(0, 4)));
+  return days === undefined ? fallback === "cal" : days === null;
+}
 /** รหัสประเภทการลา "ใช้สิทธิ์วันหยุดนักขัตฤกษ์" */
 export const PH_CODE = "PH";
 /** ค่าเริ่มต้นเมื่อตั้งแบบได้สิทธิ์ตามจำนวนแต่ไม่ได้ระบุ */

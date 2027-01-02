@@ -1,6 +1,7 @@
-import { relations } from "drizzle-orm";
+import { relations, sql } from "drizzle-orm";
 import {
   boolean,
+  check,
   date,
   doublePrecision,
   foreignKey,
@@ -318,6 +319,17 @@ export const employees = pgTable(
   },
   (t) => [index("employees_branch_idx").on(t.branchId), index("employees_manager_idx").on(t.managerId)],
 );
+
+// ไม่มีแถว = ตามค่าเดิม · 0 = ไม่มีสิทธิ์ · null = ไม่จำกัด (PH = ตามปฏิทิน)
+export const leaveEntitlements = pgTable("leave_entitlements", {
+  employeeId: integer("employee_id").notNull().references(() => employees.id, { onDelete: "cascade" }),
+  year: integer("year").notNull(),
+  leaveTypeId: integer("leave_type_id").notNull().references(() => leaveTypes.id),
+  days: numeric("days", { precision: 5, scale: 1 }),
+}, (t) => [
+  primaryKey({ columns: [t.employeeId, t.year, t.leaveTypeId] }),
+  check("leave_entitlements_days_check", sql`${t.days} between 0 and 366 and mod(${t.days}, 0.5) = 0`),
+]);
 
 export const users = pgTable("users", {
   id: serial("id").primaryKey(),

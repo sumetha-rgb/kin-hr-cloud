@@ -109,7 +109,6 @@ export function CheckinClient({
   const [pos, setPos] = useState<Pos | null>(null);
   const [msg, setMsg] = useState<{ tone: "ok" | "err"; text: string } | null>(null);
   const [geoError, setGeoError] = useState<string | null>(null);
-  const [again, setAgain] = useState(false); // ลงเวลาครบแล้ว แต่ต้องการเข้างานอีกรอบ
   /** กล้องเปิดอยู่เพื่อสแกนเข้า/ออก */
   const [scanFor, setScanFor] = useState<"in" | "out" | null>(null);
   const posRef = useRef<Promise<Pos> | null>(null);
@@ -126,8 +125,8 @@ export function CheckinClient({
   useEffect(() => {
     setNow(new Date());
     const t = setInterval(() => setNow(new Date()), 1000);
-    locate();
     if (autoScan && !doneToday) startScan(next);
+    else locate();
     if (autoScan) router.replace("/checkin", { scroll: false });
     return () => clearInterval(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -148,7 +147,7 @@ export function CheckinClient({
 
   function startScan(type: "in" | "out") {
     setMsg(null);
-    if (!pos) locate();
+    if (type === "in" || !pos) locate();
     setScanFor(type);
   }
 
@@ -167,7 +166,6 @@ export function CheckinClient({
       const t = new Date(r.punchedAt).toLocaleTimeString("th-TH", { hour: "2-digit", minute: "2-digit", timeZone: "Asia/Bangkok" });
       setJust({ type, time: t, branch: r.branch ?? "นอกสถานที่", photo });
       navigator.vibrate?.(30); // Android สั่นสั้น ๆ ให้รู้ว่าติดแล้ว (iPhone ไม่รองรับ ไม่เป็นไร)
-      setAgain(false);
       router.refresh();
     } catch (e) {
       // ตำแหน่งหาไม่ได้ → ครั้งหน้าหาใหม่
@@ -182,7 +180,7 @@ export function CheckinClient({
   const busy = phase !== "idle";
   const phaseText = phase === "saving" ? "กำลังบันทึก…" : "";
   const isOut = next === "out";
-  const showDone = !!doneToday && !isOut && !again;
+  const showDone = !!doneToday && !isOut;
   const scanLabel = isOut ? "สแกนออกงาน" : "สแกนเข้างาน";
 
   return (
@@ -290,13 +288,13 @@ export function CheckinClient({
           </button>
         </section>
       ) : showDone ? (
-        /* วันนี้เข้า-ออกครบแล้ว */
+        /* จบรอบล่าสุด ยังเริ่มรอบใหม่ได้ */
         <section className="rounded-3xl border border-emerald-200 bg-gradient-to-b from-emerald-50 to-white p-6 text-center shadow-card">
           <span className="mx-auto flex size-14 items-center justify-center rounded-full bg-emerald-500 text-white shadow">
             <Icon name="tick" className="size-7" strokeWidth={2.4} />
           </span>
           <h2 className="mt-3 text-lg font-semibold text-emerald-800">
-            วันนี้ลงเวลาครบแล้ว{doneToday.rounds.length > 1 ? ` · ${doneToday.rounds.length} รอบ` : ""}
+            ลงเวลารอบนี้ครบแล้ว{doneToday.rounds.length > 1 ? ` · ${doneToday.rounds.length} รอบ` : ""}
           </h2>
           <div className="mx-auto mt-4 grid max-w-xs grid-cols-2 divide-x divide-emerald-200 rounded-2xl bg-white py-3 ring-1 ring-emerald-100">
             <div>
@@ -328,8 +326,9 @@ export function CheckinClient({
               ))}
             </ol>
           )}
-          <button type="button" onClick={() => setAgain(true)} className="mt-4 text-sm font-medium text-brand-700 underline-offset-4 hover:underline">
-            ต้องการเข้างานอีกรอบ
+          <button type="button" disabled={busy} onClick={() => startScan("in")} className="mt-4 flex min-h-12 w-full items-center justify-center gap-2 rounded-2xl bg-brand-900 font-semibold text-white disabled:opacity-60">
+            <Icon name="faceScan" className="size-5" />
+            {busy ? phaseText : "สแกนเข้างานอีกรอบ"}
           </button>
         </section>
       ) : (
@@ -376,11 +375,6 @@ export function CheckinClient({
                 "แตะปุ่ม แล้วมองกล้องหน้า"
               )}
             </p>
-            {again && (
-              <button type="button" onClick={() => setAgain(false)} className="mt-1 text-sm text-stone-500 hover:text-brand-800">
-                ไม่เข้างานอีกรอบ
-              </button>
-            )}
           </div>
         </section>
       )}

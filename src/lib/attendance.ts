@@ -1,4 +1,6 @@
-import { addDays, atBkk, bkkDateStr, eachDate, isoWeekday, minutesBetween } from "./time";
+import { bkkDateStr, eachDate, isoWeekday, minutesBetween } from "./time";
+import { shiftWindow, singleShiftTimes, splitRuns, type ShiftTimes } from "./shift-runs";
+export { isOvernight, shiftWindow } from "./shift-runs";
 
 export type ShiftLike = {
   startTime: string;
@@ -19,7 +21,7 @@ export type ExemptSpan = { startDate: string; endDate: string | null; reason: st
 
 export type DayStatus = "present" | "late" | "incomplete" | "absent" | "leave" | "holiday" | "off" | "future" | "not_employed" | "untracked" | "exempt";
 
-export type DayRecord = {
+export type DayRecord = ShiftTimes & {
   date: string;
   /** กะที่ต้องทำวันนั้น (ตามตารางเวร/กะประจำ) — ไม่มี = หยุด */
   shift?: ShiftLike;
@@ -31,23 +33,11 @@ export type DayRecord = {
   leave?: { name: string; paid: boolean; portion: number };
   /** เหตุผลที่วันนี้ไม่ต้องลงเวลา (HR ตั้งเป็นช่วงวัน เช่น ปฏิบัติงานนอกสถานที่) */
   exemptReason?: string;
-  firstIn?: Date;
-  lastOut?: Date;
   lateMinutes: number;
   earlyMinutes: number;
   workedMinutes: number;
   status: DayStatus;
 };
-
-/** กะข้ามคืน: เลิกงานวันถัดไป (N, D+N) */
-export const isOvernight = (shift: Pick<ShiftLike, "startTime" | "endTime">) => shift.endTime <= shift.startTime;
-
-export function shiftWindow(date: string, shift: ShiftLike) {
-  const start = atBkk(date, shift.startTime);
-  const end = atBkk(isOvernight(shift) ? addDays(date, 1) : date, shift.endTime);
-  // หน้าต่างที่นับว่าเป็นการลงเวลาของกะนี้: ก่อนเข้างาน 4 ชม. ถึงหลังเลิกงาน 6 ชม.
-  return { start, end, from: new Date(start.getTime() - 4 * 3600_000), to: new Date(end.getTime() + 6 * 3600_000) };
-}
 
 export function isWorkDay(date: string, shift: ShiftLike) {
   return shift.workDays.split(",").map(Number).includes(isoWeekday(date));
@@ -91,6 +81,14 @@ export function summarizeDays(opts: {
     for (const d of dates) leaveByDate.set(d, { name: l.name, paid: l.paid, portion });
   }
 
+  const exemptOn = (d: string) => opts.exemptions?.find((x) => x.startDate <= d && (!x.endDate || d <= x.endDate))?.reason;
+  const assigned = new Map(opts.roster);
+  for (const d of assigned.keys()) {
+    if ((opts.employedFrom && d < opts.employedFrom) || (opts.employedTo && d > opts.employedTo) ||
+        (leaveByDate.get(d)?.portion ?? 0) >= 1 || exemptOn(d)) assigned.delete(d);
+  }
+  const split = mode === "exempt" ? new Map<string, ShiftTimes>() : splitRuns(assigned, opts.punches, now);
+
   return eachDate(opts.start, opts.end).map((date): DayRecord => {
     const today_ = shiftOn(date);
     const shift = today_ ?? baseShift;
@@ -99,17 +97,13 @@ export function summarizeDays(opts: {
       return { ...base, status: "not_employed" };
     }
     const w = shiftWindow(date, shift);
-    const inWin = opts.punches.filter((p) => p.punchedAt >= w.from && p.punchedAt <= w.to);
-    const ins = inWin.filter((p) => p.type === "in").map((p) => p.punchedAt);
-    const outs = inWin.filter((p) => p.type === "out").map((p) => p.punchedAt);
-    const firstIn = ins.length ? new Date(Math.min(...ins.map(Number))) : undefined;
-    const lastOut = outs.length ? new Date(Math.max(...outs.map(Number))) : undefined;
-
     const holiday = opts.holidays.get(date);
     const scheduled = base.workDay && (!holiday || rostered(date));
     const leave = leaveByDate.get(date);
-    const exemptReason = opts.exemptions?.find((x) => x.startDate <= date && (!x.endDate || date <= x.endDate))?.reason;
-    const rec: DayRecord = { ...base, scheduled, holiday, leave, firstIn, lastOut, exemptReason };
+    const exemptReason = exemptOn(date);
+    const times = split.get(date) ?? singleShiftTimes(opts.punches, w, scheduled && !exemptReason && mode !== "exempt");
+    const { firstIn, lastOut } = times;
+    const rec: DayRecord = { ...base, scheduled, holiday, leave, ...times, exemptReason };
 
     if (firstIn && lastOut && lastOut > firstIn) {
       rec.workedMinutes = Math.max(0, minutesBetween(firstIn, lastOut) - shift.breakMinutes);
@@ -134,11 +128,15 @@ export function summarizeDays(opts: {
     if (lastOut && lastOut < w.end && !(leave && leave.portion > 0)) {
       rec.earlyMinutes = minutesBetween(lastOut, w.end);
     }
+    if (!firstIn && rec.repeatedIn) {
+      rec.status = "incomplete";
+      return rec;
+    }
     if (!firstIn && !lastOut) {
       rec.status = date > today || (date === today && now < w.end) ? "future" : leave ? "leave" : opts.trackFrom && date < opts.trackFrom ? "untracked" : "absent";
       return rec;
     }
-    if (!firstIn || !lastOut) rec.status = date === today && now < w.to ? (rec.lateMinutes ? "late" : "present") : "incomplete";
+    if (!firstIn || !lastOut) rec.status = rec.activeRun || (date === today && now < w.to) ? (rec.lateMinutes ? "late" : "present") : "incomplete";
     else rec.status = rec.lateMinutes ? "late" : "present";
     return rec;
   });
@@ -157,6 +155,13 @@ export const DAY_STATUS_LABEL: Record<DayStatus, string> = {
   untracked: "-",
   exempt: "ไม่ต้องลงเวลา",
 };
+
+export function continuationLabel(d: DayRecord) {
+  if (d.continuedIn && d.continuedOut) return "ต่อเวร · เข้าและออกตามตาราง";
+  if (d.continuedIn) return "ต่อเวร · เข้าตามตาราง";
+  if (d.continuedOut) return "ต่อเวร · ออกตามตาราง";
+  return "";
+}
 
 export function totals(days: DayRecord[]) {
   let scheduled = 0,

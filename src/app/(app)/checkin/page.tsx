@@ -1,12 +1,13 @@
-import { and, asc, eq, gte, inArray, lt } from "drizzle-orm";
+import { eq, inArray } from "drizzle-orm";
+import Link from "next/link";
 import { redirect } from "next/navigation";
 import { db } from "@/db";
-import { attendanceLogs, attendancePhotos, branches, employees } from "@/db/schema";
+import { attendancePhotos, branches, employees } from "@/db/schema";
 import { Icon } from "@/components/icons";
 import { Card } from "@/components/ui";
 import { requireUser } from "@/lib/auth";
-import { exemptToday, offsiteAfterFirst, openIn, punchLookback, punchRounds } from "@/lib/punch";
-import { addDays, atBkk, bkkDateStr, bkkTimeStr, fmtDate } from "@/lib/time";
+import { exemptToday, loadPunchView, offsiteAfterFirst, punchRounds } from "@/lib/punch";
+import { bkkTimeStr, fmtDate, fmtDateTime } from "@/lib/time";
 import { cn } from "@/lib/util";
 import { CheckinClient } from "./checkin-client";
 
@@ -16,17 +17,9 @@ export default async function CheckinPage({ searchParams }: { searchParams: Prom
   const user = await requireUser();
   const { scan } = await searchParams;
   if (!user.employeeId) redirect("/?error=" + encodeURIComponent("บัญชีนี้ไม่ได้ผูกกับพนักงาน จึงลงเวลาไม่ได้"));
-  const today = bkkDateStr();
   const employeeId = user.employeeId;
-  const dayStart = atBkk(today);
-  // ดึงทุกอย่างพร้อมกันในรอบเดียว: สแกนย้อนหลังพอสำหรับเวร 24 ชม. ถึงสิ้นวัน
-  // + สาขา + สิทธิ์ลงเวลานอกสถานที่ — ไม่ cache ข้อมูลล่าสุดเสมอ
-  const [punches, br, [emp], exempt] = await Promise.all([
-    db
-      .select()
-      .from(attendanceLogs)
-      .where(and(eq(attendanceLogs.employeeId, employeeId), gte(attendanceLogs.punchedAt, punchLookback()), lt(attendanceLogs.punchedAt, atBkk(addDays(today, 1)))))
-      .orderBy(asc(attendanceLogs.punchedAt)),
+  const [view, br, [emp], exempt] = await Promise.all([
+    loadPunchView(employeeId),
     db
       .select({ id: branches.id, name: branches.name, latitude: branches.latitude, longitude: branches.longitude, radiusM: branches.radiusM })
       .from(branches)
@@ -34,23 +27,15 @@ export default async function CheckinPage({ searchParams }: { searchParams: Prom
     db.select({ allowRemoteCheckin: employees.allowRemoteCheckin, departmentId: employees.departmentId, firstName: employees.firstName, nickname: employees.nickname }).from(employees).where(eq(employees.id, employeeId)),
     exemptToday(employeeId),
   ]);
-  // สแกนเข้าที่ยังไม่ได้ออก = กำลังทำงานอยู่ ต้องสแกนออก (กติกาเดียวกับตอนบันทึก)
-  const open = await openIn(employeeId, punches);
+  const { open, run, logs, rounds, firstIn, lastOut, pending, upcoming, state, dayStart, now } = view;
   const next = open ? "out" : "in";
-  // แสดงรายการตั้งแต่ต้นวัน — หรือตั้งแต่ตอนสแกนเข้า ถ้าเข้างานตั้งแต่เมื่อวาน (กะข้ามวัน)
-  const listFrom = open && open.punchedAt < dayStart ? open.punchedAt : dayStart;
-  const logs = punches.filter((x) => x.punchedAt >= listFrom);
-  const lastIn = logs.findLast((l) => l.type === "in");
-  const lastOut = logs.findLast((l) => l.type === "out");
-  const firstIn = logs.find((l) => l.type === "in");
   const t = (d: Date | null) => (d ? bkkTimeStr(d) : null);
-  // ครบแล้ว: เข้าครั้งแรก – ออกครั้งสุดท้าย + ทุกรอบ (ไม่ใช่แค่รอบสุดท้าย)
   const doneToday =
-    next === "in" && lastIn && lastOut && lastOut.punchedAt > lastIn.punchedAt
+    state === "done" && firstIn && lastOut
       ? {
-          in: bkkTimeStr((firstIn ?? lastIn).punchedAt),
+          in: bkkTimeStr(firstIn.punchedAt),
           out: bkkTimeStr(lastOut.punchedAt),
-          rounds: punchRounds(logs).map((x) => ({ in: t(x.in), out: t(x.out), offsite: x.offsite })),
+          rounds: punchRounds(rounds).map((x) => ({ in: t(x.in), out: t(x.out), offsite: x.offsite })),
         }
       : null;
   // รายการที่มีรูปสแกนหน้า (แสดงว่า "สแกนหน้า" แทน "สแกนนิ้ว")
@@ -71,7 +56,35 @@ export default async function CheckinPage({ searchParams }: { searchParams: Prom
           </div>
         </div>
       )}
+      {open && run && run.count > 1 && (
+        <section className="mx-auto max-w-md rounded-3xl border border-emerald-200 bg-emerald-50 p-4 text-emerald-900">
+          <h2 className="font-semibold">กำลังปฏิบัติงานต่อเนื่อง · {run.count} เวร</h2>
+          <p className="text-sm">สแกนเข้า {fmtDateTime(open.punchedAt)}</p>
+          <p className="text-sm">สิ้นสุดเวร {fmtDateTime(run.end)} · รวมตามตาราง {Math.floor(run.minutes / 60)} ชม.{run.minutes % 60 ? ` ${run.minutes % 60} นาที` : ""}</p>
+          <p className="mt-1 text-sm">สแกนออกครั้งเดียวเมื่อจบเวรสุดท้าย</p>
+        </section>
+      )}
+      {pending && !exempt && (
+        <section className="mx-auto max-w-md rounded-3xl border border-brand-200 bg-white p-4 shadow-card">
+          <h2 className="font-semibold">ยังไม่ได้สแกนเข้าเวร {pending.code} {pending.startTime}–{pending.endTime}</h2>
+          <p className="text-sm text-brand-700">เริ่ม {fmtDateTime(pending.start)} · สิ้นสุด {fmtDateTime(pending.end)}</p>
+          {logs.some((l) => l.type === "out" && l.punchedAt < pending.from) && (
+            <p className="mt-1 text-sm text-stone-600">เวลาออกก่อนหน้านี้เป็นของรอบก่อน สแกนเข้าเวรนี้ได้เลย</p>
+          )}
+          {now >= pending.start && (
+            <Link className="mt-2 inline-block text-sm font-medium text-brand-700 underline" href={`/requests/new?type=time_correction&kind=in&date=${pending.date}`}>
+              เริ่มงานไปแล้วแต่ไม่ได้สแกน? ขอแก้เวลาเข้า
+            </Link>
+          )}
+        </section>
+      )}
+      {state === "done" && upcoming && !exempt && (
+        <p className="mx-auto max-w-md text-center text-sm text-brand-700">
+          เวรถัดไป {upcoming.code} เริ่ม {fmtDateTime(upcoming.start)} · สแกนเข้าได้ตั้งแต่ {fmtDateTime(upcoming.from)}
+        </p>
+      )}
       <CheckinClient
+        key={view.windowKey}
         autoScan={scan === "1"}
         firstName={emp?.nickname || emp?.firstName || user.displayName}
         branches={br}
@@ -82,7 +95,7 @@ export default async function CheckinPage({ searchParams }: { searchParams: Prom
         inAtMs={open ? +open.punchedAt : null}
         doneToday={doneToday}
       />
-      <Card title="การลงเวลาวันนี้" className="mx-auto max-w-md">
+      <Card title={open && open.punchedAt < dayStart ? "การลงเวลาในเวรนี้" : "การลงเวลาวันนี้"} className="mx-auto max-w-md">
         {logs.length === 0 ? (
           <p className="text-sm text-stone-500">ยังไม่มีการลงเวลา</p>
         ) : (
@@ -94,7 +107,7 @@ export default async function CheckinPage({ searchParams }: { searchParams: Prom
                   <Icon name={l.type === "in" ? "logIn" : "logOut"} className="size-4" />
                 </span>
                 <span className="min-w-0 flex-1 leading-tight">
-                  <span className="block text-[15px] font-medium text-brand-900">{l.type === "in" ? "เข้างาน" : "ออกงาน"}</span>
+                  <span className="block text-[15px] font-medium text-brand-900">{l.type === "in" ? "เข้างาน" : "ออกงาน"}{l.punchedAt < dayStart && ` · ${fmtDate(l.punchedAt)}`}</span>
                   <span className="block text-xs text-stone-500">
                     {l.method === "biometric" ? (l.note ?? (withPhoto.has(l.id) ? "สแกนหน้า" : "สแกนนิ้ว")) : l.method === "correction" ? "แก้ไขเวลา" : "HR บันทึก"}
                   </span>

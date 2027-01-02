@@ -13,14 +13,14 @@ import { saveEmployee } from "./actions";
 import { activeStaff } from "@/lib/scope";
 import { getSettings } from "@/lib/payroll-run";
 import { normRate, otOptionsOf, otPricer } from "@/lib/ot";
-import { holidayUsage } from "@/lib/holiday-entitlement";
+import { holidayOverrides, holidayUsage } from "@/lib/holiday-entitlement";
 import { NATIONALITIES } from "@/lib/identity";
 import { HolidayCard } from "./holiday-card";
 import { OtPriceCard } from "./ot-price-card";
 
 export async function EmployeeForm({ employee: e, suggestedCode }: { employee?: Employee; suggestedCode?: string }) {
   const year = Number(bkkDateStr().slice(0, 4));
-  const [br, dp, ps, sh, mgr, st, [cal], usage] = await Promise.all([
+  const [br, dp, ps, sh, mgr, st, [cal], usage, annual] = await Promise.all([
     // เฉพาะสาขาที่เปิดใช้งาน + สาขาเดิมของพนักงานคนนี้ (ถ้าปิดไปแล้ว ไม่ให้ค่าหายจากฟอร์ม)
     db
       .select()
@@ -34,6 +34,7 @@ export async function EmployeeForm({ employee: e, suggestedCode }: { employee?: 
     getSettings(),
     db.select({ n: count() }).from(holidays).where(and(gte(holidays.date, `${year}-01-01`), lte(holidays.date, `${year}-12-31`))),
     e ? holidayUsage(year, [e.id]) : Promise.resolve(new Map<number, { used: number; pending: number }>()),
+    e ? holidayOverrides(`${year}-01-01`, `${year}-12-31`, [e.id]) : null,
   ]);
   const use = (e && usage.get(e.id)) || { used: 0, pending: 0 };
   // ราคา OT: ราคาอัตโนมัติคิดจากเงินเดือนที่บันทึกไว้ · ช่องว่าง = ใช้ราคาอัตโนมัติ
@@ -179,6 +180,7 @@ export async function EmployeeForm({ employee: e, suggestedCode }: { employee?: 
       </Card>
 
       <HolidayCard
+        annual={e ? annual?.get(e.id)?.get(year) : undefined}
         depts={dp.map((d) => ({ id: d.id, name: d.name, mode: d.holidayMode === "quota" ? "quota" : "cal", quota: d.holidayQuota }))}
         shifts={sh.map((x) => ({ id: x.id, workDays: x.workDays }))}
         initial={{

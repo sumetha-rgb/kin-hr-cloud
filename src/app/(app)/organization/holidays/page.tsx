@@ -5,7 +5,7 @@ import { DateInput } from "@/components/date-time-input";
 import { SubmitButton } from "@/components/submit-button";
 import { StepNav } from "@/components/filter-bar";
 import { Badge, Card, Field, Flash, Input, Table, Tabs } from "@/components/ui";
-import { holidayUsage } from "@/lib/holiday-entitlement";
+import { holidayOverrides, holidayUsage } from "@/lib/holiday-entitlement";
 import { activeStaff } from "@/lib/staff";
 import { DeptHolidayForm, HolidayQuotaPeople, type QDept, type QStaff } from "./holiday-quota";
 import { bkkDateStr, fmtDate, isoWeekday, WEEKDAY_TH } from "@/lib/time";
@@ -80,7 +80,7 @@ export default async function HolidaysPage({ searchParams }: { searchParams: Pro
 
 /** แท็บสิทธิ์วันหยุด: ตั้งวิธีหยุดของแต่ละแผนก + ตั้งเฉพาะคน */
 async function QuotaTab({ year, calDays, calPassed, sp, tabs }: { year: number; calDays: number; calPassed: number; sp: { ok?: string; error?: string }; tabs: React.ReactNode }) {
-  const [deptRows, staffRows, usage] = await Promise.all([
+  const [deptRows, staffRows, usage, annual] = await Promise.all([
     db
       .select({
         id: departments.id,
@@ -107,6 +107,7 @@ async function QuotaTab({ year, calDays, calPassed, sp, tabs }: { year: number; 
       .where(activeStaff)
       .orderBy(asc(employees.code)),
     holidayUsage(year),
+    holidayOverrides(`${year}-01-01`, `${year}-12-31`),
   ]);
   const depts: QDept[] = deptRows.map((d) => ({ id: d.id, name: d.name, mode: d.mode === "quota" ? "quota" : "cal", quota: d.quota }));
   const staff: QStaff[] = staffRows.map((e) => ({
@@ -121,13 +122,14 @@ async function QuotaTab({ year, calDays, calPassed, sp, tabs }: { year: number; 
     note: e.note,
     used: usage.get(e.id)?.used ?? 0,
     pending: usage.get(e.id)?.pending ?? 0,
+    annual: annual.get(e.id)?.get(year),
   }));
   const overrideCount = new Map<number, number>();
   const headcount = new Map<number, number>();
   for (const e of staff) {
     if (!e.deptId) continue;
     headcount.set(e.deptId, (headcount.get(e.deptId) ?? 0) + 1);
-    if (e.mode) overrideCount.set(e.deptId, (overrideCount.get(e.deptId) ?? 0) + 1);
+    if (e.mode || e.annual !== undefined) overrideCount.set(e.deptId, (overrideCount.get(e.deptId) ?? 0) + 1);
   }
 
   return (

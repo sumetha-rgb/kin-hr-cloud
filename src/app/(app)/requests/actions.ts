@@ -4,12 +4,12 @@ import { and, eq, gte, inArray, isNull, lte, sql } from "drizzle-orm";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import { db } from "@/db";
-import { attendanceLogs, departments, employees, holidays, leaveTypes, requests, shifts } from "@/db/schema";
+import { attendanceLogs, employees, holidays, requests, shifts } from "@/db/schema";
 import { DEFAULT_SHIFT, isWorkDay } from "@/lib/attendance";
 import { audit } from "@/lib/audit";
 import { approversOf, canDecide, HEAD_IS_FINAL, stageOf } from "@/lib/approval";
 import { loadRoster } from "@/lib/roster";
-import { holidayBalance, holidayModeOf, PH_CODE, withWorkDays } from "@/lib/holiday-entitlement";
+import { calendarApplies, holidayOverrides, PH_CODE, withWorkDays } from "@/lib/holiday-entitlement";
 import { requireUser } from "@/lib/auth";
 import { parseForm, zBool, zDate, zTime } from "@/lib/form";
 import { hrUserIds, notify, userIdsOfEmployees } from "@/lib/notify";
@@ -18,6 +18,8 @@ import { REQUEST_TYPE_LABEL, withMsg } from "@/lib/util";
 import { otPricer, otSplit } from "@/lib/ot";
 import { otDayKinds } from "@/lib/ot-day";
 import { getSettings } from "@/lib/payroll-run";
+import { leaveBalances, leaveLock, requireUnchanged, unchanged, staleBalance } from "@/lib/leave-balances";
+import { balanceFor, requestError } from "@/lib/leave-rules";
 import { countsReal } from "@/lib/trial";
 
 const fail = (p: string, error: string): never => redirect(withMsg(p, { error }));
@@ -58,13 +60,13 @@ export async function createRequest(fd: FormData) {
     if (v.endDate < v.startDate) return fail(P, "วันที่สิ้นสุดต้องไม่ก่อนวันที่เริ่ม");
     if (v.halfDay && v.startDate !== v.endDate) return fail(P, "ลาครึ่งวันได้เฉพาะวันเดียว");
 
-    const [[lt], [emp], hol, roster] = await Promise.all([
-      db.select().from(leaveTypes).where(eq(leaveTypes.id, v.leaveTypeId)),
+    const year = Number(v.startDate.slice(0, 4));
+    const [balances, [emp], hol, roster] = await Promise.all([
+      leaveBalances(empId, year),
       db
-        .select({ shift: shifts, mode: employees.attendanceMode, workDays: employees.workDays, holidayMode: employees.holidayMode, deptHolidayMode: departments.holidayMode })
+        .select({ shift: shifts, mode: employees.attendanceMode, workDays: employees.workDays })
         .from(employees)
         .leftJoin(shifts, eq(employees.shiftId, shifts.id))
-        .leftJoin(departments, eq(employees.departmentId, departments.id))
         .where(eq(employees.id, empId)),
       db
         .select({ date: holidays.date })
@@ -72,17 +74,22 @@ export async function createRequest(fd: FormData) {
         .where(and(gte(holidays.date, v.startDate), lte(holidays.date, v.endDate))),
       loadRoster(v.startDate, v.endDate, [empId]),
     ]);
+    const lt = balances.find((b) => b.id === v.leaveTypeId);
     if (!lt) return fail(P, "ไม่พบประเภทการลา");
     // ลาอื่นๆ (ลาบวช อบรม ฯลฯ) ต้องบอกเหตุผล ให้หัวหน้า/HR รู้ว่าลาเรื่องอะไร
     if (lt.code === "OL" && !String(fd.get("reason") ?? "").trim()) return fail(P, "ลาอื่นๆ กรุณาระบุเหตุผล เช่น ลาบวช ไปอบรม");
     // ได้สิทธิ์วันหยุดตามจำนวน (เลือกวันเอง): วันหยุดบริษัทไม่ใช่วันหยุดของคนนี้ · คนหยุดตามปฏิทินไม่ต้องใช้สิทธิ์ PH
-    const holMode = emp ? holidayModeOf(emp, emp.deptHolidayMode ? { holidayMode: emp.deptHolidayMode, holidayQuota: null } : null) : "cal";
+    const ph = balances.find((b) => b.code === PH_CODE);
+    const holMode = ph && !balanceFor(ph).calendar ? "quota" : "cal";
     if (lt.code === PH_CODE) {
       if (holMode !== "quota") return fail(P, "คุณหยุดตามปฏิทินวันหยุดบริษัทอยู่แล้ว ไม่ต้องยื่นใช้สิทธิ์วันหยุดนักขัตฤกษ์");
       if (v.halfDay) return fail(P, "ใช้สิทธิ์วันหยุดนักขัตฤกษ์ได้ครั้งละเต็มวัน");
     }
     const myRoster = roster.get(empId);
-    const holSet = new Set(holMode === "quota" ? [] : hol.map((h) => h.date));
+    const annual = v.startDate.slice(0, 4) === v.endDate.slice(0, 4)
+      ? undefined : (await holidayOverrides(v.startDate, v.endDate, [empId])).get(empId);
+    const fallback = ph && ph.base !== null ? "quota" : "cal";
+    const holSet = new Set(hol.filter((h) => annual ? calendarApplies(h.date, fallback, annual) : holMode === "cal").map((h) => h.date));
     const shift = withWorkDays(emp?.shift ?? null, emp?.workDays) ?? DEFAULT_SHIFT;
     // ตามตารางเวรถ้ามี · คนที่ทำงานตามตารางเวร: วันที่ยังไม่ได้จัดเวร นับเป็นวันลา (ยังไม่รู้ว่าจะได้เวรไหม)
     const workDays = eachDate(v.startDate, v.endDate).filter(
@@ -92,54 +99,28 @@ export async function createRequest(fd: FormData) {
     if (workDays === 0) return fail(P, "ช่วงวันที่เลือกเป็นวันหยุดทั้งหมด ไม่ต้องยื่นลา");
     const days = v.halfDay ? 0.5 : workDays;
 
-    const overlap = await db
-      .select({ id: requests.id })
-      .from(requests)
-      .where(
-        and(
-          eq(requests.employeeId, empId),
-          eq(requests.type, "leave"),
-          inArray(requests.status, ["pending", "approved"]),
-          lte(requests.startDate, v.endDate),
-          gte(requests.endDate, v.startDate),
-          countsReal,
-        ),
-      );
+    const overlaps = and(eq(requests.employeeId, empId), eq(requests.type, "leave"),
+      inArray(requests.status, ["pending", "approved"]), lte(requests.startDate, v.endDate),
+      gte(requests.endDate, v.startDate), countsReal);
+    const overlap = await db.select({ id: requests.id }).from(requests).where(overlaps).limit(1);
     if (overlap.length) return fail(P, "ช่วงวันนี้มีใบลาอยู่แล้ว — ถ้าต้องการเปลี่ยน ให้ยกเลิกใบเดิมในหน้าคำขอของฉันก่อน");
 
-    if (lt.code === PH_CODE) {
-      // สิทธิ์เฉพาะคน/แผนก (คิดตามสัดส่วนถ้าเริ่มงานกลางปี) · ใช้ครบแล้วยื่นเพิ่มไม่ได้
-      const b = await holidayBalance(empId, Number(v.startDate.slice(0, 4)));
-      if (!b || b.quota <= 0) return fail(P, "ปีนี้คุณไม่มีสิทธิ์วันหยุดนักขัตฤกษ์แบบเลือกวันเอง — สอบถาม HR");
-      if (b.used + b.pending + days > b.quota)
-        return fail(P, `สิทธิ์วันหยุดนักขัตฤกษ์เหลือ ${Math.max(0, b.quota - b.used - b.pending)} ครั้ง (ขอ ${days} วัน)${b.pending ? ` · มีรออนุมัติ ${b.pending} วัน` : ""}`);
-    } else if (lt.daysPerYear > 0) {
-      const year = v.startDate.slice(0, 4);
-      const [{ used }] = await db
-        .select({ used: sql<string>`coalesce(sum(${requests.days}), 0)` })
-        .from(requests)
-        .where(
-          and(
-            eq(requests.employeeId, empId),
-            eq(requests.leaveTypeId, lt.id),
-            inArray(requests.status, ["pending", "approved"]),
-            gte(requests.startDate, `${year}-01-01`),
-            lte(requests.startDate, `${year}-12-31`),
-            countsReal,
-          ),
-        );
-      if (Number(used) + days > lt.daysPerYear) return fail(P, `สิทธิ์${lt.name}เหลือ ${lt.daysPerYear - Number(used)} วัน (ขอ ${days} วัน) — ลดจำนวนวัน หรือเลือกประเภทการลาอื่น`);
+    const error = requestError(lt, days);
+    if (error) return fail(P, error);
+    try {
+      await db.batch([
+        leaveLock(empId),
+        requireUnchanged(and(unchanged(empId, year, lt), ph && ph !== lt ? unchanged(empId, year, ph) : undefined,
+          sql`not exists (select 1 from ${requests} where ${overlaps})`)!),
+        db.insert(requests).values({
+          type: "leave", employeeId: empId, leaveTypeId: lt.id,
+          startDate: v.startDate, endDate: v.endDate, days: String(days), reason: v.reason ?? null,
+        }),
+      ]);
+    } catch (e) {
+      if (staleBalance(e)) return fail(P, "สิทธิ์หรือคำขอลาเปลี่ยนแล้ว กรุณาตรวจสอบยอดและยื่นใหม่");
+      throw e;
     }
-
-    await db.insert(requests).values({
-      type: "leave",
-      employeeId: empId,
-      leaveTypeId: lt.id,
-      startDate: v.startDate,
-      endDate: v.endDate,
-      days: String(days),
-      reason: v.reason ?? null,
-    });
   } else if (type === "ot") {
     const r = parseForm(otSchema, fd);
     if (!r.ok) return fail(P, r.error);

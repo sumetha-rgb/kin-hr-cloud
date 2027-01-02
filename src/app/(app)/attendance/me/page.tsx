@@ -13,7 +13,7 @@ import { loadAttendance } from "@/lib/attendance-data";
 import { employeeView } from "@/lib/employee-view";
 import { getSettings } from "@/lib/payroll-run";
 import { canSeeEmployee, visibleEmployeeIds, activeStaff } from "@/lib/scope";
-import { addDays, atBkk, bkkDateStr, bkkTimeStr, fmtMonth, isoWeekday, monthRange, WEEKDAY_TH } from "@/lib/time";
+import { addDays, atBkk, bkkDateStr, bkkTimeStr, fmtDateTime, fmtMonth, isoWeekday, monthRange, WEEKDAY_TH } from "@/lib/time";
 import { fullName } from "@/lib/util";
 import { DayStatusBadge } from "../status-badge";
 import { AttendanceBar, AttendanceBarLegend, Frac, parts } from "../summary-bar";
@@ -155,7 +155,7 @@ export default async function MyAttendance({ searchParams }: { searchParams: Pro
                         {WEEKDAY_TH[isoWeekday(d.date)]} {Number(d.date.slice(8))} {fmtMonth(y, m).split(" ")[0]}
                       </span>
                       <span className={d.status === "absent" ? "block text-sm text-rose-700" : "block text-sm text-amber-800"}>
-                        {d.status === "absent" ? "ไม่มีเวลาเข้า-ออก" : d.firstIn ? `เข้า ${bkkTimeStr(d.firstIn)} · ไม่ได้สแกนออก` : `ไม่ได้สแกนเข้า · ออก ${d.lastOut ? bkkTimeStr(d.lastOut) : "-"}`}
+                        {d.status === "absent" ? "ไม่มีเวลาเข้า-ออก" : d.firstIn ? `เข้า ${bkkTimeStr(d.firstIn)} · ไม่ได้สแกนออก` : d.repeatedIn ? `พบสแกนเข้าหลังจบกะ ${fmtDateTime(d.repeatedIn)} · กรุณาตรวจสอบเวลาเข้า` : `ไม่ได้สแกนเข้า · ออก ${d.lastOut ? bkkTimeStr(d.lastOut) : "-"}`}
                       </span>
                     </span>
                     {sent ? (

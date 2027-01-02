@@ -1,6 +1,6 @@
 import { and, eq, gte, inArray, lte, sql } from "drizzle-orm";
 import { db } from "@/db";
-import { departments, employees, leaveTypes, requests } from "@/db/schema";
+import { departments, employees, leaveEntitlements, leaveTypes, requests } from "@/db/schema";
 import { countsReal } from "./trial";
 import { effectiveHoliday, PH_CODE } from "./holiday-rules";
 
@@ -39,14 +39,28 @@ export async function holidayUsage(year: number, employeeIds?: number[]) {
 }
 
 /** สิทธิ์ + ใช้ไป + คงเหลือ ของพนักงานหนึ่งคน */
-export async function holidayBalance(employeeId: number, year: number) {
+export async function defaultHoliday(employeeId: number, year: number) {
   const [row] = await db
     .select({ e: { holidayMode: employees.holidayMode, holidayQuota: employees.holidayQuota, startDate: employees.startDate }, d: { holidayMode: departments.holidayMode, holidayQuota: departments.holidayQuota } })
     .from(employees)
     .leftJoin(departments, eq(employees.departmentId, departments.id))
     .where(eq(employees.id, employeeId));
   if (!row) return null;
-  const eff = effectiveHoliday(row.e, row.d, year);
-  const u = (await holidayUsage(year, [employeeId])).get(employeeId) ?? { used: 0, pending: 0 };
-  return { ...eff, ...u, remaining: Math.max(0, eff.quota - u.used - u.pending) };
+  return effectiveHoliday(row.e, row.d, year);
+}
+
+/** ข้อยกเว้นรายปีสำหรับการนับวันทำงาน รวมถึงรายงานที่ข้ามปี */
+export async function holidayOverrides(start: string, end: string, employeeIds?: number[]) {
+  const result = new Map<number, Map<number, number | null>>();
+  if (employeeIds && !employeeIds.length) return result;
+  const t = leaveEntitlements;
+  const rows = await db.select({ id: t.employeeId, year: t.year, days: t.days })
+    .from(t).innerJoin(leaveTypes, eq(t.leaveTypeId, leaveTypes.id))
+    .where(and(eq(leaveTypes.code, PH_CODE), gte(t.year, Number(start.slice(0, 4))), lte(t.year, Number(end.slice(0, 4))),
+      employeeIds ? inArray(t.employeeId, employeeIds) : undefined));
+  for (const r of rows) {
+    if (!result.has(r.id)) result.set(r.id, new Map());
+    result.get(r.id)!.set(r.year, r.days === null ? null : Number(r.days));
+  }
+  return result;
 }

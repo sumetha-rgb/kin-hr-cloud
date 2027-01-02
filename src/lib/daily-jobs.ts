@@ -231,7 +231,7 @@ export function missingScanOuts(att: { employee: { id: number }; mode: string; d
       ? []
       : a.days.flatMap((d) => {
           const overnight = !!d.shift && isOvernight(d.shift);
-          if (!d.firstIn || d.lastOut || d.exemptReason || (d.date === yesterday) === overnight) return [];
+          if (!d.firstIn || d.lastOut || d.activeRun || d.exemptReason || (d.date === yesterday) === overnight) return [];
           return [{ id: a.employee.id, date: d.date, outDate: overnight ? addDays(d.date, 1) : d.date }];
         }),
   );

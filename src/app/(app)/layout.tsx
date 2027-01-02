@@ -11,7 +11,7 @@ import { KeepScroll } from "@/components/keep-scroll";
 import { Sidebar, type NavItem } from "@/components/sidebar";
 import { after } from "next/server";
 import { navCounts } from "@/lib/nav-badges";
-import { punchState } from "@/lib/punch";
+import { loadPunchView } from "@/lib/punch";
 import { maybeRunDailyJobs } from "@/lib/daily-jobs";
 import { requireUser, VIEW_AS_COOKIE } from "@/lib/auth";
 import { financeScope } from "@/lib/finance";
@@ -27,12 +27,13 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   const finance = financeScope(user);
   // ดึงตัวเลขบนเมนูทั้งหมดพร้อมกันในรอบเดียว (ไม่ cache — เห็นตัวเลขล่าสุดเสมอ) · หน้าจอเช็กซ้ำเองทุก 2 นาทีผ่าน /api/badges
   // เมนู "ตารางเวร" เฉพาะคนที่ทำงานตามตารางเวร (พยาบาล ผู้ช่วย วิชาชีพ Part time) — คนทำงานตามกะประจำไม่ต้องมี
-  const [counts, [me], punch] = await Promise.all([
+  const [counts, [me], punchView] = await Promise.all([
     navCounts(user),
     user.employeeId ? db.select({ mode: employees.attendanceMode }).from(employees).where(eq(employees.id, user.employeeId)) : Promise.resolve([]),
     // ปุ่มกลางแถบล่าง: สแกนเข้างาน / สแกนออกงาน / ครบแล้ว
-    user.employeeId ? punchState(user.employeeId).catch(() => "in" as const) : Promise.resolve(null),
+    user.employeeId ? loadPunchView(user.employeeId).catch(() => null) : Promise.resolve(null),
   ]);
+  const punch = punchView?.state ?? (user.employeeId ? "in" : null);
   const rosterStaff = me?.mode === "roster";
   const viewSwitch = user.role === "admin" || user.viewAs ? await viewOptions(user.viewAs ? ((await cookies()).get(VIEW_AS_COOKIE)?.value ?? "self") : "self", user.viewAs?.label ?? "", user.viewAs?.realId ?? user.id) : undefined;
   const { unread, myWarnings, approvals: pendingApprovals } = counts;
@@ -207,6 +208,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
         <KeepScroll />
       </Suspense>
       <Sidebar
+        punchRefreshAt={punchView?.refreshAt}
         items={items}
         mobileItems={mobileItems}
         user={{
